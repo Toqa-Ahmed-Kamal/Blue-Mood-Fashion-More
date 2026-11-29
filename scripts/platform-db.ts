@@ -10,8 +10,9 @@ import { readFileSync } from "node:fs";
 
 import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/neon-serverless/migrator";
+import { migrate as migrateLocal } from "drizzle-orm/pglite/migrator";
 
-import { closeDb, getDb } from "../lib/db/client.ts";
+import { closeDb, getDb, isLocalDatabaseUrl } from "../lib/db/client.ts";
 import { seedPlatform, type SeedEnvironment } from "../lib/platform/seed.ts";
 
 const args = process.argv.slice(2);
@@ -21,6 +22,7 @@ const option = (name: string) => args.find((arg) => arg.startsWith(`--${name}=`)
 const MIGRATIONS = "./drizzle";
 
 function databaseHost() {
+  if (isLocalDatabaseUrl(process.env.DATABASE_URL ?? "")) return "local pglite (tests only)";
   try {
     return new URL(process.env.DATABASE_URL ?? "").host || "(unknown)";
   } catch {
@@ -64,7 +66,8 @@ async function main() {
     const pending = journal.entries.slice(applied).map((entry) => entry.tag);
     console.log(pending.length ? `pending: ${pending.join(", ")}` : "no pending migrations");
     if (flag("dry-run") || pending.length === 0) return;
-    await migrate(getDb() as never, { migrationsFolder: MIGRATIONS });
+    if (isLocalDatabaseUrl(process.env.DATABASE_URL ?? "")) await migrateLocal(getDb() as never, { migrationsFolder: MIGRATIONS });
+    else await migrate(getDb() as never, { migrationsFolder: MIGRATIONS });
     console.log(`applied ${pending.length} migration(s)`);
     return;
   }
