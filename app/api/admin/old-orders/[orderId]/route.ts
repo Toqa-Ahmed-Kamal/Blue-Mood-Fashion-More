@@ -13,6 +13,7 @@ import { productCostsFor } from "@/lib/finance-store";
 import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
 import { syncStoreStock } from "@/lib/stock-sync";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -55,7 +56,7 @@ export async function PATCH(request: Request, context: Context) {
   }
 
   try {
-    const current = await loadOldOrder(orderId);
+    const current = await loadOldOrder(BM_STORE_ID, orderId);
     if (!current) return json(404, NOT_FOUND);
     const now = new Date();
     let next = { ...current };
@@ -66,7 +67,7 @@ export async function PATCH(request: Request, context: Context) {
     }
     // Edit from "كل الأوردرات": { edit } — pieces chosen from the catalog, totals recalculated.
     if (body.edit !== undefined) {
-      await ensureCustomProducts();
+      await ensureCustomProducts(BM_STORE_ID);
       const checked = sanitizeOrderEdit(body.edit);
       if ("error" in checked) return json(400, { success: false, error: { code: "INVALID_EDIT", message: checked.error } });
       next = applyEditToOldOrder(next, checked.edit, now);
@@ -123,7 +124,7 @@ export async function PATCH(request: Request, context: Context) {
     let costSnapshot = sameLines ? current.costSnapshot : undefined;
     if (!costSnapshot && isSaleStatus(next.status)) {
       const ids = next.products.map((product) => product.modelId);
-      costSnapshot = snapshotCosts(ids, await productCostsFor(ids), now);
+      costSnapshot = snapshotCosts(ids, await productCostsFor(BM_STORE_ID, ids), now);
     }
     // Time it became a sale (inventory): kept while it stays a sale, cleared otherwise. Never from the browser.
     const soldAt = isSaleStatus(next.status) ? (isSaleStatus(current.status) ? current.soldAt : now.toISOString()) : undefined;
@@ -135,8 +136,8 @@ export async function PATCH(request: Request, context: Context) {
     void _ignoredDeposit;
     void _ignoredSoldAt;
     void _ignoredCourier;
-    const saved = await updateOldOrder({ ...withoutSnapshot, ...(costSnapshot ? { costSnapshot } : {}), ...(soldAt ? { soldAt } : {}), ...(deposit ? { deposit } : {}), ...(courier ? { courier } : {}), ...(cancelReason ? { cancelReason } : {}), ...(returns ? { returns } : {}), ...(shipment ? { shipment } : {}), updatedAt: now.toISOString() });
-    if (saved && (body.order !== undefined || body.status !== undefined || body.returns !== undefined)) await syncStoreStock();
+    const saved = await updateOldOrder(BM_STORE_ID, { ...withoutSnapshot, ...(costSnapshot ? { costSnapshot } : {}), ...(soldAt ? { soldAt } : {}), ...(deposit ? { deposit } : {}), ...(courier ? { courier } : {}), ...(cancelReason ? { cancelReason } : {}), ...(returns ? { returns } : {}), ...(shipment ? { shipment } : {}), updatedAt: now.toISOString() });
+    if (saved && (body.order !== undefined || body.status !== undefined || body.returns !== undefined)) await syncStoreStock(BM_STORE_ID);
     return saved ? json(200, { success: true, order: saved }) : json(404, NOT_FOUND);
   } catch (error) {
     return storageError(error, "update");
@@ -147,8 +148,8 @@ export async function DELETE(request: Request, context: Context) {
   const checked = await guard(request, context);
   if ("response" in checked) return checked.response;
   try {
-    const removed = await deleteOldOrder(checked.orderId);
-    if (removed) await syncStoreStock();
+    const removed = await deleteOldOrder(BM_STORE_ID, checked.orderId);
+    if (removed) await syncStoreStock(BM_STORE_ID);
     return removed ? json(200, { success: true }) : json(404, NOT_FOUND);
   } catch (error) {
     return storageError(error, "delete");

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { ADMIN_COOKIE, adminCookieOptions, createAdminSessionToken, isAdminAuthConfigured, isSameOrigin, verifyAdminPassword } from "@/lib/admin-auth";
 import { USER_COOKIE, createUserSessionToken, loadUsers, normalizeUsername, saveUser, userCookieOptions, verifyUserPassword } from "@/lib/admin-users";
 import { clearLoginFailures, clientIp, hashIp, isLoginLocked, recordLoginFailure } from "@/lib/analytics-store";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
 
   const ipHash = hashIp(clientIp(request));
   // Throttling needs Redis; if Redis is down the slow scrypt check still limits guessing.
-  const locked = await isLoginLocked(ipHash).catch(() => false);
+  const locked = await isLoginLocked(BM_STORE_ID, ipHash).catch(() => false);
   if (locked) return json(429, { success: false, error: { code: "TOO_MANY_ATTEMPTS", message: "محاولات كتير غلط. استني ربع ساعة وجربي تاني." } });
 
   let password = "";
@@ -34,16 +35,16 @@ export async function POST(request: Request) {
   if (username) {
     let user = null;
     try {
-      user = (await loadUsers()).find((item) => item.username === username) ?? null;
+      user = (await loadUsers(BM_STORE_ID)).find((item) => item.username === username) ?? null;
     } catch {
       return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نتأكد دلوقتي. جربي تاني." } });
     }
     if (!user || !user.active || !verifyUserPassword(password, user)) {
-      await recordLoginFailure(ipHash).catch(() => {});
+      await recordLoginFailure(BM_STORE_ID, ipHash).catch(() => {});
       return json(401, { success: false, error: { code: "INVALID_PASSWORD", message: "اسم الدخول أو الباسورد غلط." } });
     }
-    await clearLoginFailures(ipHash).catch(() => {});
-    await saveUser({ ...user, lastLoginAt: new Date().toISOString() }).catch(() => false);
+    await clearLoginFailures(BM_STORE_ID, ipHash).catch(() => {});
+    await saveUser(BM_STORE_ID, { ...user, lastLoginAt: new Date().toISOString() }).catch(() => false);
     const jar = await cookies();
     jar.set(ADMIN_COOKIE, "", { ...adminCookieOptions, maxAge: 0 });
     jar.set(USER_COOKIE, createUserSessionToken(user), userCookieOptions);
@@ -51,11 +52,11 @@ export async function POST(request: Request) {
   }
 
   if (!verifyAdminPassword(password)) {
-    await recordLoginFailure(ipHash).catch(() => {});
+    await recordLoginFailure(BM_STORE_ID, ipHash).catch(() => {});
     return json(401, { success: false, error: { code: "INVALID_PASSWORD", message: "الباسورد غلط." } });
   }
 
-  await clearLoginFailures(ipHash).catch(() => {});
+  await clearLoginFailures(BM_STORE_ID, ipHash).catch(() => {});
   const jar = await cookies();
   jar.set(USER_COOKIE, "", { ...userCookieOptions, maxAge: 0 });
   jar.set(ADMIN_COOKIE, createAdminSessionToken(), adminCookieOptions);

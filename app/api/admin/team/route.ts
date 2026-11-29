@@ -2,6 +2,7 @@ import { isSameOrigin } from "@/lib/admin-auth";
 import { accessDenied } from "@/lib/admin-users";
 import { RedisUnavailableError } from "@/lib/redis";
 import { checkTeamPasswordRules, loadTeamPasswordHash, setTeamPassword } from "@/lib/team-auth";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
   const denied = await accessDenied(request, ["products"]);
   if (denied) return denied;
   try {
-    return json(200, { success: true, enabled: (await loadTeamPasswordHash()) !== null });
+    return json(200, { success: true, enabled: (await loadTeamPasswordHash(BM_STORE_ID)) !== null });
   } catch (error) {
     return failed(error);
   }
@@ -36,7 +37,7 @@ export async function PUT(request: Request) {
   const problem = checkTeamPasswordRules(password);
   if (problem) return json(400, { success: false, error: { code: "WEAK_PASSWORD", message: problem } });
   try {
-    if (!(await setTeamPassword(password as string))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+    if (!(await setTeamPassword(BM_STORE_ID, password as string))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, enabled: true });
   } catch (error) {
     return failed(error);
@@ -49,7 +50,7 @@ export async function DELETE(request: Request) {
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   try {
-    if (!(await setTeamPassword(null))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+    if (!(await setTeamPassword(BM_STORE_ID, null))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, enabled: false });
   } catch (error) {
     return failed(error);

@@ -26,6 +26,7 @@ import {
 } from "@/lib/telegram";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { optionName } from "@/lib/site-data";
+import { BM_STORE_ID, isBm, type StoreId } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -118,7 +119,9 @@ const cartErrorMessages: Record<CartError, string> = {
   INVALID_ITEM: "إحدى القطع في السلة لم تعد متاحة. راجعي السلة وحاولي مرة أخرى.",
 };
 
-function getTelegramConfig() {
+/** Blue Mood's order bot. Another store has no Telegram (null), never bm's bot and never another env value. */
+function getTelegramConfig(storeId: StoreId) {
+  if (!isBm(storeId)) return null;
   const botToken = process.env.BLUE_MOOD_TELEGRAM_BOT_TOKEN?.trim();
   const chatId = process.env.BLUE_MOOD_TELEGRAM_CHAT_ID?.trim();
   if (!botToken || !chatId || !isValidTelegramBotToken(botToken)) return null;
@@ -127,7 +130,7 @@ function getTelegramConfig() {
 }
 
 export async function POST(request: Request) {
-  const telegramConfig = getTelegramConfig();
+  const telegramConfig = getTelegramConfig(BM_STORE_ID);
   if (!telegramConfig) {
     // Visible in the hosting logs: the deployment is missing the Telegram environment variables.
     console.error("[orders] BLUE_MOOD_TELEGRAM_BOT_TOKEN / BLUE_MOOD_TELEGRAM_CHAT_ID are missing or invalid");
@@ -157,7 +160,7 @@ export async function POST(request: Request) {
   }
 
   // Products added from the admin must be known before the cart is priced.
-  await ensureCustomProducts();
+  await ensureCustomProducts(BM_STORE_ID);
   const cartResult = resolveCart(body.cart);
   if ("error" in cartResult) return errorResponse(400, cartResult.error, cartErrorMessages[cartResult.error]);
   const cart = cartResult.cart;
@@ -258,16 +261,16 @@ export async function POST(request: Request) {
     if (pendingJourney.length > 0 && visit.sessionId && visit.visitorId) {
       try {
         for (const batch of pendingJourney) {
-          await recordEvents({ sessionId: visit.sessionId, visitorId: visit.visitorId, events: batch.events, batchId: batch.batchId, ipHash });
+          await recordEvents(BM_STORE_ID, { sessionId: visit.sessionId, visitorId: visit.visitorId, events: batch.events, batchId: batch.batchId, ipHash });
         }
       } catch (error) {
         console.error("[analytics] journey events not recorded", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
       }
     }
     try {
-      const sealedDetails = sealOrderDetails(orderDetailsOf(order));
+      const sealedDetails = sealOrderDetails(BM_STORE_ID, orderDetailsOf(order));
       if (!sealedDetails) console.warn("[analytics] ORDER_DATA_KEY missing or invalid: customer details not stored for the dashboard", { orderId });
-      await saveOrder(toAnalyticsOrder(order, order.attribution ?? null), { sealedDetails, visit });
+      await saveOrder(BM_STORE_ID, toAnalyticsOrder(order, order.attribution ?? null), { sealedDetails, visit });
     } catch (error) {
       console.error("[analytics] order not saved to dashboard storage", {
         orderId,

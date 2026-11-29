@@ -5,6 +5,7 @@ import { accessDenied } from "@/lib/admin-users";
 import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts, setProductSoldOut } from "@/lib/custom-products-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { findProduct } from "@/lib/site-data";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -24,11 +25,11 @@ export async function PUT(request: Request, context: { params: Promise<{ product
   }
   if (typeof soldOut !== "boolean") return json(400, { success: false, error: { code: "INVALID_VALUE" } });
   try {
-    await ensureCustomProducts();
+    await ensureCustomProducts(BM_STORE_ID);
     if (!findProduct(productId)) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
-    const stored = await setProductSoldOut(productId, soldOut);
+    const stored = await setProductSoldOut(BM_STORE_ID, productId, soldOut);
     if (stored !== soldOut) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     // Store pages show the change on their next visit.
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     return json(200, { success: true, productId, soldOut });

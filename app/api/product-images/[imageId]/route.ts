@@ -1,5 +1,6 @@
 import { IMAGE_ID_PATTERN } from "@/lib/custom-products";
 import { loadProductImage } from "@/lib/custom-products-store";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,7 @@ export async function GET(_request: Request, context: { params: Promise<{ imageI
   const { imageId } = await context.params;
   if (!IMAGE_ID_PATTERN.test(imageId)) return new Response(null, { status: 404 });
   try {
-    const image = await loadProductImage(imageId);
+    const image = await loadProductImage(BM_STORE_ID, imageId);
     if (!image) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
     return new Response(new Uint8Array(image.data), {
       headers: {

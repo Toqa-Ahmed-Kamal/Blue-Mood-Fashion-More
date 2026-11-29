@@ -1,6 +1,7 @@
 import { isSameOrigin } from "@/lib/admin-auth";
 import { accessDenied, checkPassword, cleanName, cleanPermissions, deleteUser, hashUserPassword, loadUser, publicUser, saveUser } from "@/lib/admin-users";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -31,7 +32,7 @@ export async function PATCH(request: Request, context: Context) {
     if (problem) return json(400, { success: false, error: { code: "WEAK_PASSWORD", message: problem } });
   }
   try {
-    const user = await loadUser(userId);
+    const user = await loadUser(BM_STORE_ID, userId);
     if (!user) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المستخدم مش موجود." } });
     const next = {
       ...user,
@@ -41,7 +42,7 @@ export async function PATCH(request: Request, context: Context) {
       ...(body.password !== undefined ? { passwordHash: hashUserPassword(body.password as string) } : {}),
       updatedAt: new Date().toISOString(),
     };
-    if (!(await saveUser(next))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+    if (!(await saveUser(BM_STORE_ID, next))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, user: publicUser(next) });
   } catch (error) {
     return failed(error);
@@ -55,7 +56,7 @@ export async function DELETE(request: Request, context: Context) {
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   const { userId } = await context.params;
   try {
-    if (!(await deleteUser(userId))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحذف ما اتأكدش. جربي تاني." } });
+    if (!(await deleteUser(BM_STORE_ID, userId))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحذف ما اتأكدش. جربي تاني." } });
     return json(200, { success: true });
   } catch (error) {
     return failed(error);

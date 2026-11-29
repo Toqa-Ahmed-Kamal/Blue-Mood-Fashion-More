@@ -5,6 +5,7 @@ import { accessDenied } from "@/lib/admin-users";
 import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts, setProductBigSize } from "@/lib/custom-products-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { findProduct } from "@/lib/site-data";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -24,11 +25,11 @@ export async function PUT(request: Request, context: { params: Promise<{ product
   }
   if (typeof bigSize !== "boolean") return json(400, { success: false, error: { code: "INVALID_VALUE" } });
   try {
-    await ensureCustomProducts();
+    await ensureCustomProducts(BM_STORE_ID);
     if (!findProduct(productId)) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
-    const stored = await setProductBigSize(productId, bigSize);
+    const stored = await setProductBigSize(BM_STORE_ID, productId, bigSize);
     if (stored !== bigSize) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     return json(200, { success: true, productId, bigSize });
   } catch (error) {

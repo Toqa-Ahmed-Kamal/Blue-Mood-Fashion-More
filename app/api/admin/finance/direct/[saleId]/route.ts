@@ -5,6 +5,7 @@ import { sanitizeDirectSale } from "@/lib/direct-sales";
 import { deleteDirectSale, loadDirectSale, loadProductCosts, saveDirectSale } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { syncStoreStock } from "@/lib/stock-sync";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -39,14 +40,14 @@ export async function PATCH(request: Request, context: Context) {
     return json(400, { success: false, error: { code: "INVALID_JSON" } });
   }
   try {
-    const current = await loadDirectSale(checked.saleId);
+    const current = await loadDirectSale(BM_STORE_ID, checked.saleId);
     if (!current) return json(404, NOT_FOUND);
-    await ensureCustomProducts();
+    await ensureCustomProducts(BM_STORE_ID);
     // A sale stays a sale and a personal take stays one.
-    const result = sanitizeDirectSale(typeof body === "object" && body !== null ? { ...body, kind: current.kind ?? "sale" } : body, current.id, await loadProductCosts(), new Date(), current.createdAt);
+    const result = sanitizeDirectSale(typeof body === "object" && body !== null ? { ...body, kind: current.kind ?? "sale" } : body, current.id, await loadProductCosts(BM_STORE_ID), new Date(), current.createdAt);
     if ("error" in result) return json(400, { success: false, error: { code: "INVALID_SALE", message: result.error } });
-    const saved = await saveDirectSale(result.sale);
-    if (saved) await syncStoreStock();
+    const saved = await saveDirectSale(BM_STORE_ID, result.sale);
+    if (saved) await syncStoreStock(BM_STORE_ID);
     return saved ? json(200, { success: true, sale: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
   } catch (error) {
     return storageError(error, "update");
@@ -57,8 +58,8 @@ export async function DELETE(request: Request, context: Context) {
   const checked = await guard(request, context);
   if ("response" in checked) return checked.response;
   try {
-    const removed = await deleteDirectSale(checked.saleId);
-    if (removed) await syncStoreStock();
+    const removed = await deleteDirectSale(BM_STORE_ID, checked.saleId);
+    if (removed) await syncStoreStock(BM_STORE_ID);
     return removed ? json(200, { success: true }) : json(404, NOT_FOUND);
   } catch (error) {
     return storageError(error, "delete");

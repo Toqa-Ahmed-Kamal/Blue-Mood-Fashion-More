@@ -7,6 +7,7 @@ import { sanitizeDirectSale } from "@/lib/direct-sales";
 import { loadProductCosts, saveDirectSale } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { syncStoreStock } from "@/lib/stock-sync";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -24,11 +25,11 @@ export async function POST(request: Request) {
     return json(400, { success: false, error: { code: "INVALID_JSON" } });
   }
   try {
-    await ensureCustomProducts();
-    const checked = sanitizeDirectSale(body, randomUUID(), await loadProductCosts());
+    await ensureCustomProducts(BM_STORE_ID);
+    const checked = sanitizeDirectSale(body, randomUUID(), await loadProductCosts(BM_STORE_ID));
     if ("error" in checked) return json(400, { success: false, error: { code: "INVALID_SALE", message: checked.error } });
-    const saved = await saveDirectSale(checked.sale);
-    if (saved) await syncStoreStock();
+    const saved = await saveDirectSale(BM_STORE_ID, checked.sale);
+    if (saved) await syncStoreStock(BM_STORE_ID);
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, sale: saved });
   } catch (error) {

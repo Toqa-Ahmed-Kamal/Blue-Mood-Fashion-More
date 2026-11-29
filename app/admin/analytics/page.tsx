@@ -7,6 +7,7 @@ import { CatalogSync } from "@/components/catalog-sync";
 import { loadAutoSoldOut, loadBigSize, loadCustomProducts, loadPrices, loadProductEdits, loadSoldOut, loadWasPrices } from "@/lib/custom-products-store";
 import { ADMIN_COOKIE } from "@/lib/admin-auth";
 import { USER_COOKIE, accessFromTokens } from "@/lib/admin-users";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const metadata: Metadata = {
   title: "Analytics | Blue Mood Admin",
@@ -20,13 +21,13 @@ export default async function AdminAnalyticsPage() {
   if (!access) redirect("/admin/login");
   // Fresh read: the admin must see a product right after adding it.
   const [products, manualOut, autoOut, bigSize, prices, wasPrices, edits] = await Promise.all([
-    loadCustomProducts().catch(() => []),
-    loadSoldOut().catch(() => []),
-    loadAutoSoldOut().catch(() => []),
-    loadBigSize().catch(() => []),
-    loadPrices().catch(() => ({})),
-    loadWasPrices().catch(() => ({})),
-    loadProductEdits().catch(() => ({})),
+    loadCustomProducts(BM_STORE_ID).catch(() => []),
+    loadSoldOut(BM_STORE_ID).catch(() => []),
+    loadAutoSoldOut(BM_STORE_ID).catch(() => []),
+    loadBigSize(BM_STORE_ID).catch(() => []),
+    loadPrices(BM_STORE_ID).catch(() => ({})),
+    loadWasPrices(BM_STORE_ID).catch(() => ({})),
+    loadProductEdits(BM_STORE_ID).catch(() => ({})),
   ]);
   const soldOut = [...new Set([...manualOut, ...autoOut])];
   return (

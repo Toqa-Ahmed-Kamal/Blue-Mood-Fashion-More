@@ -6,6 +6,7 @@ import { CUSTOM_PRODUCT_ID_PATTERN, imagePath, imageTypeOf, newImageId, sanitize
 import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts, loadCustomProduct, saveCustomProduct, saveProductEdit } from "@/lib/custom-products-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { findProduct, originalProduct } from "@/lib/site-data";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -36,8 +37,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ produ
     const checkedEdit = body.restore === true ? { edit: {} } : sanitizeProductEdit(body, original);
     if ("error" in checkedEdit) return json(400, { success: false, error: { code: "INVALID_PRODUCT", message: checkedEdit.error } });
     try {
-      if (!(await saveProductEdit(productId, checkedEdit.edit))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
-      await ensureCustomProducts(true);
+      if (!(await saveProductEdit(BM_STORE_ID, productId, checkedEdit.edit))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+      await ensureCustomProducts(BM_STORE_ID, true);
       revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
       return json(200, { success: true, product: findProduct(productId) });
     } catch (error) {
@@ -49,7 +50,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ produ
   if ("error" in checked) return json(400, { success: false, error: { code: "INVALID_PRODUCT", message: checked.error } });
 
   try {
-    const current = await loadCustomProduct(productId);
+    const current = await loadCustomProduct(BM_STORE_ID, productId);
     if (!current) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
     if (checked.input.category !== current.category) return json(400, { success: false, error: { code: "CATEGORY_FIXED", message: "القسم مش بيتغير بعد الإضافة (الكود مربوط بيه)." } });
     let image: { id: string; type: string; data: string } | undefined;
@@ -60,9 +61,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ produ
     }
     // Team marks stay (a product waiting for approval is approved from "الفريق والعروض").
     const product = toCatalogProduct(productId, checked.input, image ? imagePath(image.id) : current.image, { addedBy: current.addedBy, pending: current.pending, approved: current.approved, removed: current.removed });
-    const saved = await saveCustomProduct(product, image);
+    const saved = await saveCustomProduct(BM_STORE_ID, product, image);
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     return json(200, { success: true, product: saved });
   } catch (error) {

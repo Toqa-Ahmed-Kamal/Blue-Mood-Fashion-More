@@ -2,6 +2,7 @@ import { isSameOrigin } from "@/lib/admin-auth";
 import { accessDenied } from "@/lib/admin-users";
 import { addFactory } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
   }
   if (name.length < 2) return json(400, { success: false, error: { code: "INVALID_NAME", message: "اكتبي اسم المصنع." } });
   try {
-    return (await addFactory(name)) ? json(200, { success: true, name }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش." } });
+    return (await addFactory(BM_STORE_ID, name)) ? json(200, { success: true, name }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش." } });
   } catch (error) {
     console.error("[admin] factory add failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
     return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مقدرناش نحفظ دلوقتي." } });

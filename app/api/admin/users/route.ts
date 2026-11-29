@@ -15,6 +15,7 @@ import {
   saveUser,
 } from "@/lib/admin-users";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
   const denied = await accessDenied(request, "owner");
   if (denied) return denied;
   try {
-    return json(200, { success: true, users: (await loadUsers()).map(publicUser), permissions: ADMIN_PERMISSIONS });
+    return json(200, { success: true, users: (await loadUsers(BM_STORE_ID)).map(publicUser), permissions: ADMIN_PERMISSIONS });
   } catch (error) {
     return failed(error);
   }
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
   if (problem) return json(400, { success: false, error: { code: "INVALID_USER", message: problem } });
   const username = normalizeUsername(body.username);
   try {
-    const users = await loadUsers();
+    const users = await loadUsers(BM_STORE_ID);
     if (users.length >= MAX_USERS) return json(400, { success: false, error: { code: "TOO_MANY", message: `أقصى عدد ${MAX_USERS} مستخدم.` } });
     if (users.some((user) => user.username === username)) return json(409, { success: false, error: { code: "TAKEN", message: "اسم الدخول ده مستخدم قبل كده. اختاري اسم تاني." } });
     const now = new Date().toISOString();
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
       createdAt: now,
       updatedAt: now,
     };
-    if (!(await saveUser(user))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+    if (!(await saveUser(BM_STORE_ID, user))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, user: publicUser(user) });
   } catch (error) {
     return failed(error);

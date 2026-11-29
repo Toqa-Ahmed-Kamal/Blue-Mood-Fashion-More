@@ -3,6 +3,7 @@ import { revalidateTag } from "next/cache";
 import { CUSTOM_PRODUCT_ID_PATTERN, imagePath, imageTypeOf, inputOf, newImageId, sanitizeProductInput, toCatalogProduct } from "@/lib/custom-products";
 import { CUSTOM_PRODUCTS_TAG, deleteCustomProduct, ensureCustomProducts, loadCustomProduct, saveCustomProduct } from "@/lib/custom-products-store";
 import { json, readJson, requireTeam, storageError } from "@/lib/team-api";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -12,7 +13,7 @@ type Context = { params: Promise<{ productId: string }> };
 async function ownProduct(context: Context) {
   const { productId } = await context.params;
   if (!CUSTOM_PRODUCT_ID_PATTERN.test(productId)) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
-  const product = await loadCustomProduct(productId);
+  const product = await loadCustomProduct(BM_STORE_ID, productId);
   if (!product || product.addedBy !== "team" || product.removed) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
   return product;
 }
@@ -40,9 +41,9 @@ export async function PATCH(request: Request, context: Context) {
       ...(current.approved || !team ? { approved: true } : {}),
       ...(team ? { pending: true } : {}),
     });
-    const saved = await saveCustomProduct(product, image);
+    const saved = await saveCustomProduct(BM_STORE_ID, product, image);
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جرب تاني." } });
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     return json(200, { success: true });
   } catch (error) {
@@ -61,12 +62,12 @@ export async function DELETE(request: Request, context: Context) {
     const current = await ownProduct(context);
     if (current instanceof Response) return current;
     if (!current.approved) {
-      if (!(await deleteCustomProduct(current))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "المسح ما اتأكدش. جرب تاني." } });
+      if (!(await deleteCustomProduct(BM_STORE_ID, current))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "المسح ما اتأكدش. جرب تاني." } });
     } else {
-      const saved = await saveCustomProduct(toCatalogProduct(current.id, inputOf(current), current.image, { addedBy: "team", approved: true, removed: true }));
+      const saved = await saveCustomProduct(BM_STORE_ID, toCatalogProduct(current.id, inputOf(current), current.image, { addedBy: "team", approved: true, removed: true }));
       if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "المسح ما اتأكدش. جرب تاني." } });
     }
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     return json(200, { success: true });
   } catch (error) {

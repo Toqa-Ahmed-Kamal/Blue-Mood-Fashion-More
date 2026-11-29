@@ -5,6 +5,7 @@ import { OldOrdersNotPersistedError, VaultNotConfiguredError, importOldOrders, l
 import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
   if (denied) return denied;
   if (!isOrderVaultConfigured()) return json(503, NO_KEY);
   try {
-    const { orders, unreadable } = await loadOldOrders();
+    const { orders, unreadable } = await loadOldOrders(BM_STORE_ID);
     return json(200, { success: true, orders, unreadable });
   } catch (error) {
     console.error("[admin] old orders read failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
@@ -52,8 +53,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    await ensureCustomProducts();
-    const result = await importOldOrders(orders.filter((order) => order !== null));
+    await ensureCustomProducts(BM_STORE_ID);
+    const result = await importOldOrders(BM_STORE_ID, orders.filter((order) => order !== null));
     // Visible in the Vercel logs: proof that an import reached storage (IDs only, no customer data).
     console.info("[admin] old orders imported", { imported: result.imported.length, duplicates: result.duplicates.length, backfilled: result.backfilled.length, totalSaved: result.totalSaved });
     return json(200, { success: true, ...result });

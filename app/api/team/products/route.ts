@@ -3,6 +3,7 @@ import { revalidateTag } from "next/cache";
 import { imagePath, imageTypeOf, newImageId, newProductId, sanitizeProductInput, toCatalogProduct } from "@/lib/custom-products";
 import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts, saveCustomProduct } from "@/lib/custom-products-store";
 import { json, readJson, requireTeam, storageError } from "@/lib/team-api";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -21,14 +22,14 @@ export async function POST(request: Request) {
   const imageType = imageTypeOf(imageData);
   if (!imageType) return json(400, { success: false, error: { code: "INVALID_IMAGE", message: "ارفع صورة المنتج (JPG أو PNG أو WebP)." } });
   try {
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     const id = newProductId(checked.input.category);
     const imageId = newImageId();
     const team = auth.role === "team";
     const product = toCatalogProduct(id, checked.input, imagePath(imageId), team ? { addedBy: "team", pending: true } : {});
-    const saved = await saveCustomProduct(product, { id: imageId, type: imageType, data: imageData });
+    const saved = await saveCustomProduct(BM_STORE_ID, product, { id: imageId, type: imageType, data: imageData });
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جرب تاني." } });
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     if (!team) revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     console.info("[team] product added", { id, by: auth.role });
     return json(200, { success: true, product: { id: saved.id } });

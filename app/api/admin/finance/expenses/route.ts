@@ -5,6 +5,7 @@ import { accessDenied } from "@/lib/admin-users";
 import { sanitizeExpense } from "@/lib/finance";
 import { saveExpense } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
   const expense = sanitizeExpense(body, randomUUID());
   if (!expense) return json(400, { success: false, error: { code: "INVALID_EXPENSE", message: "اكتبي اسم المصروف والتصنيف ومبلغ أكبر من صفر والتاريخ." } });
   try {
-    const saved = await saveExpense(expense);
+    const saved = await saveExpense(BM_STORE_ID, expense);
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, expense: saved });
   } catch (error) {

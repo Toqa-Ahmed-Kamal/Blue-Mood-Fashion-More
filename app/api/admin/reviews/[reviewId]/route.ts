@@ -6,6 +6,7 @@ import { imagePath } from "@/lib/custom-products";
 import { RedisUnavailableError } from "@/lib/redis";
 import { REVIEW_ID_PATTERN, sanitizeReviewEdit } from "@/lib/reviews";
 import { REVIEWS_TAG, deleteReview, loadReview, saveReview } from "@/lib/reviews-store";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -36,10 +37,10 @@ export async function PATCH(request: Request, context: Context) {
     return json(400, { success: false, error: { code: "INVALID_JSON" } });
   }
   try {
-    const review = await loadReview(checked.reviewId);
+    const review = await loadReview(BM_STORE_ID, checked.reviewId);
     if (!review) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الريفيو مش موجود." } });
     const next = { ...review, ...sanitizeReviewEdit(body) };
-    if (!(await saveReview(next))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+    if (!(await saveReview(BM_STORE_ID, next))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     revalidateTag(REVIEWS_TAG, { expire: 0 });
     return json(200, { success: true, review: { ...next, image: imagePath(next.imageId) } });
   } catch (error) {
@@ -52,9 +53,9 @@ export async function DELETE(request: Request, context: Context) {
   const checked = await guard(request, context);
   if ("response" in checked) return checked.response;
   try {
-    const review = await loadReview(checked.reviewId);
+    const review = await loadReview(BM_STORE_ID, checked.reviewId);
     if (!review) return json(200, { success: true });
-    await deleteReview(review);
+    await deleteReview(BM_STORE_ID, review);
     revalidateTag(REVIEWS_TAG, { expire: 0 });
     return json(200, { success: true });
   } catch (error) {

@@ -9,7 +9,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 import { ADMIN_COOKIE, isSameOrigin, isValidAdminSessionToken, unauthorized, verifyAdminPassword } from "./admin-auth.ts";
-import { keyPrefix, redisPipeline } from "./redis.ts";
+import { redisPipeline } from "./redis.ts";
+import { BM_STORE_ID, key, type StoreId } from "./store-keys.ts";
 import { hashTeamPassword } from "./team-auth.ts";
 
 export const USER_COOKIE = "bm_user";
@@ -105,10 +106,10 @@ export function parseUser(raw: unknown): AdminUser | null {
 
 // ── Storage ────────────────────────────────────────────────────────────────
 
-const USERS = () => `${keyPrefix()}admin:users`;
+const USERS = (storeId: StoreId) => key(storeId, "admin:users");
 
-export async function loadUsers(): Promise<AdminUser[]> {
-  const [raw] = await redisPipeline([["HGETALL", USERS()]], "write");
+export async function loadUsers(storeId: StoreId): Promise<AdminUser[]> {
+  const [raw] = await redisPipeline([["HGETALL", USERS(storeId)]], "write");
   const flat = Array.isArray(raw) ? raw : [];
   const users: AdminUser[] = [];
   for (let index = 1; index < flat.length; index += 2) {
@@ -118,21 +119,21 @@ export async function loadUsers(): Promise<AdminUser[]> {
   return users.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-export async function loadUser(id: string): Promise<AdminUser | null> {
+export async function loadUser(storeId: StoreId, id: string): Promise<AdminUser | null> {
   if (!/^[a-f0-9]{16}$/.test(id)) return null;
-  const [raw] = await redisPipeline([["HGET", USERS(), id]], "write");
+  const [raw] = await redisPipeline([["HGET", USERS(storeId), id]], "write");
   return parseUser(raw);
 }
 
 /** Saves a user and confirms it was stored. */
-export async function saveUser(user: AdminUser) {
+export async function saveUser(storeId: StoreId, user: AdminUser) {
   const value = JSON.stringify(user);
-  const [, stored] = await redisPipeline([["HSET", USERS(), user.id, value], ["HGET", USERS(), user.id]], "write");
+  const [, stored] = await redisPipeline([["HSET", USERS(storeId), user.id, value], ["HGET", USERS(storeId), user.id]], "write");
   return stored === value;
 }
 
-export async function deleteUser(id: string) {
-  const [, stored] = await redisPipeline([["HDEL", USERS(), id], ["HGET", USERS(), id]], "write");
+export async function deleteUser(storeId: StoreId, id: string) {
+  const [, stored] = await redisPipeline([["HDEL", USERS(storeId), id], ["HGET", USERS(storeId), id]], "write");
   return stored === null || stored === undefined;
 }
 
@@ -186,7 +187,8 @@ export async function accessFromTokens(adminToken: string | null | undefined, us
   if (isValidAdminSessionToken(adminToken)) return OWNER_ACCESS;
   const id = userIdFromToken(userToken);
   if (!id) return null;
-  const user = await loadUser(id);
+  // The old username/password login belongs to Blue Mood only (its users live in bm's admin:users).
+  const user = await loadUser(BM_STORE_ID, id);
   if (!isValidUserToken(userToken, user)) return null;
   return { owner: false, name: user!.name, username: user!.username, userId: user!.id, permissions: user!.permissions };
 }

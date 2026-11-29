@@ -8,6 +8,7 @@ import { loadStockTarget, saveStockMove, saveStockTarget } from "@/lib/inventory
 import { RedisUnavailableError } from "@/lib/redis";
 import { catalog, isAutoSoldOut, isManualSoldOut } from "@/lib/site-data";
 import { computeStock, syncStoreStock, writeStoreStock } from "@/lib/stock-sync";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -18,10 +19,10 @@ export async function GET(request: Request) {
   const denied = await accessDenied(request, ["stock", "money"]);
   if (denied) return denied;
   try {
-    const [stock, target] = await Promise.all([computeStock(), loadStockTarget()]);
+    const [stock, target] = await Promise.all([computeStock(BM_STORE_ID), loadStockTarget(BM_STORE_ID)]);
     const { rows, moves, vault, input } = stock;
     // Opening the inventory also brings the store up to date ("نفدت الكمية", sold / left counts).
-    const stats = await writeStoreStock(stock).catch(() => null);
+    const stats = await writeStoreStock(BM_STORE_ID, stock).catch(() => null);
     const byId = new Map(rows.map((row) => [row.productId, row]));
     const products = catalog.map((product) => ({
       ...byId.get(product.id)!,
@@ -56,11 +57,11 @@ export async function POST(request: Request) {
     return json(400, { success: false, error: { code: "INVALID_JSON" } });
   }
   try {
-    await ensureCustomProducts();
+    await ensureCustomProducts(BM_STORE_ID);
     const checked = sanitizeStockMove(body, randomUUID());
     if ("error" in checked) return json(400, { success: false, error: { code: "INVALID_MOVE", message: checked.error } });
-    const saved = await saveStockMove(checked.move);
-    if (saved) await syncStoreStock();
+    const saved = await saveStockMove(BM_STORE_ID, checked.move);
+    if (saved) await syncStoreStock(BM_STORE_ID);
     return saved ? json(200, { success: true, move: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
   } catch (error) {
     console.error("[admin] stock move save failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
@@ -83,7 +84,7 @@ export async function PUT(request: Request) {
   const checked = remove ? null : sanitizeStockTarget(body);
   if (checked && "error" in checked) return json(400, { success: false, error: { code: "INVALID_TOTAL", message: checked.error } });
   try {
-    const saved = await saveStockTarget(checked ? checked.target : null);
+    const saved = await saveStockTarget(BM_STORE_ID, checked ? checked.target : null);
     if (!remove && !saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, target: saved });
   } catch (error) {

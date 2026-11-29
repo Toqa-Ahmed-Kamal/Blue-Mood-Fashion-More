@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { sanitizeTouch } from "@/lib/attribution";
 import { clientIp, hashIp, recordVisit } from "@/lib/analytics-store";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
   const ipHash = hashIp(clientIp(request));
   after(async () => {
     try {
-      await recordVisit({ sessionId: sessionId.toLowerCase(), visitorId: visitorId.toLowerCase(), touch, ipHash });
+      await recordVisit(BM_STORE_ID, { sessionId: sessionId.toLowerCase(), visitorId: visitorId.toLowerCase(), touch, ipHash });
     } catch (error) {
       console.error("[analytics] visit not recorded", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
     }

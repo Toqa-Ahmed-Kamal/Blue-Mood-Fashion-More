@@ -3,6 +3,7 @@ import { accessDenied } from "@/lib/admin-users";
 import { liveOrderStates } from "@/lib/analytics-store";
 import { OLD_ORDER_ID_PATTERN } from "@/lib/old-orders";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    return json(200, { success: true, live: await liveOrderStates(ids as string[]) });
+    return json(200, { success: true, live: await liveOrderStates(BM_STORE_ID, ids as string[]) });
   } catch (error) {
     console.error("[admin] old orders check failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
     return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نراجع الأوردرات دلوقتي." } });

@@ -3,6 +3,7 @@ import { accessDenied } from "@/lib/admin-users";
 import { sanitizeExpense } from "@/lib/finance";
 import { deleteExpense, loadExpense, saveExpense } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -37,11 +38,11 @@ export async function PATCH(request: Request, context: Context) {
     return json(400, { success: false, error: { code: "INVALID_JSON" } });
   }
   try {
-    const current = await loadExpense(checked.expenseId);
+    const current = await loadExpense(BM_STORE_ID, checked.expenseId);
     if (!current) return json(404, NOT_FOUND);
     const expense = sanitizeExpense(body, current.id, new Date(), current.createdAt);
     if (!expense) return json(400, { success: false, error: { code: "INVALID_EXPENSE", message: "اكتبي اسم المصروف والتصنيف ومبلغ أكبر من صفر والتاريخ." } });
-    const saved = await saveExpense(expense);
+    const saved = await saveExpense(BM_STORE_ID, expense);
     return saved ? json(200, { success: true, expense: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
   } catch (error) {
     return storageError(error, "update");
@@ -52,7 +53,7 @@ export async function DELETE(request: Request, context: Context) {
   const checked = await guard(request, context);
   if ("response" in checked) return checked.response;
   try {
-    return (await deleteExpense(checked.expenseId)) ? json(200, { success: true }) : json(404, NOT_FOUND);
+    return (await deleteExpense(BM_STORE_ID, checked.expenseId)) ? json(200, { success: true }) : json(404, NOT_FOUND);
   } catch (error) {
     return storageError(error, "delete");
   }

@@ -5,6 +5,7 @@ import { saveProductCost } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts } from "@/lib/custom-products-store";
 import { revalidateTag } from "next/cache";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,7 @@ export async function PUT(request: Request, context: { params: Promise<{ product
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   const { productId } = await context.params;
-  await ensureCustomProducts();
+  await ensureCustomProducts(BM_STORE_ID);
   let body: unknown;
   try {
     body = await request.json();
@@ -26,10 +27,10 @@ export async function PUT(request: Request, context: { params: Promise<{ product
   const cost = sanitizeProductCost(productId, body);
   if (!cost) return json(400, { success: false, error: { code: "INVALID_COST", message: "راجعي المنتج وسعر المصنع (رقم موجب أو فاضي)." } });
   try {
-    const saved = await saveProductCost(cost);
+    const saved = await saveProductCost(BM_STORE_ID, cost);
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     // The offer's "one pajama at 220" rule follows the factory price.
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     return json(200, { success: true, cost: saved });
   } catch (error) {

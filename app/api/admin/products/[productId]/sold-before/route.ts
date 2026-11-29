@@ -5,6 +5,7 @@ import { saveSoldBefore } from "@/lib/inventory-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { findProduct } from "@/lib/site-data";
 import { syncStoreStock } from "@/lib/stock-sync";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -28,12 +29,12 @@ export async function PUT(request: Request, context: { params: Promise<{ product
   const count = raw === null || raw === "" ? 0 : Number(raw);
   if (!Number.isInteger(count) || count < 0 || count > 100_000) return json(400, { success: false, error: { code: "INVALID_VALUE", message: "اكتبي رقم صحيح (صفر أو أكتر)." } });
   try {
-    await ensureCustomProducts();
+    await ensureCustomProducts(BM_STORE_ID);
     if (!findProduct(productId)) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
-    const stored = await saveSoldBefore(productId, count || null);
+    const stored = await saveSoldBefore(BM_STORE_ID, productId, count || null);
     if (stored !== count) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     // Store numbers (sold, best seller) follow right away.
-    await syncStoreStock();
+    await syncStoreStock(BM_STORE_ID);
     return json(200, { success: true, productId, soldBefore: stored });
   } catch (error) {
     console.error("[admin] sold-before update failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });

@@ -7,6 +7,7 @@ import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts, saveCustomProduct } from "@/
 import { sanitizeProductCost } from "@/lib/finance";
 import { saveProductCost } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -36,15 +37,15 @@ export async function POST(request: Request) {
   if (!imageType) return json(400, { success: false, error: { code: "INVALID_IMAGE", message: "ارفعي صورة المنتج (JPG أو PNG أو WebP)." } });
 
   try {
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     const id = newProductId(checked.input.category);
     const imageId = newImageId();
     const product = toCatalogProduct(id, checked.input, imagePath(imageId));
-    const saved = await saveCustomProduct(product, { id: imageId, type: imageType, data: imageData });
+    const saved = await saveCustomProduct(BM_STORE_ID, product, { id: imageId, type: imageType, data: imageData });
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(BM_STORE_ID, true);
     const cost = sanitizeProductCost(id, { factory: body.factory, cost: body.cost });
-    if (cost) await saveProductCost(cost);
+    if (cost) await saveProductCost(BM_STORE_ID, cost);
     // Store pages pick the new product up on their next visit.
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     console.info("[admin] product added", { id, category: saved.category });

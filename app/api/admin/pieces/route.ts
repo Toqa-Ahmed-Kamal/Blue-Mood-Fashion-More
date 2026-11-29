@@ -2,6 +2,7 @@ import { accessDenied } from "@/lib/admin-users";
 import { buildPiecesReport, goodsTotal } from "@/lib/piece-analytics";
 import { RedisUnavailableError } from "@/lib/redis";
 import { computeStock, writeStoreStock } from "@/lib/stock-sync";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -13,9 +14,9 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const params = new URL(request.url).searchParams;
   try {
-    const stock = await computeStock();
+    const stock = await computeStock(BM_STORE_ID);
     const { rows, moves, vault, input } = stock;
-    await writeStoreStock(stock).catch(() => undefined);
+    await writeStoreStock(BM_STORE_ID, stock).catch(() => undefined);
     const report = buildPiecesReport({ live: input.live, old: input.old, direct: input.direct, moves, stock: rows, from: params.get("from"), to: params.get("to") });
     // The goods total covers all dates, whatever dates are chosen.
     const allTime = buildPiecesReport({ live: input.live, old: input.old, direct: input.direct, moves, stock: rows });

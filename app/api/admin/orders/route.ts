@@ -2,6 +2,7 @@ import { accessDenied } from "@/lib/admin-users";
 import { MAX_DETAILS_PER_REQUEST, loadOrdersDetails } from "@/lib/analytics-store";
 import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    return json(200, { success: true, details: await loadOrdersDetails(ids), vaultConfigured: isOrderVaultConfigured() });
+    return json(200, { success: true, details: await loadOrdersDetails(BM_STORE_ID, ids), vaultConfigured: isOrderVaultConfigured() });
   } catch (error) {
     console.error("[admin] orders details read failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
     return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نقرا تفاصيل الأوردرات دلوقتي. جربي تاني." } });

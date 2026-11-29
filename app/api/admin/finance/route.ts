@@ -7,6 +7,7 @@ import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
 import { basePriceOf, catalog, isAutoSoldOut, isBigSize, isBuiltInProduct, isEditedProduct, isManualSoldOut, listPriceOf, wasPriceOf } from "@/lib/site-data";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
+import { BM_STORE_ID } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -23,17 +24,17 @@ export async function GET(request: Request) {
   const showMoney = can(access, "money");
   const params = new URL(request.url).searchParams;
   try {
-    await ensureCustomProducts();
+    await ensureCustomProducts(BM_STORE_ID);
     const vault = isOrderVaultConfigured();
     const [live, old, costs, expenses, directSales] = await Promise.all([
-      loadAllOrdersForSummary(),
-      vault ? loadOldOrders() : Promise.resolve({ orders: [], unreadable: 0 }),
-      loadProductCosts(),
-      loadExpenses(),
-      loadDirectSales(),
+      loadAllOrdersForSummary(BM_STORE_ID),
+      vault ? loadOldOrders(BM_STORE_ID) : Promise.resolve({ orders: [], unreadable: 0 }),
+      loadProductCosts(BM_STORE_ID),
+      loadExpenses(BM_STORE_ID),
+      loadDirectSales(BM_STORE_ID),
     ]);
     const report = buildFinanceReport({ live: live.map((item) => item.order), old: old.orders, costs, expenses, direct: directSales, from: params.get("from"), to: params.get("to") });
-    const factories = await loadFactories(costs);
+    const factories = await loadFactories(BM_STORE_ID, costs);
     const products = catalog.map((product) => ({
       productId: product.id,
       name: product.name,
