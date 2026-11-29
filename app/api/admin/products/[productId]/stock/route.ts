@@ -1,11 +1,11 @@
 import { revalidateTag } from "next/cache";
 
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts, setProductSoldOut } from "@/lib/custom-products-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { findProduct } from "@/lib/site-data";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -13,7 +13,7 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
 
 /** Marks any catalog product (built-in or added) as sold out, or available again. Body: { soldOut: boolean }. */
 export async function PUT(request: Request, context: { params: Promise<{ productId: string }> }) {
-  const denied = await accessDenied(request, ["stock", "products"]);
+  const denied = await dashboardDenied(request, ["stock", "products"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   const { productId } = await context.params;
@@ -25,11 +25,11 @@ export async function PUT(request: Request, context: { params: Promise<{ product
   }
   if (typeof soldOut !== "boolean") return json(400, { success: false, error: { code: "INVALID_VALUE" } });
   try {
-    await ensureCustomProducts(BM_STORE_ID);
+    await ensureCustomProducts(storeOf(request));
     if (!findProduct(productId)) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
-    const stored = await setProductSoldOut(BM_STORE_ID, productId, soldOut);
+    const stored = await setProductSoldOut(storeOf(request), productId, soldOut);
     if (stored !== soldOut) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
-    await ensureCustomProducts(BM_STORE_ID, true);
+    await ensureCustomProducts(storeOf(request), true);
     // Store pages show the change on their next visit.
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     return json(200, { success: true, productId, soldOut });

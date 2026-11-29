@@ -35,7 +35,47 @@ export const validationErrors: Record<string, string> = {
   LOCALE_FORMAT: "اللغة غير صحيحة.",
   USER_ID_FORMAT: "المستخدم غير صحيح.",
   STORE_ID_FORMAT: "المتجر غير صحيح.",
+  COLOR_FORMAT: "اللون غير صحيح. مثال: #1f6feb",
 };
+
+/** Store pages for any store other than Blue Mood, and the e-mail login. Neutral wording, no platform name. */
+export const storeTexts = {
+  preparingTitle: "المتجر تحت التجهيز",
+  preparingBody: "المتجر قيد الإعداد حاليًا وسيكون متاحًا قريبًا.",
+  unavailableTitle: "المتجر غير متاح",
+  unavailableBody: "المتجر غير متاح حاليًا.",
+  notFoundTitle: "الصفحة غير موجودة",
+  notFoundBody: "العنوان المطلوب غير موجود.",
+  subscriptionInactive: "الاشتراك غير فعال. يرجى التواصل مع إدارة المنصة لتجديده.",
+  subscriptionInactiveTitle: "الاشتراك غير فعال",
+  loginTitle: "تسجيل الدخول",
+  email: "البريد الإلكتروني",
+  password: "كلمة المرور",
+  signIn: "دخول",
+  signingIn: "جارٍ الدخول…",
+  signOut: "تسجيل الخروج",
+  wrongCredentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+  notMember: "لا توجد صلاحية دخول لهذا المتجر بهذا الحساب.",
+  lockedOut: "تم إيقاف المحاولات مؤقتًا بسبب تكرار الإدخال الخاطئ. يمكن المحاولة بعد {minutes} دقيقة.",
+  serviceUnavailable: "الخدمة غير متاحة الآن. يرجى المحاولة لاحقًا.",
+  setPasswordTitle: "تعيين كلمة المرور",
+  newPassword: "كلمة المرور الجديدة",
+  confirmPassword: "تأكيد كلمة المرور",
+  passwordsDiffer: "كلمتا المرور غير متطابقتين.",
+  savePassword: "حفظ كلمة المرور",
+  passwordSaved: "تم حفظ كلمة المرور. يمكن تسجيل الدخول الآن.",
+  goToLogin: "الانتقال لتسجيل الدخول",
+  dashboardTitle: "لوحة التحكم",
+  signedInAs: "تم الدخول باسم {name}",
+  roleLabel: "الصلاحية: {role}",
+  roles: { owner: "مالك", admin: "مدير", staff: "موظف" },
+  dashboardComing: "شاشات إدارة المتجر قيد التجهيز.",
+  impersonationBanner: "دخول كمسؤول منصة بصلاحية المالك ({name}). كل الإجراءات مسجلة.",
+  endImpersonation: "إنهاء الجلسة",
+  impersonationFailed: "رابط الدخول غير صالح أو انتهت صلاحيته.",
+} as const;
+
+export const fillText = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
 
 export function platformErrorText(code: string, detail?: string | null): string {
   if (code === "INVALID_INPUT" && detail && validationErrors[detail]) return validationErrors[detail];

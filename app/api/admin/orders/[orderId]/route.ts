@@ -1,5 +1,5 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
 import { editSiteOrder, isOrderStatus, loadOrderDetails, setOrderCancelReason, setOrderCourier, setOrderDeposit, setOrderReturns, setOrderShipment, setOrderStatus } from "@/lib/analytics-store";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
@@ -7,7 +7,7 @@ import { sanitizeOrderEdit } from "@/lib/order-edit";
 import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
 import { syncStoreStock } from "@/lib/stock-sync";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -16,13 +16,13 @@ const ORDER_ID_PATTERN = /^BM-[A-F\d]{20}$/;
 
 /** Full order for review: customer details (decrypted on the server), items, totals, source and journey. Read-only token. */
 export async function GET(request: Request, context: { params: Promise<{ orderId: string }> }) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await dashboardDenied(request, ["orders"]);
   if (denied) return denied;
   const { orderId } = await context.params;
   if (!ORDER_ID_PATTERN.test(orderId)) return json(400, { success: false, error: { code: "INVALID_ORDER_ID" } });
 
   try {
-    const view = await loadOrderDetails(BM_STORE_ID, orderId);
+    const view = await loadOrderDetails(storeOf(request), orderId);
     if (!view) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
     return json(200, { success: true, ...view, vaultConfigured: isOrderVaultConfigured() });
   } catch (error) {
@@ -33,7 +33,7 @@ export async function GET(request: Request, context: { params: Promise<{ orderId
 
 /** Marks an order as confirmed sale / cancelled / back to submitted. Uses the write token. */
 export async function PATCH(request: Request, context: { params: Promise<{ orderId: string }> }) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await dashboardDenied(request, ["orders"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
 
@@ -48,15 +48,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
   }
   // Edit: { edit: { customer fields, lines, offerPrice, shippingCost, offerName } }.
   if (body.edit !== undefined) {
-    await ensureCustomProducts(BM_STORE_ID);
+    await ensureCustomProducts(storeOf(request));
     const checked = sanitizeOrderEdit(body.edit);
     if ("error" in checked) return json(400, { success: false, error: { code: "INVALID_EDIT", message: checked.error } });
     try {
-      const order = await editSiteOrder(BM_STORE_ID, orderId, checked.edit);
+      const order = await editSiteOrder(storeOf(request), orderId, checked.edit);
       if (order === "no_key") return json(503, { success: false, error: { code: "ORDER_DATA_KEY_MISSING", message: "لازم ORDER_DATA_KEY يبقى متضاف علشان نحفظ بيانات العميلة." } });
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
       console.info("[admin] order edited", { orderId, lines: order.products.length });
-      await syncStoreStock(BM_STORE_ID);
+      await syncStoreStock(storeOf(request));
       return json(200, { success: true, order: { orderId: order.orderId, status: order.status, total: order.total, editedAt: order.editedAt } });
     } catch (error) {
       console.error("[admin] order edit failed", { orderId, reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
@@ -66,11 +66,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
   // Pieces she gave back: { returns: [{ id?, modelId, quantity, amount, state, note }] } (the full list).
   if (body.returns !== undefined) {
     try {
-      const order = await setOrderReturns(BM_STORE_ID, orderId, body.returns);
+      const order = await setOrderReturns(storeOf(request), orderId, body.returns);
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
       if (order === "not_sold") return json(409, { success: false, error: { code: "NOT_SOLD", message: "المرتجع بيتسجل للأوردر المؤكد أو اللي اتسلم بس." } });
       if ("error" in order) return json(400, { success: false, error: { code: "INVALID_RETURNS", message: order.error } });
-      await syncStoreStock(BM_STORE_ID);
+      await syncStoreStock(storeOf(request));
       return json(200, { success: true, order: { orderId: order.orderId, returns: order.returns ?? [] } });
     } catch (error) {
       console.error("[admin] order returns update failed", { orderId, reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
@@ -80,7 +80,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
   // Shipping company box: { shipment: { company, tracking, charges: [{ id?, kind, amount, note }], collected } | null }.
   if (body.shipment !== undefined) {
     try {
-      const order = await setOrderShipment(BM_STORE_ID, orderId, body.shipment);
+      const order = await setOrderShipment(storeOf(request), orderId, body.shipment);
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
       if ("error" in order) return json(400, { success: false, error: { code: "INVALID_SHIPMENT", message: order.error } });
       return json(200, { success: true, order: { orderId: order.orderId, shipment: order.shipment ?? null } });
@@ -94,7 +94,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
     const change = parseCourierChange(body.courier);
     if (!change) return json(400, { success: false, error: { code: "INVALID_COURIER" } });
     try {
-      const order = await setOrderCourier(BM_STORE_ID, orderId, change.step, change.done);
+      const order = await setOrderCourier(storeOf(request), orderId, change.step, change.done);
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
       return json(200, { success: true, order: { orderId: order.orderId, courier: order.courier ?? null } });
     } catch (error) {
@@ -107,7 +107,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
     const reason = parseCancelReason(body.cancelReason);
     if (reason === undefined) return json(400, { success: false, error: { code: "INVALID_REASON", message: "اختاري سبب من القايمة." } });
     try {
-      const order = await setOrderCancelReason(BM_STORE_ID, orderId, reason);
+      const order = await setOrderCancelReason(storeOf(request), orderId, reason);
       if (order === "not_cancelled") return json(409, { success: false, error: { code: "NOT_CANCELLED", message: "سبب الإلغاء بيتحدد للأوردر الملغي بس." } });
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
       return json(200, { success: true, order: { orderId: order.orderId, cancelReason: order.cancelReason ?? null } });
@@ -121,7 +121,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
     const amount = parseDepositAmount(body.deposit);
     if (amount === undefined) return json(400, { success: false, error: { code: "INVALID_DEPOSIT", message: "مبلغ الديبوزيت لازم يبقى رقم أكبر من صفر." } });
     try {
-      const order = await setOrderDeposit(BM_STORE_ID, orderId, amount);
+      const order = await setOrderDeposit(storeOf(request), orderId, amount);
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
       return json(200, { success: true, order: { orderId: order.orderId, deposit: order.deposit ?? null } });
     } catch (error) {
@@ -139,9 +139,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
   }
 
   try {
-    const order = await setOrderStatus(BM_STORE_ID, orderId, body.status, confirmedValue);
+    const order = await setOrderStatus(storeOf(request), orderId, body.status, confirmedValue);
     if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
-    await syncStoreStock(BM_STORE_ID);
+    await syncStoreStock(storeOf(request));
     return json(200, { success: true, order: { orderId: order.orderId, status: order.status, statusAt: order.statusAt, confirmedValue: order.confirmedValue } });
   } catch (error) {
     console.error("[admin] order status update failed", { orderId, reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });

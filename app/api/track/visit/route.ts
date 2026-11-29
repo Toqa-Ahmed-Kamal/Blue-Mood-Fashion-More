@@ -3,7 +3,8 @@ import { after } from "next/server";
 import { sanitizeTouch } from "@/lib/attribution";
 import { clientIp, hashIp, recordVisit } from "@/lib/analytics-store";
 import { RedisUnavailableError } from "@/lib/redis";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeIdFromRequest } from "@/lib/platform/store-header";
+import { isBm } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -15,6 +16,10 @@ const MAX_BODY_LENGTH = 4_000;
 const done = () => new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request) {
+  // The store comes from the host (signed by the proxy). Only Blue Mood has a storefront today: any other
+  // store's host gets 404 here and never reaches Blue Mood's data.
+  const storeId = storeIdFromRequest(request);
+  if (!storeId || !isBm(storeId)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   if (BOT_PATTERN.test(request.headers.get("user-agent") ?? "")) return done();
 
   let body: unknown;
@@ -36,7 +41,7 @@ export async function POST(request: Request) {
   const ipHash = hashIp(clientIp(request));
   after(async () => {
     try {
-      await recordVisit(BM_STORE_ID, { sessionId: sessionId.toLowerCase(), visitorId: visitorId.toLowerCase(), touch, ipHash });
+      await recordVisit(storeId, { sessionId: sessionId.toLowerCase(), visitorId: visitorId.toLowerCase(), touch, ipHash });
     } catch (error) {
       console.error("[analytics] visit not recorded", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
     }

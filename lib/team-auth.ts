@@ -7,7 +7,8 @@ import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from
 
 import { isAdminRequest, verifyAdminPassword } from "./admin-auth.ts";
 import { redisPipeline } from "./redis.ts";
-import { BM_STORE_ID, bmOnly, key, type StoreId } from "./store-keys.ts";
+import { bmOnly, isBm, key, type StoreId } from "./store-keys.ts";
+import { storeIdFromRequest } from "./platform/store-header.ts";
 
 export const TEAM_COOKIE = "bm_team";
 export const TEAM_SESSION_SECONDS = 14 * 24 * 60 * 60;
@@ -87,19 +88,25 @@ function cookieValue(cookieHeader: string, name: string) {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
-/** Who is calling a team API: the owner (her admin session works here too), the team account, or nobody. */
+/**
+ * Who is calling a team API: the owner (her admin session works here too), the team account, or nobody.
+ * The team account is Blue Mood's: on any other store's host nobody is a team member (null).
+ */
 export async function teamRole(request: Request): Promise<TeamRole | null> {
+  const storeId = storeIdFromRequest(request);
+  if (!storeId || !isBm(storeId)) return null;
   if (isAdminRequest(request)) return "owner";
   const token = cookieValue(request.headers.get("cookie") ?? "", TEAM_COOKIE);
   if (!token || !isWellFormedTeamToken(token)) return null;
-  return isValidTeamToken(token, await loadTeamPasswordHash(BM_STORE_ID)) ? "team" : null;
+  return isValidTeamToken(token, await loadTeamPasswordHash(storeId)) ? "team" : null;
 }
 
-/** Same as teamRole, for pages (cookie values from next/headers). */
-export async function teamRoleFromCookies(adminToken: string | undefined, teamToken: string | undefined, isAdmin: (token: string | undefined) => boolean): Promise<TeamRole | null> {
+/** Same as teamRole, for pages (store from the request headers, cookie values from next/headers). */
+export async function teamRoleFromCookies(storeId: StoreId | null, adminToken: string | undefined, teamToken: string | undefined, isAdmin: (token: string | undefined) => boolean): Promise<TeamRole | null> {
+  if (!storeId || !isBm(storeId)) return null;
   if (isAdmin(adminToken)) return "owner";
   if (!teamToken || !isWellFormedTeamToken(teamToken)) return null;
-  return isValidTeamToken(teamToken, await loadTeamPasswordHash(BM_STORE_ID).catch(() => null)) ? "team" : null;
+  return isValidTeamToken(teamToken, await loadTeamPasswordHash(storeId).catch(() => null)) ? "team" : null;
 }
 
 export const teamCookieOptions = {

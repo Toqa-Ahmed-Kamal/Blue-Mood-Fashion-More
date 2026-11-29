@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { cookies, headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
 
 import { AnalyticsDashboard } from "@/components/admin/analytics-dashboard";
 import { CatalogSync } from "@/components/catalog-sync";
 import { loadAutoSoldOut, loadBigSize, loadCustomProducts, loadPrices, loadProductEdits, loadSoldOut, loadWasPrices } from "@/lib/custom-products-store";
 import { ADMIN_COOKIE } from "@/lib/admin-auth";
 import { USER_COOKIE, accessFromTokens } from "@/lib/admin-users";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { STORE_SESSION_COOKIE } from "@/lib/platform/sessions";
+import { storeIdFromHeaders } from "@/lib/platform/store-header";
+import { isBm } from "@/lib/store-keys";
 
 export const metadata: Metadata = {
   title: "Analytics | Blue Mood Admin",
@@ -16,18 +18,22 @@ export const metadata: Metadata = {
 
 export default async function AdminAnalyticsPage() {
   // Checked here too, not only in proxy.ts.
+  // This dashboard shows Blue Mood's catalog: any other store is sent to its own pages by the proxy, and is
+  // refused here as well.
+  const storeId = storeIdFromHeaders(await headers());
+  if (!storeId || !isBm(storeId)) notFound();
   const jar = await cookies();
-  const access = await accessFromTokens(jar.get(ADMIN_COOKIE)?.value, jar.get(USER_COOKIE)?.value).catch(() => null);
+  const access = await accessFromTokens(storeId, { admin: jar.get(ADMIN_COOKIE)?.value, user: jar.get(USER_COOKIE)?.value, session: jar.get(STORE_SESSION_COOKIE)?.value }).catch(() => null);
   if (!access) redirect("/admin/login");
   // Fresh read: the admin must see a product right after adding it.
   const [products, manualOut, autoOut, bigSize, prices, wasPrices, edits] = await Promise.all([
-    loadCustomProducts(BM_STORE_ID).catch(() => []),
-    loadSoldOut(BM_STORE_ID).catch(() => []),
-    loadAutoSoldOut(BM_STORE_ID).catch(() => []),
-    loadBigSize(BM_STORE_ID).catch(() => []),
-    loadPrices(BM_STORE_ID).catch(() => ({})),
-    loadWasPrices(BM_STORE_ID).catch(() => ({})),
-    loadProductEdits(BM_STORE_ID).catch(() => ({})),
+    loadCustomProducts(storeId).catch(() => []),
+    loadSoldOut(storeId).catch(() => []),
+    loadAutoSoldOut(storeId).catch(() => []),
+    loadBigSize(storeId).catch(() => []),
+    loadPrices(storeId).catch(() => ({})),
+    loadWasPrices(storeId).catch(() => ({})),
+    loadProductEdits(storeId).catch(() => ({})),
   ]);
   const soldOut = [...new Set([...manualOut, ...autoOut])];
   return (

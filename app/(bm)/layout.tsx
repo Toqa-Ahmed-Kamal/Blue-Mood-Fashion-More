@@ -4,7 +4,7 @@ import Script from "next/script";
 
 import { AttributionCapture } from "@/components/attribution-capture";
 import { MetaPixelPageView } from "@/components/meta-pixel-page-view";
-import "./globals.css";
+import "../globals.css";
 
 const cairo = Cairo({
   variable: "--font-cairo",

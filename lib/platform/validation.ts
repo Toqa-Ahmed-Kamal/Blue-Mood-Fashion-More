@@ -32,6 +32,8 @@ export const roleSchema = z.enum(MEMBER_ROLES);
 export const storeStatusSchema = z.enum(STORE_STATUSES);
 export const userStatusSchema = z.enum(USER_STATUSES);
 export const planIdSchema = z.string().trim().regex(/^[a-z0-9_-]{2,32}$/, "PLAN_FORMAT");
+/** #rrggbb; stored lower-case. */
+export const accentColorSchema = z.string().trim().toLowerCase().regex(/^#[0-9a-f]{6}$/, "COLOR_FORMAT");
 export const passwordSchema = z.string().min(10, "PASSWORD_TOO_SHORT").max(128, "PASSWORD_TOO_LONG");
 
 export const createStoreSchema = z
@@ -46,6 +48,7 @@ export const createStoreSchema = z
     currentPeriodEnd: z.date().nullable().default(null),
     currency: z.string().trim().regex(/^[A-Z]{3}$/, "CURRENCY_FORMAT").default("EGP"),
     locale: z.string().trim().regex(/^[a-z]{2}(?:-[A-Z]{2})?$/, "LOCALE_FORMAT").default("ar-EG"),
+    accentColor: accentColorSchema.nullable().default(null),
     owner: z.union([
       z.object({ userId: z.uuid("USER_ID_FORMAT") }),
       z.object({ name: personNameSchema, email: emailSchema }),
@@ -61,6 +64,7 @@ export const updateStoreSchema = z
     status: storeStatusSchema.optional(),
     trialEndsAt: z.date().nullable().optional(),
     currentPeriodEnd: z.date().nullable().optional(),
+    accentColor: accentColorSchema.nullable().optional(),
   })
   .strict();
 export type UpdateStoreInput = z.input<typeof updateStoreSchema>;

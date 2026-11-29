@@ -1,4 +1,4 @@
-import { can, requireAccess } from "@/lib/admin-users";
+import { can, requireDashboardAccess } from "@/lib/admin-users";
 import { loadAllOrdersForSummary } from "@/lib/analytics-store";
 import { DEFAULT_FACTORY, buildFinanceReport } from "@/lib/finance";
 import { loadDirectSales, loadExpenses, loadFactories, loadProductCosts } from "@/lib/finance-store";
@@ -7,7 +7,7 @@ import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
 import { basePriceOf, catalog, isAutoSoldOut, isBigSize, isBuiltInProduct, isEditedProduct, isManualSoldOut, listPriceOf, wasPriceOf } from "@/lib/site-data";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -18,23 +18,23 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
  * with factory costs, and all expenses. Read-only; no customer data in the response.
  */
 export async function GET(request: Request) {
-  const access = await requireAccess(request, ["money", "products"]);
+  const access = await requireDashboardAccess(request, ["money", "products"]);
   if (access instanceof Response) return access;
   // "المنتجات والعروض" without "الفلوس": the products and their prices only, no profit report or expenses.
   const showMoney = can(access, "money");
   const params = new URL(request.url).searchParams;
   try {
-    await ensureCustomProducts(BM_STORE_ID);
+    await ensureCustomProducts(storeOf(request));
     const vault = isOrderVaultConfigured();
     const [live, old, costs, expenses, directSales] = await Promise.all([
-      loadAllOrdersForSummary(BM_STORE_ID),
-      vault ? loadOldOrders(BM_STORE_ID) : Promise.resolve({ orders: [], unreadable: 0 }),
-      loadProductCosts(BM_STORE_ID),
-      loadExpenses(BM_STORE_ID),
-      loadDirectSales(BM_STORE_ID),
+      loadAllOrdersForSummary(storeOf(request)),
+      vault ? loadOldOrders(storeOf(request)) : Promise.resolve({ orders: [], unreadable: 0 }),
+      loadProductCosts(storeOf(request)),
+      loadExpenses(storeOf(request)),
+      loadDirectSales(storeOf(request)),
     ]);
     const report = buildFinanceReport({ live: live.map((item) => item.order), old: old.orders, costs, expenses, direct: directSales, from: params.get("from"), to: params.get("to") });
-    const factories = await loadFactories(BM_STORE_ID, costs);
+    const factories = await loadFactories(storeOf(request), costs);
     const products = catalog.map((product) => ({
       productId: product.id,
       name: product.name,

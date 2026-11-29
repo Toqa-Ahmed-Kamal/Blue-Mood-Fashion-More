@@ -1,9 +1,9 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { liveOrderStates } from "@/lib/analytics-store";
 import { OLD_ORDER_ID_PATTERN } from "@/lib/old-orders";
 import { RedisUnavailableError } from "@/lib/redis";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -12,7 +12,7 @@ const MAX_IDS = 500;
 
 /** Before an import: which order IDs are also dashboard orders, and whether they already have customer details. */
 export async function POST(request: Request) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await dashboardDenied(request, ["orders"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
 
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    return json(200, { success: true, live: await liveOrderStates(BM_STORE_ID, ids as string[]) });
+    return json(200, { success: true, live: await liveOrderStates(storeOf(request), ids as string[]) });
   } catch (error) {
     console.error("[admin] old orders check failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
     return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نراجع الأوردرات دلوقتي." } });

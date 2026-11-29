@@ -1,7 +1,7 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied, checkPassword, cleanName, cleanPermissions, deleteUser, hashUserPassword, loadUser, publicUser, saveUser } from "@/lib/admin-users";
+import { bmFeatureDenied, checkPassword, cleanName, cleanPermissions, deleteUser, hashUserPassword, loadUser, publicUser, saveUser } from "@/lib/admin-users";
 import { RedisUnavailableError } from "@/lib/redis";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -17,7 +17,7 @@ const failed = (error: unknown) => {
  * A new password or turning the user off signs them out everywhere; new sections apply at once.
  */
 export async function PATCH(request: Request, context: Context) {
-  const denied = await accessDenied(request, "owner");
+  const denied = await bmFeatureDenied(request, "owner");
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   const { userId } = await context.params;
@@ -32,7 +32,7 @@ export async function PATCH(request: Request, context: Context) {
     if (problem) return json(400, { success: false, error: { code: "WEAK_PASSWORD", message: problem } });
   }
   try {
-    const user = await loadUser(BM_STORE_ID, userId);
+    const user = await loadUser(storeOf(request), userId);
     if (!user) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المستخدم مش موجود." } });
     const next = {
       ...user,
@@ -42,7 +42,7 @@ export async function PATCH(request: Request, context: Context) {
       ...(body.password !== undefined ? { passwordHash: hashUserPassword(body.password as string) } : {}),
       updatedAt: new Date().toISOString(),
     };
-    if (!(await saveUser(BM_STORE_ID, next))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+    if (!(await saveUser(storeOf(request), next))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, user: publicUser(next) });
   } catch (error) {
     return failed(error);
@@ -51,12 +51,12 @@ export async function PATCH(request: Request, context: Context) {
 
 /** Deletes a user (signs them out everywhere). */
 export async function DELETE(request: Request, context: Context) {
-  const denied = await accessDenied(request, "owner");
+  const denied = await bmFeatureDenied(request, "owner");
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   const { userId } = await context.params;
   try {
-    if (!(await deleteUser(BM_STORE_ID, userId))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحذف ما اتأكدش. جربي تاني." } });
+    if (!(await deleteUser(storeOf(request), userId))) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحذف ما اتأكدش. جربي تاني." } });
     return json(200, { success: true });
   } catch (error) {
     return failed(error);

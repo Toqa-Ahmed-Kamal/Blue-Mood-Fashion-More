@@ -8,6 +8,13 @@
       "when": 1795960563838,
       "tag": "0000_platform_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795963134932,
+      "tag": "0001_store_accent_color",
+      "breakpoints": true
     }
   ]
 }

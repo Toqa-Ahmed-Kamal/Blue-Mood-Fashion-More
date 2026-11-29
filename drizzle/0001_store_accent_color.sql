@@ -1,0 +1,2 @@
+ALTER TABLE "stores" ADD COLUMN "accent_color" text;--> statement-breakpoint
+ALTER TABLE "stores" ADD CONSTRAINT "stores_accent_color_format" CHECK ("stores"."accent_color" IS NULL OR "stores"."accent_color" ~ '^#[0-9a-f]{6}$');

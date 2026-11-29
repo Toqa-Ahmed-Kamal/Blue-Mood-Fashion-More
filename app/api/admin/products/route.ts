@@ -1,13 +1,13 @@
 import { revalidateTag } from "next/cache";
 
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { imagePath, imageTypeOf, newImageId, newProductId, sanitizeProductInput, toCatalogProduct } from "@/lib/custom-products";
 import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts, saveCustomProduct } from "@/lib/custom-products-store";
 import { sanitizeProductCost } from "@/lib/finance";
 import { saveProductCost } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -19,7 +19,7 @@ const MAX_BODY_LENGTH = 1_000_000;
  * image: base64 JPEG/PNG/WebP (resized in the browser), factory, cost }.
  */
 export async function POST(request: Request) {
-  const denied = await accessDenied(request, ["products"]);
+  const denied = await dashboardDenied(request, ["products"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   let body: Record<string, unknown>;
@@ -37,15 +37,15 @@ export async function POST(request: Request) {
   if (!imageType) return json(400, { success: false, error: { code: "INVALID_IMAGE", message: "ارفعي صورة المنتج (JPG أو PNG أو WebP)." } });
 
   try {
-    await ensureCustomProducts(BM_STORE_ID, true);
+    await ensureCustomProducts(storeOf(request), true);
     const id = newProductId(checked.input.category);
     const imageId = newImageId();
     const product = toCatalogProduct(id, checked.input, imagePath(imageId));
-    const saved = await saveCustomProduct(BM_STORE_ID, product, { id: imageId, type: imageType, data: imageData });
+    const saved = await saveCustomProduct(storeOf(request), product, { id: imageId, type: imageType, data: imageData });
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
-    await ensureCustomProducts(BM_STORE_ID, true);
+    await ensureCustomProducts(storeOf(request), true);
     const cost = sanitizeProductCost(id, { factory: body.factory, cost: body.cost });
-    if (cost) await saveProductCost(BM_STORE_ID, cost);
+    if (cost) await saveProductCost(storeOf(request), cost);
     // Store pages pick the new product up on their next visit.
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     console.info("[admin] product added", { id, category: saved.category });

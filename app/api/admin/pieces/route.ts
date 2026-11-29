@@ -1,8 +1,8 @@
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { buildPiecesReport, goodsTotal } from "@/lib/piece-analytics";
 import { RedisUnavailableError } from "@/lib/redis";
 import { computeStock, writeStoreStock } from "@/lib/stock-sync";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -10,13 +10,13 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
 
 /** Pieces analysis (?from=YYYY-MM-DD&to=YYYY-MM-DD). Products and counts only — no customer data. */
 export async function GET(request: Request) {
-  const denied = await accessDenied(request, ["stock"]);
+  const denied = await dashboardDenied(request, ["stock"]);
   if (denied) return denied;
   const params = new URL(request.url).searchParams;
   try {
-    const stock = await computeStock(BM_STORE_ID);
+    const stock = await computeStock(storeOf(request));
     const { rows, moves, vault, input } = stock;
-    await writeStoreStock(BM_STORE_ID, stock).catch(() => undefined);
+    await writeStoreStock(storeOf(request), stock).catch(() => undefined);
     const report = buildPiecesReport({ live: input.live, old: input.old, direct: input.direct, moves, stock: rows, from: params.get("from"), to: params.get("to") });
     // The goods total covers all dates, whatever dates are chosen.
     const allTime = buildPiecesReport({ live: input.live, old: input.old, direct: input.direct, moves, stock: rows });

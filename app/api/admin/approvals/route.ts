@@ -1,14 +1,14 @@
 import { revalidateTag } from "next/cache";
 
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { BUNDLE_ID_PATTERN, bundleChoices } from "@/lib/bundles";
 import { deleteBundle, loadBundle, loadBundles, saveBundle } from "@/lib/bundles-store";
 import { CUSTOM_PRODUCT_ID_PATTERN, inputOf, toCatalogProduct } from "@/lib/custom-products";
 import { CUSTOM_PRODUCTS_TAG, deleteCustomProduct, ensureCustomProducts, loadCustomProduct, saveCustomProduct } from "@/lib/custom-products-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { catalog, findProduct, priceOf } from "@/lib/site-data";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -16,11 +16,11 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
 
 /** Everything waiting for the owner, plus all bundles (to manage them). */
 export async function GET(request: Request) {
-  const denied = await accessDenied(request, ["products"]);
+  const denied = await dashboardDenied(request, ["products"]);
   if (denied) return denied;
   try {
-    await ensureCustomProducts(BM_STORE_ID, true);
-    const bundles = await loadBundles(BM_STORE_ID);
+    await ensureCustomProducts(storeOf(request), true);
+    const bundles = await loadBundles(storeOf(request));
     const pieceView = (id: string) => {
       const product = findProduct(id);
       return { id, name: product?.name ?? id, image: product?.image ?? null, price: product ? priceOf(product) : null, available: Boolean(product && !product.hidden) };
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
  * Bundle: approve → on the store; reject → deleted; stop → off the store (back to waiting).
  */
 export async function POST(request: Request) {
-  const denied = await accessDenied(request, ["products"]);
+  const denied = await dashboardDenied(request, ["products"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   let body: Record<string, unknown>;
@@ -66,31 +66,31 @@ export async function POST(request: Request) {
   try {
     if (type === "product") {
       if (!CUSTOM_PRODUCT_ID_PATTERN.test(id)) return notFound();
-      const product = await loadCustomProduct(BM_STORE_ID, id);
+      const product = await loadCustomProduct(storeOf(request), id);
       if (!product || !product.pending) return notFound();
       if (action === "approve") {
-        const saved = await saveCustomProduct(BM_STORE_ID, toCatalogProduct(id, { ...inputOf(product), hidden: false }, product.image, { addedBy: "team", approved: true }));
+        const saved = await saveCustomProduct(storeOf(request), toCatalogProduct(id, { ...inputOf(product), hidden: false }, product.image, { addedBy: "team", approved: true }));
         if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
       } else if (!product.approved) {
-        await deleteCustomProduct(BM_STORE_ID, product);
+        await deleteCustomProduct(storeOf(request), product);
       } else {
         // An approved product whose change was refused: kept hidden (it may be in past orders).
-        const saved = await saveCustomProduct(BM_STORE_ID, toCatalogProduct(id, { ...inputOf(product), hidden: true }, product.image, { addedBy: "team", approved: true }));
+        const saved = await saveCustomProduct(storeOf(request), toCatalogProduct(id, { ...inputOf(product), hidden: true }, product.image, { addedBy: "team", approved: true }));
         if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
       }
     } else if (type === "bundle") {
       if (!BUNDLE_ID_PATTERN.test(id)) return notFound();
-      const bundle = await loadBundle(BM_STORE_ID, id);
+      const bundle = await loadBundle(storeOf(request), id);
       if (!bundle) return notFound();
-      if (action === "reject") await deleteBundle(BM_STORE_ID, id);
+      if (action === "reject") await deleteBundle(storeOf(request), id);
       else {
-        const saved = await saveBundle(BM_STORE_ID, { ...bundle, status: action === "approve" ? "live" : "pending", updatedAt: new Date().toISOString() });
+        const saved = await saveBundle(storeOf(request), { ...bundle, status: action === "approve" ? "live" : "pending", updatedAt: new Date().toISOString() });
         if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
       }
     } else {
       return json(400, { success: false, error: { code: "INVALID_ACTION" } });
     }
-    await ensureCustomProducts(BM_STORE_ID, true);
+    await ensureCustomProducts(storeOf(request), true);
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     return json(200, { success: true });
   } catch (error) {

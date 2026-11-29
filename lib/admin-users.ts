@@ -6,11 +6,19 @@
 // Session: an HMAC-signed, expiring token in its own HttpOnly cookie, carrying the user id and a short
 // fingerprint of the password hash, so a new password or turning the user off signs them out everywhere.
 // Permissions are read from Redis on every request, so a change applies at once.
+// These username logins are Blue Mood's own (bm only). Other stores sign in with e-mail (lib/platform/sessions.ts),
+// and every check below runs against the store of the request's host (lib/platform/store-header.ts).
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
+import { platformErrors, storeTexts } from "../messages/ar.ts";
 import { ADMIN_COOKIE, isSameOrigin, isValidAdminSessionToken, unauthorized, verifyAdminPassword } from "./admin-auth.ts";
+import { dashboardSections } from "./platform/permissions.ts";
+import type { MemberRole } from "./repos/types.ts";
+import { readSession, STORE_SESSION_COOKIE } from "./platform/sessions.ts";
+import { getStoreState, getUserState, isStoreOpen, membershipRole } from "./platform/store-directory.ts";
+import { storeIdFromRequest } from "./platform/store-header.ts";
 import { redisPipeline } from "./redis.ts";
-import { BM_STORE_ID, key, type StoreId } from "./store-keys.ts";
+import { isBm, key, type StoreId } from "./store-keys.ts";
 import { hashTeamPassword } from "./team-auth.ts";
 
 export const USER_COOKIE = "bm_user";
@@ -46,11 +54,17 @@ export const publicUser = ({ passwordHash: _hash, ...rest }: AdminUser): PublicA
   return rest;
 };
 
-/** Who is signed in: the owner (everything) or a user (their sections). */
+/**
+ * Who is signed in, on which store: an owner (everything) or a user (their sections).
+ * `via` = "legacy" for Blue Mood's old logins, "session" for the e-mail login. `impersonatedBy` is set when a
+ * super admin entered the store as its owner (the dashboard shows a banner).
+ */
+type AccessCommon = { storeId: StoreId; via: "legacy" | "session"; impersonatedBy: string | null; role: MemberRole | null };
 export type AdminAccess =
-  | { owner: true; name: string; username: null; permissions: AdminPermission[] }
-  | { owner: false; name: string; username: string; userId: string; permissions: AdminPermission[] };
-export const OWNER_ACCESS: AdminAccess = { owner: true, name: "صاحبة المتجر", username: null, permissions: ADMIN_PERMISSIONS.map((item) => item.id) };
+  | ({ owner: true; name: string; username: null; userId: string | null; permissions: AdminPermission[] } & AccessCommon)
+  | ({ owner: false; name: string; username: string | null; userId: string; permissions: AdminPermission[] } & AccessCommon);
+const ALL_SECTIONS: AdminPermission[] = ADMIN_PERMISSIONS.map((item) => item.id);
+const legacyOwnerAccess = (storeId: StoreId): AdminAccess => ({ owner: true, name: "صاحبة المتجر", username: null, userId: null, permissions: ALL_SECTIONS, storeId, via: "legacy", impersonatedBy: null, role: "owner" });
 export const can = (access: AdminAccess, permission: AdminPermission) => access.owner || access.permissions.includes(permission);
 
 // ── Validation (pure) ──────────────────────────────────────────────────────
@@ -182,25 +196,67 @@ function cookieValue(cookieHeader: string, name: string) {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
-/** Who is signed in, from the two cookie values (for pages and APIs). */
-export async function accessFromTokens(adminToken: string | null | undefined, userToken: string | null | undefined): Promise<AdminAccess | null> {
-  if (isValidAdminSessionToken(adminToken)) return OWNER_ACCESS;
-  const id = userIdFromToken(userToken);
-  if (!id) return null;
-  // The old username/password login belongs to Blue Mood only (its users live in bm's admin:users).
-  const user = await loadUser(BM_STORE_ID, id);
-  if (!isValidUserToken(userToken, user)) return null;
-  return { owner: false, name: user!.name, username: user!.username, userId: user!.id, permissions: user!.permissions };
+export type AccessTokens = { admin?: string | null; user?: string | null; session?: string | null };
+
+/**
+ * Who is signed in on this store, from the cookie values (for pages and APIs).
+ *
+ * - Blue Mood only: the old shared password (bm_admin) and the old dashboard users (bm_user) keep working.
+ *   On any other store they are ignored, even if the cookie was copied over.
+ * - Every store: an e-mail session (store_session) for exactly this store, from a user who is still active
+ *   and still a member (role read through the Redis cache, Postgres behind it). A super admin's
+ *   "enter as owner" session is an owner session that names who it really is.
+ */
+export async function accessFromTokens(storeId: StoreId, tokens: AccessTokens): Promise<AdminAccess | null> {
+  if (isBm(storeId)) {
+    if (isValidAdminSessionToken(tokens.admin)) return legacyOwnerAccess(storeId);
+    const id = userIdFromToken(tokens.user);
+    if (id) {
+      const user = await loadUser(storeId, id);
+      if (isValidUserToken(tokens.user, user)) {
+        return { owner: false, name: user!.name, username: user!.username, userId: user!.id, permissions: user!.permissions, storeId, via: "legacy", impersonatedBy: null, role: null };
+      }
+    }
+  }
+  const session = await readSession(tokens.session);
+  if (!session || session.kind !== "store" || session.storeId !== storeId) return null;
+  if (session.impersonatorUserId) {
+    const admin = await getUserState(session.impersonatorUserId);
+    if (!admin?.active || !admin.isPlatformAdmin) return null;
+    return { owner: true, name: admin.name, username: null, userId: session.impersonatorUserId, permissions: ALL_SECTIONS, storeId, via: "session", impersonatedBy: session.impersonatorUserId, role: "owner" };
+  }
+  const [user, role] = await Promise.all([getUserState(session.userId), membershipRole(storeId, session.userId)]);
+  if (!user?.active || !role) return null;
+  if (role === "owner") return { owner: true, name: user.name, username: null, userId: session.userId, permissions: ALL_SECTIONS, storeId, via: "session", impersonatedBy: null, role };
+  return { owner: false, name: user.name, username: null, userId: session.userId, permissions: dashboardSections(role), storeId, via: "session", impersonatedBy: null, role };
 }
 
-export async function accessFromRequest(request: Request): Promise<AdminAccess | null> {
-  const header = request.headers.get("cookie") ?? "";
-  return accessFromTokens(cookieValue(header, ADMIN_COOKIE), cookieValue(header, USER_COOKIE));
+export function tokensFromCookieHeader(cookieHeader: string): AccessTokens {
+  return { admin: cookieValue(cookieHeader, ADMIN_COOKIE), user: cookieValue(cookieHeader, USER_COOKIE), session: cookieValue(cookieHeader, STORE_SESSION_COOKIE) };
 }
 
 const noStore = { "Cache-Control": "no-store" };
-export const forbiddenSection = () =>
-  Response.json({ success: false, error: { code: "NO_PERMISSION", message: "مش مسموحلك بالقسم ده. اطلبي من صاحبة المتجر تفتحهولك." } }, { status: 403, headers: noStore });
+const fail = (status: number, code: string, message?: string) => Response.json({ success: false, error: { code, ...(message ? { message } : {}) } }, { status, headers: noStore });
+export const forbiddenSection = () => fail(403, "NO_PERMISSION", "مش مسموحلك بالقسم ده. اطلبي من صاحبة المتجر تفتحهولك.");
+
+/**
+ * The store of this request and whether it may be used now: null when allowed, otherwise the response.
+ * Unknown / forged store → 404. Suspended or expired store → 403 STORE_INACTIVE (checked here, on the server).
+ */
+export async function storeGate(request: Request): Promise<{ storeId: StoreId } | Response> {
+  const storeId = storeIdFromRequest(request);
+  if (!storeId) return fail(404, "STORE_UNKNOWN");
+  if (isBm(storeId)) return { storeId };
+  let state;
+  try {
+    state = await getStoreState(storeId);
+  } catch {
+    return fail(502, "STORAGE_UNAVAILABLE", platformErrors.DATABASE_UNAVAILABLE);
+  }
+  if (!state) return fail(404, "STORE_UNKNOWN");
+  if (!isStoreOpen(state)) return fail(403, "STORE_INACTIVE", storeTexts.subscriptionInactive);
+  return { storeId };
+}
 
 /**
  * For Route Handlers: null when the caller may go on, otherwise the response to send back.
@@ -211,13 +267,35 @@ export async function accessDenied(request: Request, need: AdminPermission[] | "
   return result instanceof Response ? result : null;
 }
 
-/** Same as accessDenied, but hands back who is calling when allowed. */
+/**
+ * The current dashboard APIs are built on Blue Mood's catalog (lib/site-data.ts: its products, prices, offers).
+ * Until each store has its own catalog they serve Blue Mood only: on any other store they answer 404, after the
+ * normal store / session / membership checks — so nothing of Blue Mood's catalog or data can reach another store.
+ * The same applies to Blue Mood's own features (old dashboard users, team account).
+ */
+export async function requireDashboardAccess(request: Request, need: AdminPermission[] | "owner"): Promise<AdminAccess | Response> {
+  const access = await requireAccess(request, need);
+  if (access instanceof Response) return access;
+  return isBm(access.storeId) ? access : fail(404, "NOT_AVAILABLE_FOR_STORE");
+}
+
+export async function dashboardDenied(request: Request, need: AdminPermission[] | "owner"): Promise<Response | null> {
+  const result = await requireDashboardAccess(request, need);
+  return result instanceof Response ? result : null;
+}
+
+/** Blue Mood's own features (old dashboard users, team account). */
+export const bmFeatureDenied = dashboardDenied;
+
+/** Same as accessDenied, but hands back who is calling (and for which store) when allowed. */
 export async function requireAccess(request: Request, need: AdminPermission[] | "owner"): Promise<AdminAccess | Response> {
+  const gate = await storeGate(request);
+  if (gate instanceof Response) return gate;
   let access: AdminAccess | null;
   try {
-    access = await accessFromRequest(request);
+    access = await accessFromTokens(gate.storeId, tokensFromCookieHeader(request.headers.get("cookie") ?? ""));
   } catch {
-    return Response.json({ success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نتأكد من الدخول دلوقتي. جربي تاني." } }, { status: 502, headers: noStore });
+    return fail(502, "STORAGE_UNAVAILABLE", "مش قادرين نتأكد من الدخول دلوقتي. جربي تاني.");
   }
   if (!access) return unauthorized();
   if (access.owner) return access;

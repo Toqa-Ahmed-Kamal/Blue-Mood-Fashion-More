@@ -39,11 +39,14 @@ export const stores = pgTable(
     currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
     currency: text("currency").notNull().default("EGP"),
     locale: text("locale").notNull().default("ar-EG"),
+    /** Brand colour of the store's own pages (#rrggbb, lower-case). Null = the platform's neutral colour. */
+    accentColor: text("accent_color"),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     check("stores_id_format", sql`${table.id} ~ '^[a-z0-9]{2,32}$'`),
+    check("stores_accent_color_format", sql`${table.accentColor} IS NULL OR ${table.accentColor} ~ '^#[0-9a-f]{6}$'`),
     check("stores_slug_format", sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
   ],
 );

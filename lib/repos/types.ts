@@ -21,6 +21,7 @@ export type Store = {
   currentPeriodEnd: Date | null;
   currency: string;
   locale: string;
+  accentColor: string | null;
   createdAt: Date;
   updatedAt: Date;
   hosts: string[];
@@ -98,6 +99,8 @@ export interface PlansRepo {
 }
 
 export interface AuditRepo {
+  /** For actions that are not a repository write themselves (sign-in as owner ended, …). */
+  record(actor: Actor, action: string, storeId: string | null, targetUserId: string | null, details?: Record<string, unknown>): Promise<void>;
   list(filter: { storeId?: string; limit?: number; beforeId?: number }): Promise<AuditEntry[]>;
 }
 

@@ -9,3 +9,10 @@ export async function verifyPlatformPassword(password: string, hash: string | nu
   if (!hash || !hash.startsWith("$2") || password.length === 0 || password.length > 128) return false;
   return bcrypt.compare(password, hash);
 }
+
+let dummy: string | null = null;
+/** A real bcrypt hash of a random value, compared against when an e-mail is unknown (same timing as a wrong password). */
+export function dummyPasswordHash() {
+  dummy ??= bcrypt.hashSync(Math.random().toString(36), BCRYPT_COST);
+  return dummy;
+}

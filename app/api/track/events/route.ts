@@ -4,7 +4,8 @@ import { clientIp, hashIp, recordEvents } from "@/lib/analytics-store";
 import { sanitizeBatchId, sanitizeJourneyEvents } from "@/lib/journey";
 import { RedisUnavailableError } from "@/lib/redis";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
-import { BM_STORE_ID } from "@/lib/store-keys";
+import { storeIdFromRequest } from "@/lib/platform/store-header";
+import { isBm } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,10 @@ const done = () => new Response(null, { status: 204, headers: { "Cache-Control":
 
 /** Pages, product views, cart adds / removals and checkout steps for the customer-journey dashboard. */
 export async function POST(request: Request) {
+  // The store comes from the host (signed by the proxy). Only Blue Mood has a storefront today: any other
+  // store's host gets 404 here and never reaches Blue Mood's data.
+  const storeId = storeIdFromRequest(request);
+  if (!storeId || !isBm(storeId)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   if (BOT_PATTERN.test(request.headers.get("user-agent") ?? "")) return done();
 
   let body: unknown;
@@ -32,14 +37,14 @@ export async function POST(request: Request) {
   if (typeof sessionId !== "string" || !UUID_PATTERN.test(sessionId) || typeof visitorId !== "string" || !UUID_PATTERN.test(visitorId)) {
     return done();
   }
-  await ensureCustomProducts(BM_STORE_ID);
+  await ensureCustomProducts(storeId);
   const events = sanitizeJourneyEvents(rawEvents);
   if (events.length === 0) return done();
 
   const ipHash = hashIp(clientIp(request));
   after(async () => {
     try {
-      await recordEvents(BM_STORE_ID, { sessionId: sessionId.toLowerCase(), visitorId: visitorId.toLowerCase(), events, ipHash, batchId: sanitizeBatchId(batchId) });
+      await recordEvents(storeId, { sessionId: sessionId.toLowerCase(), visitorId: visitorId.toLowerCase(), events, ipHash, batchId: sanitizeBatchId(batchId) });
     } catch (error) {
       console.error("[analytics] journey events not recorded", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
     }

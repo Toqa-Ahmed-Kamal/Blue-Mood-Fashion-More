@@ -42,6 +42,10 @@ export const IMPERSONATION_TOKEN_TTL_MS = 60 * 1000;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const STORE_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
+/** Stores no plan limit applies to (Blue Mood, the platform's own store). */
+export const PLAN_EXEMPT_STORE_IDS: readonly string[] = ["bm"];
+export const isPlanExempt = (storeId: string) => PLAN_EXEMPT_STORE_IDS.includes(storeId);
+
 /** 14 random lower-case letters / digits. Never "bm" (that one is 2 characters). */
 export function newStoreId() {
   let id = "";
@@ -123,7 +127,8 @@ export function createRepos(db: PlatformDb, options: { now?: () => Date } = {}):
       if (owners <= 1) throw new PlatformError("LAST_OWNER");
     }
     // A new admin / staff seat (not an owner, not a role change between admin and staff) counts against the plan.
-    if (role !== "owner" && (!existing || existing.role === "owner")) {
+    // Blue Mood is the platform's own store: no plan limit applies to it.
+    if (role !== "owner" && (!existing || existing.role === "owner") && !isPlanExempt(storeId)) {
       const [plan] = await tx.select({ limits: plans.limits }).from(plans).where(eq(plans.id, store.planId));
       const [{ seats }] = await tx.select({ seats: count() }).from(memberships).where(and(eq(memberships.storeId, storeId), inArray(memberships.role, ["admin", "staff"])));
       if (!plan || seats >= plan.limits.staff) throw new PlatformError("STAFF_LIMIT");
@@ -164,6 +169,7 @@ export function createRepos(db: PlatformDb, options: { now?: () => Date } = {}):
             currentPeriodEnd: trial ? null : input.currentPeriodEnd,
             currency: input.currency,
             locale: input.locale,
+            accentColor: input.accentColor,
             createdAt: at,
             updatedAt: at,
           });
@@ -386,6 +392,7 @@ export function createRepos(db: PlatformDb, options: { now?: () => Date } = {}):
   };
 
   const auditRepo: Repos["audit"] = {
+    record: (actor, action, storeId, targetUserId, details = {}) => audit(db, actor, action, storeId, targetUserId, details),
     async list(filter): Promise<AuditEntry[]> {
       const conditions: SQL[] = [];
       if (filter.storeId) conditions.push(eq(auditLog.storeId, filter.storeId));
