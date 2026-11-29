@@ -7,9 +7,9 @@ import { ChevronLeft, ChevronRight, Heart, Quote, X } from "lucide-react";
 import type { PublicReview } from "@/lib/reviews";
 
 /**
- * "آراء عميلاتنا": the reviews the owner uploads, as photo cards drifting across the page in two rows (opposite
- * directions). Hovering or touching pauses them; tapping opens the photo full size, with next / previous and
- * swipe. With reduced motion the rows stand still and scroll by hand. Hidden when there are no reviews.
+ * "آراء عميلاتنا": the reviews the owner uploads, as photo cards drifting across the page in ONE row, however many
+ * there are (the section never grows taller). Hovering or touching pauses it; tapping opens the photo full size,
+ * with next / previous and swipe. With reduced motion the row stands still and scrolls by hand. Hidden when empty.
  */
 export function ReviewsSection({ reviews }: { reviews: PublicReview[] }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -35,8 +35,8 @@ export function ReviewsSection({ reviews }: { reviews: PublicReview[] }) {
 
   if (reviews.length === 0) return null;
 
-  // Two rows once there are enough photos; each row repeated so the loop never shows a gap.
-  const rows = reviews.length >= 6 ? [reviews.filter((_, index) => index % 2 === 0), reviews.filter((_, index) => index % 2 === 1)] : [reviews];
+  // Always a single row; repeated so the loop never shows a gap.
+  const rows = [reviews];
   const indexOf = (id: string) => reviews.findIndex((review) => review.id === id);
 
   return (

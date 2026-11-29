@@ -2034,7 +2034,7 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .qty-picker-items { color: var(--muted, #6b7280); overflow-wrap: anywhere; }
 .qty-picker-pieces { flex: none; font-weight: 700; font-size: .85rem; white-space: nowrap; }
 
-/* ── آراء عميلاتنا: review photos drifting in two rows ─────────────────── */
+/* ── آراء عميلاتنا: review photos drifting in one row ──────────────────── */
 .reviews-section { position: relative; overflow: hidden; padding: 64px 0 56px; background: linear-gradient(180deg, var(--bg) 0%, var(--pink-soft) 45%, var(--brand-soft) 100%); }
 .reviews-glow { position: absolute; inset: -20% -10% auto; height: 70%; background: radial-gradient(closest-side, rgba(214, 36, 110, .18), transparent), radial-gradient(closest-side at 80% 60%, rgba(68, 116, 156, .18), transparent); filter: blur(10px); pointer-events: none; animation: reviews-glow 14s ease-in-out infinite alternate; }
 .reviews-head { position: relative; text-align: center; display: grid; justify-items: center; gap: 8px; margin-bottom: 28px; opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
