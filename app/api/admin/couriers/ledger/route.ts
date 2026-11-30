@@ -6,9 +6,9 @@ export const runtime = "nodejs";
 
 const json = (status: number, body: object) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-/** The shipping companies' own ledger: transfers (one payment for several orders) and charges on a company. */
+/** The shipping companies' own ledger ("الفلوس" permission): transfers (one payment for several orders) and charges on a company. */
 export async function GET(request: Request) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await accessDenied(request, ["money"]);
   if (denied) return denied;
   try {
     return json(200, { success: true, ...(await loadCourierLedger()) });

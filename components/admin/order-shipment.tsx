@@ -40,7 +40,8 @@ async function saveShipment(order: Pick<UnifiedOrder, "source" | "orderId">, shi
 }
 
 /** On the order card: the company, where the order is, what it kept and what it paid over. */
-export function ShipmentBox({ order }: { order: UnifiedOrder }) {
+/** `showMoney`: what the company owes / paid / the gain ("الفلوس" permission); tracking is shown to everyone with "الأوردرات". */
+export function ShipmentBox({ order, showMoney = true }: { order: UnifiedOrder; showMoney?: boolean }) {
   if (!order.shipment) return null;
   const value = shipmentMoney(order);
   const { shipment } = order;
@@ -52,7 +53,7 @@ export function ShipmentBox({ order }: { order: UnifiedOrder }) {
           {shipment.charges.map((charge) => <li key={charge.id}><span>{chargeLabel(charge.kind)}{charge.note && <small className="admin-muted"> · {charge.note}</small>}</span><span className="price">− {formatEGP(charge.amount)}</span></li>)}
         </ul>
       )}
-      <ShipmentMoneyLine value={value} collectedAt={shipment.collectedAt} />
+      {showMoney && <ShipmentMoneyLine value={value} collectedAt={shipment.collectedAt} />}
     </section>
   );
 }
@@ -106,7 +107,7 @@ function useCourierCompanies() {
 }
 
 /** "شركة الشحن": company, tracking number, extra money it kept and what it paid over for this order. */
-export function ShipmentDialog({ order, companies, onClose, onSaved }: { order: UnifiedOrder; companies: string[]; onClose: () => void; onSaved: (shipment: Shipment | null) => void }) {
+export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney = true }: { order: UnifiedOrder; companies: string[]; onClose: () => void; onSaved: (shipment: Shipment | null) => void; showMoney?: boolean }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const current = order.shipment;
@@ -240,21 +241,21 @@ export function ShipmentDialog({ order, companies, onClose, onSaved }: { order: 
 
           <section className="admin-detail">
             <h3>{self ? "التحصيل من العميلة" : "التحصيل من الشركة"}</h3>
-            <dl className="admin-totals">
+            {showMoney && <dl className="admin-totals">
               <div><dt>بيتحصّل من العميلة</dt><dd>{formatEGP(value.collection)}</dd></div>
               {!self && <div><dt>شحنها</dt><dd>− {formatEGP(value.fee)}</dd></div>}
               {!self && value.charges > 0 && <div><dt>الخصومات</dt><dd>− {formatEGP(value.charges)}</dd></div>}
               <div className="grand"><dt>{value.owed === null ? (self ? "هيتحصّل لما يتسلم" : "هتحوّلك لما يتسلم") : value.owed < 0 ? "عليكي ليها" : self ? "المفروض يتحصّل" : "المفروض تحوّلك"}</dt><dd>{formatEGP(value.owed === null ? value.expected : Math.abs(value.owed))}</dd></div>
-            </dl>
+            </dl>}
             <div className="order-shipment-collect">
               <label className="admin-field">
                 <span>{self ? "حصّلتي كام من العميلة؟" : "حصّلتي منها كام للأوردر ده؟"}</span>
                 <input type="number" inputMode="decimal" min={0} value={collected} placeholder="لسه محصّلتش" onChange={(event) => { setError(""); setCollected(event.target.value); }} />
               </label>
-              {value.owed !== null && value.owed - value.transferred > 0.005 && <button type="button" className="admin-chip" onClick={() => setCollected(String(Math.round((value.owed! - value.transferred) * 100) / 100))}><Check size={14} /> حصّلت المبلغ كله ({formatEGP(value.owed - value.transferred)})</button>}
+              {showMoney && value.owed !== null && value.owed - value.transferred > 0.005 && <button type="button" className="admin-chip" onClick={() => setCollected(String(Math.round((value.owed! - value.transferred) * 100) / 100))}><Check size={14} /> حصّلت المبلغ كله ({formatEGP(value.owed - value.transferred)})</button>}
             </div>
-            {value.transferred > 0 && <p className="admin-muted small">+ {formatEGP(value.transferred)} اتحصّلوا للأوردر ده من تحويلات الشركة (من صفحة &quot;شركات الشحن&quot;).</p>}
-            {value.remaining !== null && (value.extra > 0
+            {showMoney && value.transferred > 0 && <p className="admin-muted small">+ {formatEGP(value.transferred)} اتحصّلوا للأوردر ده من تحويلات الشركة (من صفحة &quot;شركات الشحن&quot;).</p>}
+            {showMoney && value.remaining !== null && (value.extra > 0
               ? <p className="admin-positive"><strong>{gainText(value.extra)}</strong> <small className="admin-muted">(الشركة خصمت شحن أقل من اللي العميلة دفعته؛ بيتحسب في مكسب الأوردر)</small></p>
               : <p className="admin-muted">فاضل: <strong>{leftText(value)}</strong></p>)}
             {self && value.charges > 0 && <p className="admin-muted small">المصاريف دي ({formatEGP(value.charges)}) بتتخصم من مكسب الأوردر، ولو أكتر منه الأوردر بيبان خسران.</p>}
@@ -401,6 +402,10 @@ async function sendJson(url: string, method: "POST" | "DELETE", body?: object) {
 function TransferDialog({ company, rows, onClose, onSaved }: { company: string; rows: ShipRow[]; onClose: () => void; onSaved: () => void }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // One ID for this window: a double click or a retry is the same transfer, which the server saves once.
+  const transferId = useRef(crypto.randomUUID());
+  // Locks at once on the first click (state updates only after the next render).
+  const busy = useRef(false);
   // Finished orders still waiting for money from this company, oldest first.
   const open = rows.filter((row) => row.value.owed !== null && (row.value.remaining ?? 0) > 0.005).toSorted((a, b) => a.order.createdAt.localeCompare(b.order.createdAt));
   const [amount, setAmount] = useState("");
@@ -461,16 +466,19 @@ function TransferDialog({ company, rows, onClose, onSaved }: { company: string; 
       const lines = over.map((item) => `• ${item.orderId}: زيادة ${formatEGP(item.extra)}`).join("\n");
       if (!window.confirm(`التحويل فيه ${formatEGP(totalExtra)} زيادة عن المستحق:\n${lines}\n\nالزيادة هتتحسب مكسب من فرق الشحن. تأكيد الحفظ؟`)) return;
     }
+    if (busy.current) return;
+    busy.current = true;
     setSaving(true);
     setError("");
     try {
-      const result = await sendJson("/api/admin/couriers/transfers", "POST", { company, amount: total, date, note, allocations: picked.map(([orderId, share]) => ({ orderId, amount: Number(share) })) });
+      const result = await sendJson("/api/admin/couriers/transfers", "POST", { id: transferId.current, company, amount: total, date, note, allocations: picked.map(([orderId, share]) => ({ orderId, amount: Number(share) })) });
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) return setError(result.error ?? "تعذر الحفظ.");
       onSaved();
     } catch {
       setError("تعذر الاتصال. يرجى المحاولة مرة أخرى.");
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   }
@@ -651,7 +659,7 @@ function OrderChargeForm({ row, onClose, onSaved }: { row: ShipRow; onClose: () 
 }
 
 /** "حصّلتي" of one order, typed straight in the table (saved when leaving the box). Transfers are shown under it. */
-function CollectedCell({ row, onSaved, onError }: { row: ShipRow; onSaved: (shipment: Shipment | null) => void; onError: (message: string) => void }) {
+function CollectedCell({ row, onSaved, onError, showMoney }: { row: ShipRow; onSaved: (shipment: Shipment | null) => void; onError: (message: string) => void; showMoney: boolean }) {
   const router = useRouter();
   const initial = row.value.manualCollected === null ? "" : String(row.value.manualCollected);
   const [draft, setDraft] = useState(initial);
@@ -663,6 +671,18 @@ function CollectedCell({ row, onSaved, onError }: { row: ShipRow; onSaved: (ship
     if (value !== null && (!Number.isFinite(value) || value < 0)) {
       setDraft(initial);
       return onError("المبلغ المحصّل لازم يكون رقم صفر أو أكتر.");
+    }
+    // Above what a received order owes: confirmed first, like in the transfer window (counted as gain).
+    const { owed, stage, transferred } = row.value;
+    const extra = stage === "delivered" && owed !== null ? round2((value ?? 0) + transferred - Math.max(owed, 0)) : 0;
+    if (extra >= 0.01) {
+      const text = showMoney
+        ? `المبلغ المحصّل للأوردر ${row.order.orderId} هيبقى أكتر من المستحق بـ ${formatEGP(extra)}.\nالزيادة هتتحسب مكسب من فرق الشحن. تأكيد الحفظ؟`
+        : `المبلغ المحصّل للأوردر ${row.order.orderId} أكتر من المستحق. تأكيد الحفظ؟`;
+      if (!window.confirm(text)) {
+        setDraft(initial);
+        return;
+      }
     }
     const shipment = row.order.shipment!;
     setSaving(true);
@@ -685,7 +705,7 @@ function CollectedCell({ row, onSaved, onError }: { row: ShipRow; onSaved: (ship
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => void commit()}
         onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); if (event.key === "Escape") setDraft(initial); }} />
-      {row.value.transferred > 0 && <small className="admin-muted">+ {formatEGP(row.value.transferred)} تحويل</small>}
+      {showMoney && row.value.transferred > 0 && <small className="admin-muted">+ {formatEGP(row.value.transferred)} تحويل</small>}
     </div>
   );
 }
@@ -760,7 +780,12 @@ function LedgerLists({ company, ledger, onChanged, onError }: { company: string;
 }
 
 /** "شركات الشحن": per company, orders by stage, what it kept, owes, paid and what is left; the orders still open. */
-export function CouriersTab() {
+/**
+ * `showMoney` ("الفلوس"): balances (owed, collected totals, left), the shipping-difference gain, transfers and charges on
+ * the company. Without it the page is shipment tracking only (companies, stages, orders) and the typed "collected"
+ * field, as before.
+ */
+export function CouriersTab({ showMoney = true }: { showMoney?: boolean }) {
   const router = useRouter();
   const [orders, setOrders] = useState<UnifiedOrder[] | null>(null);
   const [error, setError] = useState("");
@@ -776,15 +801,18 @@ export function CouriersTab() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [response, ledgerResponse] = await Promise.all([fetch("/api/admin/all-orders", { cache: "no-store" }), fetch("/api/admin/couriers/ledger", { cache: "no-store" })]);
-      if (response.status === 401 || ledgerResponse.status === 401) {
+      const [response, ledgerResponse] = await Promise.all([
+        fetch("/api/admin/all-orders", { cache: "no-store" }),
+        showMoney ? fetch("/api/admin/couriers/ledger", { cache: "no-store" }) : Promise.resolve(null),
+      ]);
+      if (response.status === 401 || ledgerResponse?.status === 401) {
         router.replace("/admin/login");
         return;
       }
       const result = await response.json().catch(() => null);
-      const ledgerResult = await ledgerResponse.json().catch(() => null);
+      const ledgerResult = ledgerResponse ? await ledgerResponse.json().catch(() => null) : { success: true, transfers: [], charges: [] };
       if (!response.ok || !result?.success) throw new Error(result?.error?.message ?? "حصلت مشكلة. جربي تاني.");
-      if (!ledgerResponse.ok || !ledgerResult?.success) throw new Error(ledgerResult?.error?.message ?? "تعذر تحميل التحويلات.");
+      if ((ledgerResponse && !ledgerResponse.ok) || !ledgerResult?.success) throw new Error(ledgerResult?.error?.message ?? "تعذر تحميل التحويلات.");
       setOrders(result.orders);
       setLedger({ transfers: ledgerResult.transfers, charges: ledgerResult.charges });
       setError("");
@@ -793,7 +821,7 @@ export function CouriersTab() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, showMoney]);
 
   useEffect(() => {
     // Loading the orders when the tab opens is the intended side effect.
@@ -842,18 +870,18 @@ export function CouriersTab() {
       {orders && totals.length === 0 && <p className="admin-muted">لسه مفيش أوردرات متسجل ليها شركة شحن. افتحي &quot;كل الأوردرات&quot; ودوسي &quot;شركة الشحن&quot; على أي أوردر.</p>}
       {totals.length > 0 && (
         <>
-          <div className="admin-cards couriers-cards">
+          {showMoney && <div className="admin-cards couriers-cards">
             <div className="admin-card"><span>المفروض يتحوّل</span><strong>{owedText(all.owed)}</strong><small>أوردرات اتسلمت أو رجعت</small></div>
             <div className="admin-card good"><span>حصّلتي</span><strong>{formatEGP(all.collected)}</strong></div>
             <div className={`admin-card${all.remaining > 0.01 ? " bad" : ""}`}><span>فاضل</span><strong>{companyLeftText(all.remaining)}</strong>{all.remaining < -0.005 && <small>هتتخصم من تحويل جاي</small>}</div>
             <div className="admin-card"><span>لسه مع الشركات</span><strong>{formatEGP(all.onTheWay)}</strong><small>هيتحوّل لما يتسلموا</small></div>
             <div className="admin-card"><span>خصومات الشركات</span><strong>{formatEGP(all.charges)}</strong><small>اتخصمت من المكسب</small></div>
             {all.extra > 0.005 && <div className="admin-card good"><span>مكسب من فرق الشحن</span><strong>{formatEGP(all.extra)}</strong><small>اتحصّل أكتر من المفروض؛ اتضاف للمكسب</small></div>}
-          </div>
+          </div>}
           <div className="admin-table-wrap">
             <table className="admin-table couriers-table">
               <thead>
-                <tr><th>الشركة</th><th>أوردرات</th>{SHIP_STAGES.filter((stage) => stage.id !== "cancelled").map((stage) => <th key={stage.id}>{stage.label}</th>)}<th>خصومات</th><th>المفروض يتحوّل</th><th>حصّلتي</th><th>فاضل</th></tr>
+                <tr><th>الشركة</th><th>أوردرات</th>{SHIP_STAGES.filter((stage) => stage.id !== "cancelled").map((stage) => <th key={stage.id}>{stage.label}</th>)}{showMoney && <><th>خصومات</th><th>المفروض يتحوّل</th><th>حصّلتي</th><th>فاضل</th></>}</tr>
               </thead>
               <tbody>
                 {totals.map((row) => (
@@ -861,10 +889,10 @@ export function CouriersTab() {
                     <td><button type="button" className="link" onClick={() => setCompany(row.company)}>{companyName(row.company)}</button></td>
                     <td>{row.orders}</td>
                     {SHIP_STAGES.filter((stage) => stage.id !== "cancelled").map((stage) => <td key={stage.id}>{row.stages[stage.id as ShipStage] || "—"}</td>)}
-                    <td>{row.charges + row.companyCharges ? `− ${formatEGP(row.charges + row.companyCharges)}` : "—"}</td>
+                    {showMoney && <><td>{row.charges + row.companyCharges ? `− ${formatEGP(row.charges + row.companyCharges)}` : "—"}</td>
                     <td>{owedText(row.owed)}</td>
                     <td>{formatEGP(row.collected)}</td>
-                    <td><strong className={Math.abs(row.remaining) > 0.01 ? "admin-negative" : "admin-positive"}>{Math.abs(row.remaining) > 0.01 ? companyLeftText(row.remaining) : "✓"}</strong>{row.openOrders > 0 && <small className="admin-muted"> ({row.openOrders} أوردر)</small>}{row.extra > 0.005 && <small className="admin-positive"> {gainText(row.extra)}</small>}</td>
+                    <td><strong className={Math.abs(row.remaining) > 0.01 ? "admin-negative" : "admin-positive"}>{Math.abs(row.remaining) > 0.01 ? companyLeftText(row.remaining) : "✓"}</strong>{row.openOrders > 0 && <small className="admin-muted"> ({row.openOrders} أوردر)</small>}{row.extra > 0.005 && <small className="admin-positive"> {gainText(row.extra)}</small>}</td></>}
                   </tr>
                 ))}
               </tbody>
@@ -875,18 +903,18 @@ export function CouriersTab() {
             <div className="couriers-orders">
               <div className="couriers-ledger-head">
                 <h3>أوردرات {companyName(selected)}</h3>
-                {selected !== "" && (
+                {showMoney && selected !== "" && (
                   <div className="couriers-actions">
                     <button type="button" className="admin-chip" onClick={() => setTransferOpen(true)}><ArrowDownToLine size={14} /> تحويل من الشركة</button>
                     <button type="button" className="admin-chip" aria-expanded={companyChargeOpen} onClick={() => setCompanyChargeOpen((value) => !value)}><Receipt size={14} /> مصاريف على الشركة</button>
                   </div>
                 )}
               </div>
-              {companyChargeOpen && selected !== "" && <CompanyChargeForm company={selected} onClose={() => setCompanyChargeOpen(false)} onSaved={() => { setCompanyChargeOpen(false); void load(); }} />}
-              <LedgerLists company={selected} ledger={ledger} onChanged={() => void load()} onError={setError} />
+              {showMoney && companyChargeOpen && selected !== "" && <CompanyChargeForm company={selected} onClose={() => setCompanyChargeOpen(false)} onSaved={() => { setCompanyChargeOpen(false); void load(); }} />}
+              {showMoney && <LedgerLists company={selected} ledger={ledger} onChanged={() => void load()} onError={setError} />}
               <div className="admin-table-wrap">
                 <table className="admin-table">
-                  <thead><tr><th>الأوردر</th><th>العميلة</th><th>الحالة</th><th>بتحصّله</th><th>خصومات</th><th>المفروض يتحوّل</th><th>حصّلتي</th><th>فاضل</th><th /></tr></thead>
+                  <thead><tr><th>الأوردر</th><th>العميلة</th><th>الحالة</th>{showMoney && <><th>بتحصّله</th><th>خصومات</th><th>المفروض يتحوّل</th></>}<th>حصّلتي</th>{showMoney && <th>فاضل</th>}<th /></tr></thead>
                   <tbody>
                     {rows.map((row) => {
                       const { order, value } = row;
@@ -897,18 +925,18 @@ export function CouriersTab() {
                         <td className="mono" dir="ltr">{order.orderId}{order.shipment?.tracking && <small className="admin-muted"> #{order.shipment.tracking}</small>}</td>
                         <td>{order.customerName || "—"}</td>
                         <td><span className={`ship-stage ${value.stage}`}>{stageLabel(value.stage)}</span></td>
-                        <td>{value.stage === "returned" || value.stage === "cancelled" ? "—" : formatEGP(value.collection)}</td>
+                        {showMoney && <><td>{value.stage === "returned" || value.stage === "cancelled" ? "—" : formatEGP(value.collection)}</td>
                         <td>{value.charges ? `− ${formatEGP(value.charges)}` : "—"}</td>
-                        <td>{value.owed === null ? <small className="admin-muted">{value.stage === "with-courier" ? `هيبقى ${formatEGP(value.expected)}` : "—"}</small> : owedText(value.owed)}</td>
-                        <td><CollectedCell key={`${order.orderId}-${value.manualCollected ?? ""}`} row={row} onSaved={saved} onError={setError} /></td>
-                        <td>{value.remaining === null ? "—" : value.extra > 0 ? <span className="admin-positive">✓ <small>{gainText(value.extra)}</small></span> : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}</td>
+                        <td>{value.owed === null ? <small className="admin-muted">{value.stage === "with-courier" ? `هيبقى ${formatEGP(value.expected)}` : "—"}</small> : owedText(value.owed)}</td></>}
+                        <td><CollectedCell key={`${order.orderId}-${value.manualCollected ?? ""}`} row={row} onSaved={saved} onError={setError} showMoney={showMoney} /></td>
+                        {showMoney && <td>{value.remaining === null ? "—" : value.extra > 0 ? <span className="admin-positive">✓ <small>{gainText(value.extra)}</small></span> : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}</td>}
                         <td className="couriers-actions">
-                          {value.owed !== null && (value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === order.orderId} onClick={() => void settle(row)}><Check size={14} /> حصّلت</button>}
+                          {showMoney && value.owed !== null && (value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === order.orderId} onClick={() => void settle(row)}><Check size={14} /> حصّلت</button>}
                           <button type="button" className="admin-chip" aria-expanded={chargeFor === order.orderId} onClick={() => setChargeFor((current) => (current === order.orderId ? null : order.orderId))}><Plus size={14} /> مصاريف</button>
                           <button type="button" className="admin-chip" onClick={() => setEditing(order)}>تعديل</button>
                         </td>
                       </tr>
-                      {chargeFor === order.orderId && <tr className="couriers-charge-row"><td colSpan={9}><OrderChargeForm row={row} onClose={() => setChargeFor(null)} onSaved={saved} /></td></tr>}
+                      {chargeFor === order.orderId && <tr className="couriers-charge-row"><td colSpan={showMoney ? 9 : 5}><OrderChargeForm row={row} onClose={() => setChargeFor(null)} onSaved={saved} /></td></tr>}
                       </Fragment>
                       );
                     })}
@@ -919,11 +947,12 @@ export function CouriersTab() {
           )}
         </>
       )}
-      {transferOpen && selected !== null && <TransferDialog company={selected} rows={rows} onClose={() => setTransferOpen(false)} onSaved={() => { setTransferOpen(false); void load(); }} />}
+      {showMoney && transferOpen && selected !== null && <TransferDialog company={selected} rows={rows} onClose={() => setTransferOpen(false)} onSaved={() => { setTransferOpen(false); void load(); }} />}
       {editing && (
         <ShipmentDialog
           order={editing}
           companies={companies}
+          showMoney={showMoney}
           onClose={() => setEditing(null)}
           onSaved={(shipment) => {
             setOrders((current) => current?.map((item) => (item.orderId === editing.orderId ? { ...item, shipment } : item)) ?? null);

@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     // Each order's cost, margin, share of its month's expenses and net profit (same rules as الإدارة المالية).
     const money = orderFinance({ live: live.map(({ order }) => order), old: old.orders, costs, expenses, transferred });
     const orders = mergeAllOrders(live.map(({ order }) => ({ order, details: details[order.orderId] ?? null })), old.orders)
-      .map((order) => ({ ...order, ...(transferred[order.orderId] ? { transferred: transferred[order.orderId] } : {}), money: showMoney ? money[order.orderId] ?? null : null }));
+      .map((order) => ({ ...order, ...(showMoney && transferred[order.orderId] ? { transferred: transferred[order.orderId] } : {}), money: showMoney ? money[order.orderId] ?? null : null }));
     return json(200, { success: true, orders, vaultConfigured: vault, unreadableOldOrders: old.unreadable });
   } catch (error) {
     console.error("[admin] all orders read failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });

@@ -13,7 +13,7 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
  * Body: { company, kind, amount, date: YYYY-MM-DD, note? }. Comes off what the company owes and off the net profit.
  */
 export async function POST(request: Request) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await accessDenied(request, ["money"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   let body: unknown;

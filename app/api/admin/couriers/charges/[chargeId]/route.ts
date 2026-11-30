@@ -9,7 +9,7 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 export async function DELETE(request: Request, context: { params: Promise<{ chargeId: string }> }) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await accessDenied(request, ["money"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   const { chargeId } = await context.params;

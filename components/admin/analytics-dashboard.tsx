@@ -442,7 +442,7 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
             {tab === "charts" && has("money") && <ChartsTab />}
             {navItems.length === 0 && <p className="admin-note">مفيش أقسام مفتوحالك لسه. اطلبي من صاحبة المتجر تختارلك الأقسام.</p>}
             {tab === "all" && has("orders") && <AllOrdersTab showMoney={has("money")} />}
-            {tab === "couriers" && has("orders") && <CouriersTab />}
+            {tab === "couriers" && has("orders") && <CouriersTab showMoney={has("money")} />}
             {tab === "traffic" && report && <TrafficTab report={report} />}
             {tab === "journey" && report && <JourneyTab report={report} />}
             {tab === "orders" && report && <OrdersPanel report={report} onOrderUpdated={applyOrderUpdate} onDepositUpdated={applyDeposit} onEdited={() => void load(range.from, range.to)} />}

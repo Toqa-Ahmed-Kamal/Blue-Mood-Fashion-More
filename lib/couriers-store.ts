@@ -62,6 +62,16 @@ export async function loadCompanyCharges(): Promise<CompanyCharge[]> {
   return parseHash<CompanyCharge>(flat);
 }
 
+/**
+ * Saves a transfer once: the ID comes from the transfer window (one per opening), so a double click or a retried
+ * request finds the first one already there and changes nothing. `created` = false when it already existed.
+ */
+export async function saveCourierTransferOnce(transfer: CourierTransfer): Promise<{ transfer: CourierTransfer; created: boolean } | null> {
+  const [added, stored] = await redisPipeline([["HSETNX", TRANSFERS(), transfer.id, JSON.stringify(transfer)], ["HGET", TRANSFERS(), transfer.id]], "write");
+  if (typeof stored !== "string") return null;
+  return { transfer: JSON.parse(stored) as CourierTransfer, created: Number(added) === 1 };
+}
+
 /** Saves a transfer and reads it back before reporting success. */
 export async function saveCourierTransfer(transfer: CourierTransfer) {
   const [, stored] = await redisPipeline([["HSET", TRANSFERS(), transfer.id, JSON.stringify(transfer)], ["HGET", TRANSFERS(), transfer.id]], "write");

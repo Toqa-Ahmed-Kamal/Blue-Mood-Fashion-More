@@ -65,11 +65,15 @@ test("typed amount + transfers are added once (never counted twice)", () => {
   assert.deepEqual(transferredByOrder([transfer("t1", [{ orderId: A, amount: 400 }]), transfer("t2", [{ orderId: A, amount: 100 }])]), { [A]: 500 });
 });
 
-test("TODO (not as wanted today): typed + transferred above what is owed is neither warned about nor refused", { todo: "today it is accepted silently and counted as shipping-difference gain" }, () => {
+test("typed amount above what is owed: confirmed first in the table (as in the transfer window); cancel saves nothing", () => {
   const order = row(site(A, "delivered", { shipment: box({ collected: 700 }) }));
-  const value = shipmentMoney({ ...order, transferred: 700 });
-  // Owed 700, typed 700 + transferred 700 = 1400: today → extra 700 counted as gain, no warning anywhere.
-  assert.equal(value.extra, 0, `actual extra (gain) today: ${value.extra}`);
+  // The rule itself: 700 typed + 700 transferred on 700 owed = 700 extra (counted as gain once confirmed).
+  assert.equal(shipmentMoney({ ...order, transferred: 700 }).extra, 700);
+  const ui = readFileSync(new URL("../components/admin/order-shipment.tsx", import.meta.url), "utf8");
+  const cell = ui.slice(ui.indexOf("function CollectedCell"), ui.indexOf("function LedgerLists"));
+  assert.match(cell, /const extra = stage === "delivered" && owed !== null \? round2\(\(value \?\? 0\) \+ transferred - Math\.max\(owed, 0\)\) : 0;/);
+  assert.match(cell, /if \(!window\.confirm\(text\)\) \{\s*setDraft\(initial\);\s*return;/, "cancel: back to the old value, nothing saved");
+  assert.ok(cell.indexOf("window.confirm") < cell.indexOf("saveShipment("), "the question comes before the save");
 });
 
 test("an order returned after it was paid by a transfer: the payment is due back to the company, profit unchanged", () => {
@@ -113,14 +117,26 @@ test("a transfer is one record: saving twice at once keeps both, nothing lost", 
   assert.deepEqual(transferredByOrder(transfers), { [A]: 300, [B]: 200 });
 });
 
-test("TODO (not as wanted today): a double click on save makes two transfers", { todo: "the server gives each request its own ID; there is no idempotency key yet" }, async () => {
+test("a double click (or a retry) on save makes ONE transfer: one ID per window, saved with HSETNX", async () => {
   hashes.clear();
-  // Two identical requests → two IDs (crypto.randomUUID per request) → two records today.
   const body = { company: "بوسطة", amount: 300, date: "2026-11-29", allocations: [{ orderId: A, amount: 300 }] };
-  await store.saveCourierTransfer(sanitizeTransfer(body, crypto.randomUUID(), NOW));
-  await store.saveCourierTransfer(sanitizeTransfer(body, crypto.randomUUID(), NOW));
+  const id = "77777777-7777-4777-8777-777777777777";
+  const [first, second] = await Promise.all([
+    store.saveCourierTransferOnce(sanitizeTransfer(body, id, NOW)),
+    store.saveCourierTransferOnce(sanitizeTransfer(body, id, NOW)),
+  ]);
+  assert.equal([first.created, second.created].filter(Boolean).length, 1, "exactly one of the two saved it");
   const { transfers } = await store.loadCourierLedger();
-  assert.equal(transfers.length, 1, `actual transfers today: ${transfers.length}`);
+  assert.equal(transfers.length, 1);
+  assert.deepEqual(transferredByOrder(transfers), { [A]: 300 }, "the order is paid once, not twice");
+  // The route takes the ID from the window and uses the save-once call; the window locks on the first click.
+  const route = readFileSync(new URL("../app/api/admin/couriers/transfers/route.ts", import.meta.url), "utf8");
+  assert.match(route, /sanitizeTransfer\(body, body\.id\.toLowerCase\(\), new Date\(\)\)/);
+  assert.match(route, /saveCourierTransferOnce\(transfer\)/);
+  const ui = readFileSync(new URL("../components/admin/order-shipment.tsx", import.meta.url), "utf8");
+  assert.match(ui, /const transferId = useRef\(crypto\.randomUUID\(\)\);/);
+  assert.match(ui, /if \(busy\.current\) return;\s*busy\.current = true;/);
+  assert.match(ui, /disabled=\{saving \|\| open\.length === 0\}/, "the button is disabled while saving");
 });
 
 test("a failure while saving leaves nothing half-applied (the transfer is one write; orders are never written)", async () => {
@@ -167,11 +183,18 @@ test("a company charge comes off the net profit once (not per order, not twice)"
   assert.equal(perOrder[A].netProfit + perOrder[B].netProfit, without.totals.netProfit, "the order cards never include it");
 });
 
-test("TODO (not as wanted today): the transfers / charges screen and APIs are behind the money permission", { todo: "today they follow the couriers page: 'orders' permission" }, () => {
+test("transfers and company charges: every API is behind the money permission", () => {
   for (const path of ["ledger/route.ts", "transfers/route.ts", "transfers/[transferId]/route.ts", "charges/route.ts", "charges/[chargeId]/route.ts"]) {
     const text = readFileSync(new URL(`../app/api/admin/couriers/${path}`, import.meta.url), "utf8");
-    assert.match(text, /accessDenied\(request, \["money"\]\)/, `${path} today: ${text.match(/accessDenied\(request, [^)]*\)/)?.[0]}`);
+    assert.match(text, /accessDenied\(request, \["money"\]\)/, path);
+    assert.ok(!/\["orders"\]/.test(text), `${path} has no orders-only gate`);
   }
+  // Shipment tracking (the companies table) stays with "orders".
+  const companies = readFileSync(new URL("../app/api/admin/couriers/route.ts", import.meta.url), "utf8");
+  assert.match(companies, /accessDenied\(request, \["orders"\]\)/);
+  // The orders list sends each order's transfers only with "money".
+  const allOrders = readFileSync(new URL("../app/api/admin/all-orders/route.ts", import.meta.url), "utf8");
+  assert.match(allOrders, /showMoney && transferred\[order\.orderId\]/);
 });
 
 // ── Second round of cases (owner's list) ─────────────────────────────────────
@@ -229,9 +252,22 @@ test("without the money permission the APIs hide the order's money (gain include
   assert.match(finance, /if \(!showMoney\) return json\(200, \{ success: true, report: null/);
 });
 
-test("TODO (not as wanted today): without the money permission the companies page still shows the gain", { todo: "the companies page (and its ledger APIs) follow the 'orders' permission and compute the gain from the orders" }, () => {
+test("without the money permission the screens show tracking only: no balances, gain, transfers or company charges", () => {
   const dashboard = readFileSync(new URL("../components/admin/analytics-dashboard.tsx", import.meta.url), "utf8");
-  const shipment = readFileSync(new URL("../components/admin/order-shipment.tsx", import.meta.url), "utf8");
-  const gated = /canSeeMoney|showMoney|has\("money"\)/.test(shipment);
-  assert.ok(gated, `today: ${dashboard.match(/\{tab === "couriers"[^}]*\}/)?.[0]} and the gain is shown with no money check`);
+  assert.match(dashboard, /<CouriersTab showMoney=\{has\("money"\)\} \/>/);
+  const ui = readFileSync(new URL("../components/admin/order-shipment.tsx", import.meta.url), "utf8");
+  const tab = ui.slice(ui.indexOf("export function CouriersTab"));
+  for (const gated of [
+    'showMoney ? fetch("/api/admin/couriers/ledger"',
+    '{showMoney && <div className="admin-cards couriers-cards">',
+    '{showMoney && <LedgerLists',
+    '{showMoney && selected !== "" && (',
+    '{showMoney && transferOpen',
+    "showMoney={showMoney}",
+  ]) assert.ok(tab.includes(gated), gated);
+  // Order card and shipping window: the money line and totals only with "money"; the typed field stays.
+  assert.match(ui, /\{showMoney && <ShipmentMoneyLine/);
+  assert.match(ui, /\{showMoney && <dl className="admin-totals">/);
+  const allOrders = readFileSync(new URL("../components/admin/all-orders.tsx", import.meta.url), "utf8");
+  assert.match(allOrders, /<ShipmentBox order=\{order\} showMoney=\{showMoney\} \/>/);
 });
