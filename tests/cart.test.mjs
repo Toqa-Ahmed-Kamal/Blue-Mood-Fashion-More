@@ -217,6 +217,8 @@ test("prices by time: 1,100 until 5 PM; then the offer 1,200 and every piece +20
     clock(() => midnight);
     assert.equal(offerPrice(), 1300);
     assert.equal(priceOf(findProduct("bm-winter-pajama-002")), 320, "pieces stay as they were");
+    assert.equal(priceOf(findProduct("bm-prayer-gown-001")), 450, "a fixed price gets no rise");
+    assert.equal(priceOf(findProduct("bm-winter-pajama-049")), 390, "a fixed price gets no rise");
     assert.equal(nextPriceChange(midnight), null, "no more changes, no more timers");
     const later = resolveCart({ offer: { offerId: "four-pajamas", productIds: four }, items: [] });
     assert.equal(later.cart.offerTotal, 1300);

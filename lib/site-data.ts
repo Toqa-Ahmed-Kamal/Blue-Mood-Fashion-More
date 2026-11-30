@@ -11,6 +11,8 @@ export type CatalogProduct = {
   price?: number;
   /** Price before the discount ("بدل كذا") shown struck through; the admin can change or remove it. */
   wasPrice?: number;
+  /** The price is final: the rise after the offer countdown (priceSteps.pieceRise) is not added. */
+  fixedPrice?: true;
   /** Hidden products stay orderable by ID for old orders but are not shown in the store. */
   hidden?: boolean;
   /** Pajamas only: overrides the default One Size weight note (85–90 kg). */
@@ -42,8 +44,7 @@ export const categoryPrices: Record<CatalogCategory, number | null> = {
   onesies: 270,
   // No category price: every casual piece has its own price.
   casual: null,
-  // No category price: every prayer gown has its own price.
-  "prayer-gowns": null,
+  "prayer-gowns": 450,
 };
 
 /** Categories that can also be picked inside the winter offer. */
@@ -56,11 +57,11 @@ export const categoryInfo: Record<CatalogCategory, { label: string; singular: st
   "wearable-blankets": { label: "بلانكيت", singular: "بلانكيت", anchor: "blankets", tagline: "بلانكيت يُلبس · لوحده أو ضمن عرض الشتاء" },
   onesies: { label: "سالوبيت", singular: "سالوبيت", anchor: "onesies", tagline: "فرو ناعم بكابشون وسوستة · قطعة واحدة دافية" },
   casual: { label: "كاجوال", singular: "كاجوال", anchor: "casual", tagline: "لبس كاجوال مريح لكل يوم" },
-  "prayer-gowns": { label: "أسدالات", singular: "إسدال", anchor: "prayer-gowns", tagline: "إسدال صلاة واسع ومريح" },
+  "prayer-gowns": { label: "أسدالات", singular: "إسدال", anchor: "prayer-gowns", tagline: "قطيفة ناعمة بدانتيل · One Size لحد 110 كيلو" },
 };
 
-/** Categories sold One Size with a "لحد كام كيلو" note (pajamas and onesies). */
-export const weightFitCategories: CatalogCategory[] = ["winter-pajamas", "onesies"];
+/** Categories sold One Size with a "لحد كام كيلو" note (pajamas, onesies and prayer gowns). */
+export const weightFitCategories: CatalogCategory[] = ["winter-pajamas", "onesies", "prayer-gowns"];
 export const hasWeightFit = (category: CatalogCategory | undefined) => category !== undefined && weightFitCategories.includes(category);
 
 /** Order of the sections on the store (and in the menu): blankets, pajamas, robes, abayas. */
@@ -145,10 +146,22 @@ export const catalog: CatalogProduct[] = [
   // Hidden: the photo shows another brand's character and name (Hello Kitty). Show it from the admin only with a photo without it.
   { id: "bm-winter-pajama-047", name: "بيجاما فرو لبني وبنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/blue-kitty-gingham-pajama.jpg", imageAlt: "بلوزة فرو لبني بكم طويل عليها قطة مطرزة بفيونكة، وبنطلون كاروهات لبني وأبيض", hidden: true },
   { id: "bm-winter-pajama-048", name: "طقم فرو أصفر بكابشون", category: "winter-pajamas", image: "/images/bejama/yellow-fleece-hoodie-pajama.jpg", imageAlt: "طقم فرو أصفر فاتح، هودي بكابشون وجيب كانجارو وكتابة سودا على الصدر، وبنطلون واسع" },
-  { id: "bm-winter-pajama-049", name: "بيجاما قطيفة حمراء ببنطلون كحلي مورد", category: "winter-pajamas", image: "/images/bejama/red-velvet-navy-floral-pajama.jpg", imageAlt: "بلوزة قطيفة حمراء بكم طويل عليها رسمة ورود وورق شجر، وبنطلون كحلي واسع مطبوع عليه ورود حمراء صغيرة", price: 390, maxWeightKg: 85 },
+  { id: "bm-winter-pajama-049", name: "بيجاما قطيفة حمراء ببنطلون كحلي مورد", category: "winter-pajamas", image: "/images/bejama/red-velvet-navy-floral-pajama.jpg", imageAlt: "بلوزة قطيفة حمراء بكم طويل عليها رسمة ورود وورق شجر، وبنطلون كحلي واسع مطبوع عليه ورود حمراء صغيرة", price: 390, maxWeightKg: 85, fixedPrice: true },
 
   // ── سالوبيت ──
   { id: "bm-onesie-001", name: "سالوبيت فرو ستيتش بكابشون", category: "onesies", image: "/images/onesies/stitch-fleece-onesie.jpg", imageAlt: "سالوبيت فرو أزرق بكابشون وسوستة كاملة مطبوع عليه رسومات ستيتش وقلوب وردي، بجيوب وأساور عند الكاحل", price: 270, maxWeightKg: 70 },
+
+  // ── أسدالات ── قطيفة بدانتيل، One Size لحد 110 كيلو، 450 (سعر القسم، من غير زيادة العداد)
+  { id: "bm-prayer-gown-001", name: "إسدال قطيفة بدانتيل · موف فاتح", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-lavender.jpg", imageAlt: "إسدال قطيفة موف فاتح واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-002", name: "إسدال قطيفة بدانتيل · رمادي مزرق", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-steel-blue.jpg", imageAlt: "إسدال قطيفة رمادي مزرق واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-003", name: "إسدال قطيفة بدانتيل · بيج بدانتيل دهبي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-beige.jpg", imageAlt: "إسدال قطيفة بيج ودانتيل دهبي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-004", name: "إسدال قطيفة بدانتيل · زيتي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-olive.jpg", imageAlt: "إسدال قطيفة أخضر زيتي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-005", name: "إسدال قطيفة بدانتيل · بني", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-brown.jpg", imageAlt: "إسدال قطيفة بني غامق واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-006", name: "إسدال قطيفة بدانتيل · بنفسجي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-purple.jpg", imageAlt: "إسدال قطيفة بنفسجي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-007", name: "إسدال قطيفة بدانتيل · نبيتي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-burgundy.jpg", imageAlt: "إسدال قطيفة نبيتي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-008", name: "إسدال قطيفة بدانتيل · بترولي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-teal.jpg", imageAlt: "إسدال قطيفة بترولي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-009", name: "إسدال قطيفة بدانتيل · أخضر زمردي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-emerald.jpg", imageAlt: "إسدال قطيفة أخضر زمردي غامق واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-010", name: "إسدال قطيفة بدانتيل · أسود", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-black.jpg", imageAlt: "إسدال قطيفة أسود واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
 
   // ── بلانكيت ──
   // Newest blankets first in their section.
@@ -376,7 +389,8 @@ export function listPriceOf(product: CatalogProduct) {
 /** What a customer pays for one piece now (the listed price, plus the rise once the countdown is over). */
 export function priceOf(product: CatalogProduct, now = priceClock()) {
   const listed = listPriceOf(product);
-  return listed === null ? null : listed + priceStepAt(now).pieceRise;
+  if (listed === null) return null;
+  return product.fixedPrice ? listed : listed + priceStepAt(now).pieceRise;
 }
 
 // ── "بدل كذا": price before the discount (in the code, or set from the admin and stored in Redis) ──

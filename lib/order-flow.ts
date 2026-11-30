@@ -28,7 +28,7 @@ export function categoryDetailLabel(category: CatalogCategory, maxWeightKg?: num
     case "robes": return "روب";
     case "onesies": return maxWeightKg ? `سالوبيت One Size – يناسب لحد ${maxWeightKg} كيلو` : "سالوبيت One Size";
     case "casual": return "كاجوال";
-    case "prayer-gowns": return "إسدال";
+    case "prayer-gowns": return maxWeightKg ? `إسدال One Size – يناسب لحد ${maxWeightKg} كيلو` : "إسدال One Size";
   }
 }
 
