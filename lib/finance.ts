@@ -20,7 +20,7 @@ import { confirmedValueOf, isSaleStatus, type AnalyticsOrder, type CostSnapshot,
 import { directSaleMoney, isPersonalTake, type DirectSale } from "./direct-sales.ts";
 import { type OldOrder } from "./old-orders.ts";
 import { keptLines, returnedAmount } from "./order-returns.ts";
-import { chargesTotal } from "./shipment.ts";
+import { chargesTotal, companyChargesIn, type CompanyCharge } from "./shipment.ts";
 import { catalog, landingPromotion, offerPrice } from "./site-data.ts";
 
 /** Factory of every product that has none saved yet (all products at launch come from it). */
@@ -311,6 +311,8 @@ export function buildFinanceReport(input: {
   costs: Record<string, ProductCost | undefined>;
   expenses: Expense[];
   direct?: DirectSale[];
+  /** Charges on a shipping company as a whole (not on one order): off the net profit on their own date. */
+  companyCharges?: Pick<CompanyCharge, "date" | "amount">[];
   from?: string | null;
   to?: string | null;
 }): FinanceReport {
@@ -393,6 +395,7 @@ export function buildFinanceReport(input: {
     direct.profit += value.profit;
     direct.missingCostLines += value.missingCostLines;
   }
+  courierCharges += companyChargesIn(input.companyCharges ?? [], from, to);
   const allSales = sales + direct.sales;
   const allProductsCost = productsCost + direct.productsCost;
   return {

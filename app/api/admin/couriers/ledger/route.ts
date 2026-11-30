@@ -1,0 +1,19 @@
+import { accessDenied } from "@/lib/admin-users";
+import { loadCourierLedger } from "@/lib/couriers-store";
+import { RedisUnavailableError } from "@/lib/redis";
+
+export const runtime = "nodejs";
+
+const json = (status: number, body: object) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+/** The shipping companies' own ledger: transfers (one payment for several orders) and charges on a company. */
+export async function GET(request: Request) {
+  const denied = await accessDenied(request, ["orders"]);
+  if (denied) return denied;
+  try {
+    return json(200, { success: true, ...(await loadCourierLedger()) });
+  } catch (error) {
+    console.error("[admin] courier ledger load failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
+    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مقدرناش نوصل للبيانات دلوقتي. جربي تاني." } });
+  }
+}

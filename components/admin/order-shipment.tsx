@@ -2,11 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Plus, RefreshCw, Trash2, Truck, X } from "lucide-react";
+import { ArrowDownToLine, Check, Plus, Receipt, RefreshCw, Trash2, Truck, X } from "lucide-react";
 
 import type { UnifiedOrder } from "@/lib/all-orders";
 import { formatEGP } from "@/lib/format";
-import { CHARGE_KINDS, SHIP_STAGES, chargeLabel, companyTotals, isChargeKind, knownCompanies, sameCompany, shipmentMoney, stageLabel, type ChargeKind, type CourierCompany, type Shipment, type ShipStage } from "@/lib/shipment";
+import { CHARGE_KINDS, COMPANY_CHARGE_KINDS, SHIP_STAGES, chargeLabel, companyChargeLabel, companyTotals, isChargeKind, knownCompanies, sameCompany, shipmentMoney, stageLabel, type ChargeKind, type CompanyCharge, type CompanyChargeKind, type CourierCompany, type CourierTransfer, type Shipment, type ShipStage } from "@/lib/shipment";
 
 const cairoTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Cairo", dateStyle: "short", timeStyle: "short" }) : "—");
 const companyName = (company: string) => company || "من غير شركة";
@@ -240,8 +240,9 @@ export function ShipmentDialog({ order, companies, onClose, onSaved }: { order: 
                 <span>{self ? "حصّلتي كام من العميلة؟" : "حصّلتي منها كام للأوردر ده؟"}</span>
                 <input type="number" inputMode="decimal" min={0} value={collected} placeholder="لسه محصّلتش" onChange={(event) => { setError(""); setCollected(event.target.value); }} />
               </label>
-              {value.owed !== null && value.owed > 0 && <button type="button" className="admin-chip" onClick={() => setCollected(String(value.owed))}><Check size={14} /> حصّلت المبلغ كله ({formatEGP(value.owed)})</button>}
+              {value.owed !== null && value.owed - value.transferred > 0.005 && <button type="button" className="admin-chip" onClick={() => setCollected(String(Math.round((value.owed! - value.transferred) * 100) / 100))}><Check size={14} /> حصّلت المبلغ كله ({formatEGP(value.owed - value.transferred)})</button>}
             </div>
+            {value.transferred > 0 && <p className="admin-muted small">+ {formatEGP(value.transferred)} اتحصّلوا للأوردر ده من تحويلات الشركة (من صفحة &quot;شركات الشحن&quot;).</p>}
             {value.remaining !== null && <p className="admin-muted">{value.remaining < -0.005 && value.owed !== null && value.owed >= 0 ? "" : "فاضل: "}<strong>{leftText(value)}</strong></p>}
             {self && value.charges > 0 && <p className="admin-muted small">المصاريف دي ({formatEGP(value.charges)}) بتتخصم من مكسب الأوردر، ولو أكتر منه الأوردر بيبان خسران.</p>}
           </section>
@@ -370,6 +371,369 @@ function CompaniesTable({ orders, used }: { orders: UnifiedOrder[]; used: string
   );
 }
 
+const cairoToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date());
+const round2 = (value: number) => Math.round(value * 100) / 100;
+type Ledger = { transfers: CourierTransfer[]; charges: CompanyCharge[] };
+type ShipRow = { order: UnifiedOrder; value: ReturnType<typeof shipmentMoney> };
+
+async function sendJson(url: string, method: "POST" | "DELETE", body?: object) {
+  const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  if (response.status === 401) return { unauthorized: true as const };
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) return { error: (result?.error?.message as string | undefined) ?? "مقدرناش نحفظ." };
+  return { ok: true as const };
+}
+
+/** One payment from the company covering several orders: the amount, its day, and how it splits over the orders. */
+function TransferDialog({ company, rows, onClose, onSaved }: { company: string; rows: ShipRow[]; onClose: () => void; onSaved: () => void }) {
+  const router = useRouter();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  // Finished orders still waiting for money from this company, oldest first.
+  const open = rows.filter((row) => row.value.owed !== null && (row.value.remaining ?? 0) > 0.005).toSorted((a, b) => a.order.createdAt.localeCompare(b.order.createdAt));
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(cairoToday);
+  const [note, setNote] = useState("");
+  const [shares, setShares] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  const total = Number(amount);
+  const picked = Object.entries(shares);
+  const sum = round2(picked.reduce((all, [, share]) => all + (Number(share) || 0), 0));
+  const diff = round2((Number.isFinite(total) ? total : 0) - sum);
+
+  const toggle = (row: ShipRow) => {
+    setError("");
+    setShares((current) => {
+      const next = { ...current };
+      if (next[row.order.orderId] !== undefined) delete next[row.order.orderId];
+      else next[row.order.orderId] = String(row.value.remaining ?? 0);
+      return next;
+    });
+  };
+  // Spreads the amount over the oldest orders first, each up to what it still waits for.
+  const spread = () => {
+    if (!(total > 0)) return setError("اكتبي مبلغ التحويل الأول.");
+    setError("");
+    let left = total;
+    const next: Record<string, string> = {};
+    for (const row of open) {
+      if (left <= 0.005) break;
+      const share = round2(Math.min(row.value.remaining ?? 0, left));
+      next[row.order.orderId] = String(share);
+      left = round2(left - share);
+    }
+    setShares(next);
+  };
+
+  async function save() {
+    if (!(total > 0)) return setError("مبلغ التحويل لازم يبقى رقم أكبر من صفر.");
+    if (picked.length === 0) return setError("علّمي على الأوردرات اللي التحويل ده بيغطيها.");
+    if (picked.some(([, share]) => !(Number(share) > 0))) return setError("مبلغ كل أوردر لازم يبقى أكبر من صفر.");
+    if (Math.abs(diff) >= 0.01) return setError(diff > 0 ? `فاضل ${formatEGP(diff)} من التحويل محطوطش على أوردر.` : `الأوردرات أكتر من التحويل بـ ${formatEGP(-diff)}.`);
+    setSaving(true);
+    setError("");
+    try {
+      const result = await sendJson("/api/admin/couriers/transfers", "POST", { company, amount: total, date, note, allocations: picked.map(([orderId, share]) => ({ orderId, amount: Number(share) })) });
+      if ("unauthorized" in result) return router.replace("/admin/login");
+      if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
+      onSaved();
+    } catch {
+      setError("مفيش اتصال. جربي تاني.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialogRef} className="admin-dialog order-shipment-dialog couriers-transfer-dialog" dir="rtl" aria-labelledby="couriers-transfer-title" onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="admin-dialog-inner">
+        <header className="admin-dialog-head">
+          <div>
+            <h2 id="couriers-transfer-title">تحويل من {companyName(company)}</h2>
+            <p className="admin-muted">اكتبي المبلغ اللي الشركة حوّلته، وعلّمي على الأوردرات اللي بيغطيها. المبلغ بيتحسب &quot;اتحصّل&quot; على كل أوردر، ولو مسحتي التحويل بيرجع زي ما كان.</p>
+          </div>
+          <button type="button" className="admin-icon-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button>
+        </header>
+        <div className="admin-dialog-body">
+          <section className="admin-detail">
+            <div className="order-shipment-head">
+              <label className="admin-field">
+                <span>مبلغ التحويل (ج.م)</span>
+                <input type="number" inputMode="decimal" min={0} value={amount} onChange={(event) => { setError(""); setAmount(event.target.value); }} />
+              </label>
+              <label className="admin-field">
+                <span>تاريخ التحويل</span>
+                <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+              </label>
+            </div>
+            <label className="admin-field">
+              <span>ملاحظة (اختياري)</span>
+              <input value={note} maxLength={200} placeholder="مثلاً: رقم التحويل أو كشف الحساب" onChange={(event) => setNote(event.target.value)} />
+            </label>
+          </section>
+          <section className="admin-detail">
+            <div className="couriers-ledger-head">
+              <h3>الأوردرات ({open.length} مستنية فلوس)</h3>
+              {open.length > 0 && <button type="button" className="admin-chip" onClick={spread}><ArrowDownToLine size={14} /> وزّعي المبلغ على الأقدم</button>}
+            </div>
+            {open.length === 0 ? <p className="admin-muted">مفيش أوردرات مستنية فلوس من الشركة دي.</p> : (
+              <div className="admin-table-wrap">
+                <table className="admin-table couriers-transfer-table">
+                  <thead><tr><th /><th>الأوردر</th><th>العميلة</th><th>فاضل</th><th>من التحويل ده</th></tr></thead>
+                  <tbody>
+                    {open.map((row) => {
+                      const on = shares[row.order.orderId] !== undefined;
+                      return (
+                        <tr key={row.order.orderId} className={on ? "active" : undefined}>
+                          <td><input type="checkbox" checked={on} onChange={() => toggle(row)} aria-label={`الأوردر ${row.order.orderId}`} /></td>
+                          <td className="mono" dir="ltr">{row.order.orderId}</td>
+                          <td>{row.order.customerName || "—"}</td>
+                          <td>{formatEGP(row.value.remaining ?? 0)}</td>
+                          <td><input type="number" inputMode="decimal" min={0} disabled={!on} value={shares[row.order.orderId] ?? ""} aria-label={`مبلغ الأوردر ${row.order.orderId}`} onChange={(event) => { setError(""); setShares((current) => ({ ...current, [row.order.orderId]: event.target.value })); }} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className={`couriers-transfer-sum${Math.abs(diff) < 0.01 && picked.length > 0 ? " ok" : ""}`}>
+              اتوزّع <strong>{formatEGP(sum)}</strong> من <strong>{formatEGP(Number.isFinite(total) ? total : 0)}</strong>
+              {picked.length > 0 && (Math.abs(diff) < 0.01 ? " ✓ مظبوط" : diff > 0 ? ` · فاضل ${formatEGP(diff)}` : ` · زيادة ${formatEGP(-diff)}`)}
+            </p>
+          </section>
+        </div>
+        {error && <p className="admin-error" role="alert">{error}</p>}
+        <footer className="admin-dialog-actions actions">
+          <button type="button" onClick={onClose}>إلغاء</button>
+          <button type="button" className="admin-primary" disabled={saving || open.length === 0} onClick={() => void save()}>{saving ? "جاري الحفظ…" : "حفظ التحويل"}</button>
+        </footer>
+      </div>
+    </dialog>
+  );
+}
+
+/** Money the company kept that belongs to no single order: off what it owes and off the net profit. */
+function CompanyChargeForm({ company, onClose, onSaved }: { company: string; onClose: () => void; onSaved: () => void }) {
+  const router = useRouter();
+  const [kind, setKind] = useState<CompanyChargeKind>("fee");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(cairoToday);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    if (!(Number(amount) > 0)) return setError("المبلغ لازم يبقى رقم أكبر من صفر.");
+    setSaving(true);
+    setError("");
+    try {
+      const result = await sendJson("/api/admin/couriers/charges", "POST", { company, kind, amount: Number(amount), date, note });
+      if ("unauthorized" in result) return router.replace("/admin/login");
+      if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
+      onSaved();
+    } catch {
+      setError("مفيش اتصال. جربي تاني.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="couriers-company-charge" role="group" aria-label="مصاريف على الشركة">
+      <label className="admin-field">
+        <span>النوع</span>
+        <select value={kind} onChange={(event) => setKind(event.target.value as CompanyChargeKind)}>
+          {COMPANY_CHARGE_KINDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </label>
+      <label className="admin-field">
+        <span>المبلغ (ج.م)</span>
+        <input type="number" inputMode="decimal" min={0} value={amount} onChange={(event) => { setError(""); setAmount(event.target.value); }} />
+      </label>
+      <label className="admin-field">
+        <span>التاريخ</span>
+        <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+      </label>
+      <label className="admin-field">
+        <span>ملاحظة (اختياري)</span>
+        <input value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} />
+      </label>
+      <div className="couriers-actions">
+        <button type="button" className="admin-primary" disabled={saving} onClick={() => void save()}>{saving ? "جاري الحفظ…" : "حفظ"}</button>
+        <button type="button" onClick={onClose}>إلغاء</button>
+      </div>
+      {error && <p className="admin-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/** A charge on one order, added from the company's table (same as in the order's "شركة الشحن" window). */
+function OrderChargeForm({ row, onClose, onSaved }: { row: ShipRow; onClose: () => void; onSaved: (shipment: Shipment | null) => void }) {
+  const router = useRouter();
+  const [kind, setKind] = useState<ChargeKind>("weight");
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    if (!(Number(amount) > 0)) return setError("المبلغ لازم يبقى رقم أكبر من صفر.");
+    const shipment = row.order.shipment!;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await saveShipment(row.order, { company: shipment.company, tracking: shipment.tracking, charges: [...shipment.charges, { kind, amount: Number(amount), note }], collected: shipment.collected, self: shipment.self === true });
+      if ("unauthorized" in result) return router.replace("/admin/login");
+      if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
+      onSaved(result.shipment);
+    } catch {
+      setError("مفيش اتصال. جربي تاني.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="couriers-company-charge" role="group" aria-label={`مصاريف على الأوردر ${row.order.orderId}`}>
+      <label className="admin-field">
+        <span>النوع</span>
+        <select value={kind} onChange={(event) => { if (isChargeKind(event.target.value)) setKind(event.target.value); }}>
+          {CHARGE_KINDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </label>
+      <label className="admin-field">
+        <span>المبلغ (ج.م)</span>
+        <input type="number" inputMode="decimal" min={0} value={amount} onChange={(event) => { setError(""); setAmount(event.target.value); }} />
+      </label>
+      <label className="admin-field">
+        <span>ملاحظة (اختياري)</span>
+        <input value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} />
+      </label>
+      <div className="couriers-actions">
+        <button type="button" className="admin-primary" disabled={saving} onClick={() => void save()}>{saving ? "جاري الحفظ…" : "حفظ"}</button>
+        <button type="button" onClick={onClose}>إلغاء</button>
+      </div>
+      {error && <p className="admin-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/** "حصّلتي" of one order, typed straight in the table (saved when leaving the box). Transfers are shown under it. */
+function CollectedCell({ row, onSaved, onError }: { row: ShipRow; onSaved: (shipment: Shipment | null) => void; onError: (message: string) => void }) {
+  const router = useRouter();
+  const initial = row.value.manualCollected === null ? "" : String(row.value.manualCollected);
+  const [draft, setDraft] = useState(initial);
+  const [saving, setSaving] = useState(false);
+
+  async function commit() {
+    if (draft.trim() === initial) return;
+    const value = draft.trim() === "" ? null : Number(draft);
+    if (value !== null && (!Number.isFinite(value) || value < 0)) {
+      setDraft(initial);
+      return onError("المبلغ اللي حصّلتيه لازم يبقى رقم صفر أو أكتر.");
+    }
+    const shipment = row.order.shipment!;
+    setSaving(true);
+    try {
+      const result = await saveShipment(row.order, { company: shipment.company, tracking: shipment.tracking, charges: shipment.charges, collected: value, self: shipment.self === true });
+      if ("unauthorized" in result) return router.replace("/admin/login");
+      if ("error" in result) {
+        setDraft(initial);
+        return onError(result.error ?? "مقدرناش نحفظ.");
+      }
+      onSaved(result.shipment);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="couriers-collected">
+      <input type="number" inputMode="decimal" min={0} value={draft} disabled={saving} placeholder="—" aria-label={`حصّلتي كام للأوردر ${row.order.orderId}`}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); if (event.key === "Escape") setDraft(initial); }} />
+      {row.value.transferred > 0 && <small className="admin-muted">+ {formatEGP(row.value.transferred)} تحويل</small>}
+    </div>
+  );
+}
+
+/** The company's transfers and its own charges, each removable. */
+function LedgerLists({ company, ledger, onChanged, onError }: { company: string; ledger: Ledger; onChanged: () => void; onError: (message: string) => void }) {
+  const router = useRouter();
+  const transfers = ledger.transfers.filter((item) => item.company === company);
+  const charges = ledger.charges.filter((item) => item.company === company);
+  const [busy, setBusy] = useState("");
+
+  async function remove(url: string, id: string, question: string) {
+    if (!window.confirm(question)) return;
+    setBusy(id);
+    try {
+      const result = await sendJson(url, "DELETE");
+      if ("unauthorized" in result) return router.replace("/admin/login");
+      if ("error" in result) return onError(result.error ?? "مقدرناش نمسح.");
+      onChanged();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  if (transfers.length === 0 && charges.length === 0) return null;
+  return (
+    <div className="couriers-ledger">
+      {transfers.length > 0 && (
+        <div>
+          <h4>التحويلات</h4>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead><tr><th>التاريخ</th><th>المبلغ</th><th>الأوردرات</th><th>ملاحظة</th><th /></tr></thead>
+              <tbody>
+                {transfers.map((transfer) => (
+                  <tr key={transfer.id}>
+                    <td dir="ltr">{transfer.date}</td>
+                    <td><strong>{formatEGP(transfer.amount)}</strong></td>
+                    <td><details><summary>{transfer.allocations.length} أوردر</summary><ul className="couriers-ledger-orders">{transfer.allocations.map((row) => <li key={row.orderId}><span className="mono" dir="ltr">{row.orderId}</span> {formatEGP(row.amount)}</li>)}</ul></details></td>
+                    <td>{transfer.note || "—"}</td>
+                    <td><button type="button" className="admin-icon-btn danger" disabled={busy === transfer.id} aria-label={`امسحي تحويل ${transfer.date}`} onClick={() => void remove(`/api/admin/couriers/transfers/${transfer.id}`, transfer.id, `تمسحي تحويل ${formatEGP(transfer.amount)} بتاريخ ${transfer.date}؟ المبلغ هيتشال من "اتحصّل" على أوردراته.`)}><Trash2 size={16} /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      {charges.length > 0 && (
+        <div>
+          <h4>مصاريف على الشركة</h4>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead><tr><th>التاريخ</th><th>النوع</th><th>المبلغ</th><th>ملاحظة</th><th /></tr></thead>
+              <tbody>
+                {charges.map((charge) => (
+                  <tr key={charge.id}>
+                    <td dir="ltr">{charge.date}</td>
+                    <td>{companyChargeLabel(charge.kind)}</td>
+                    <td className="admin-negative">− {formatEGP(charge.amount)}</td>
+                    <td>{charge.note || "—"}</td>
+                    <td><button type="button" className="admin-icon-btn danger" disabled={busy === charge.id} aria-label={`امسحي مصاريف ${charge.date}`} onClick={() => void remove(`/api/admin/couriers/charges/${charge.id}`, charge.id, `تمسحي ${companyChargeLabel(charge.kind)} ${formatEGP(charge.amount)} بتاريخ ${charge.date}؟`)}><Trash2 size={16} /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** "شركات الشحن": per company, orders by stage, what it kept, owes, paid and what is left; the orders still open. */
 export function CouriersTab() {
   const router = useRouter();
@@ -379,18 +743,25 @@ export function CouriersTab() {
   const [company, setCompany] = useState<string | null>(null);
   const [busyId, setBusyId] = useState("");
   const [editing, setEditing] = useState<UnifiedOrder | null>(null);
+  const [ledger, setLedger] = useState<Ledger>({ transfers: [], charges: [] });
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [companyChargeOpen, setCompanyChargeOpen] = useState(false);
+  const [chargeFor, setChargeFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch("/api/admin/all-orders", { cache: "no-store" });
-      if (response.status === 401) {
+      const [response, ledgerResponse] = await Promise.all([fetch("/api/admin/all-orders", { cache: "no-store" }), fetch("/api/admin/couriers/ledger", { cache: "no-store" })]);
+      if (response.status === 401 || ledgerResponse.status === 401) {
         router.replace("/admin/login");
         return;
       }
       const result = await response.json().catch(() => null);
+      const ledgerResult = await ledgerResponse.json().catch(() => null);
       if (!response.ok || !result?.success) throw new Error(result?.error?.message ?? "حصلت مشكلة. جربي تاني.");
+      if (!ledgerResponse.ok || !ledgerResult?.success) throw new Error(ledgerResult?.error?.message ?? "مقدرناش نحمل التحويلات.");
       setOrders(result.orders);
+      setLedger({ transfers: ledgerResult.transfers, charges: ledgerResult.charges });
       setError("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "مقدرناش نحمل الأوردرات.");
@@ -405,9 +776,9 @@ export function CouriersTab() {
     void load();
   }, [load]);
 
-  const totals = useMemo(() => companyTotals(orders ?? []), [orders]);
+  const totals = useMemo(() => companyTotals(orders ?? [], ledger.charges), [orders, ledger.charges]);
   const companies = useMemo(() => knownCompanies(orders ?? []), [orders]);
-  const all = useMemo(() => totals.reduce((sum, row) => ({ owed: sum.owed + row.owed, collected: sum.collected + row.collected, remaining: sum.remaining + row.remaining, charges: sum.charges + row.charges, onTheWay: sum.onTheWay + row.onTheWay }), { owed: 0, collected: 0, remaining: 0, charges: 0, onTheWay: 0 }), [totals]);
+  const all = useMemo(() => totals.reduce((sum, row) => ({ owed: sum.owed + row.owed, collected: sum.collected + row.collected, remaining: sum.remaining + row.remaining, charges: sum.charges + row.charges + row.companyCharges, onTheWay: sum.onTheWay + row.onTheWay }), { owed: 0, collected: 0, remaining: 0, charges: 0, onTheWay: 0 }), [totals]);
   const selected = company ?? totals[0]?.company ?? null;
   // With the shipping company but no company chosen for them yet.
   const unnamed = useMemo(() => (orders ?? []).filter((order) => !order.archived && !order.shipment?.company && shipmentMoney(order).stage === "with-courier").length, [orders]);
@@ -416,11 +787,12 @@ export function CouriersTab() {
     .map((order) => ({ order, value: shipmentMoney(order) }))
     .toSorted((a, b) => Number(Math.abs(b.value.remaining ?? 0) >= 0.01) - Number(Math.abs(a.value.remaining ?? 0) >= 0.01) || b.order.createdAt.localeCompare(a.order.createdAt)), [orders, selected]);
 
-  async function settle(order: UnifiedOrder, owed: number) {
+  // "حصّلت": what she typed on the order becomes the full amount still not covered by transfers.
+  async function settle({ order, value }: ShipRow) {
     setBusyId(order.orderId);
     try {
       const shipment = order.shipment ?? { company: "", tracking: "", charges: [], collected: null, collectedAt: null };
-      const result = await saveShipment(order, { company: shipment.company, tracking: shipment.tracking, charges: shipment.charges, collected: owed, self: shipment.self === true });
+      const result = await saveShipment(order, { company: shipment.company, tracking: shipment.tracking, charges: shipment.charges, collected: round2((value.manualCollected ?? 0) + (value.remaining ?? 0)), self: shipment.self === true });
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
       setOrders((current) => current?.map((item) => (item.orderId === order.orderId ? { ...item, shipment: result.shipment } : item)) ?? null);
@@ -434,7 +806,7 @@ export function CouriersTab() {
       <header className="admin-panel-head">
         <div>
           <h2>شركات الشحن</h2>
-          <p className="admin-muted">كل شركة: الأوردرات اللي معاها، اللي خصمته (زيادة وزن ومرتجعات)، والمفروض تحوّلك كام، حصّلتي كام وفاضل كام. الشركة والخصومات والتحصيل بيتحطوا من زرار &quot;شركة الشحن&quot; على كل أوردر.</p>
+          <p className="admin-muted">كل شركة: الأوردرات اللي معاها، اللي خصمته (زيادة وزن ومرتجعات ومصاريف عليها)، والمفروض تحوّلك كام، حصّلتي كام وفاضل كام. التحصيل والمصاريف بتتسجل من هنا (تحويل لكذا أوردر، أو جنب كل أوردر) أو من زرار &quot;شركة الشحن&quot; على الأوردر.</p>
         </div>
         <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} /></button>
       </header>
@@ -463,7 +835,7 @@ export function CouriersTab() {
                     <td><button type="button" className="link" onClick={() => setCompany(row.company)}>{companyName(row.company)}</button></td>
                     <td>{row.orders}</td>
                     {SHIP_STAGES.filter((stage) => stage.id !== "cancelled").map((stage) => <td key={stage.id}>{row.stages[stage.id as ShipStage] || "—"}</td>)}
-                    <td>{row.charges ? `− ${formatEGP(row.charges)}` : "—"}</td>
+                    <td>{row.charges + row.companyCharges ? `− ${formatEGP(row.charges + row.companyCharges)}` : "—"}</td>
                     <td>{owedText(row.owed)}</td>
                     <td>{formatEGP(row.collected)}</td>
                     <td><strong className={Math.abs(row.remaining) > 0.01 ? "admin-negative" : "admin-positive"}>{Math.abs(row.remaining) > 0.01 ? leftText(row) : "✓"}</strong>{row.openOrders > 0 && <small className="admin-muted"> ({row.openOrders} أوردر)</small>}</td>
@@ -475,27 +847,45 @@ export function CouriersTab() {
 
           {selected !== null && (
             <div className="couriers-orders">
-              <h3>أوردرات {companyName(selected)}</h3>
+              <div className="couriers-ledger-head">
+                <h3>أوردرات {companyName(selected)}</h3>
+                {selected !== "" && (
+                  <div className="couriers-actions">
+                    <button type="button" className="admin-chip" onClick={() => setTransferOpen(true)}><ArrowDownToLine size={14} /> تحويل من الشركة</button>
+                    <button type="button" className="admin-chip" aria-expanded={companyChargeOpen} onClick={() => setCompanyChargeOpen((value) => !value)}><Receipt size={14} /> مصاريف على الشركة</button>
+                  </div>
+                )}
+              </div>
+              {companyChargeOpen && selected !== "" && <CompanyChargeForm company={selected} onClose={() => setCompanyChargeOpen(false)} onSaved={() => { setCompanyChargeOpen(false); void load(); }} />}
+              <LedgerLists company={selected} ledger={ledger} onChanged={() => void load()} onError={setError} />
               <div className="admin-table-wrap">
                 <table className="admin-table">
                   <thead><tr><th>الأوردر</th><th>العميلة</th><th>الحالة</th><th>بتحصّله</th><th>خصومات</th><th>المفروض يتحوّل</th><th>حصّلتي</th><th>فاضل</th><th /></tr></thead>
                   <tbody>
-                    {rows.map(({ order, value }) => (
-                      <tr key={order.orderId}>
+                    {rows.map((row) => {
+                      const { order, value } = row;
+                      const saved = (shipment: Shipment | null) => { setChargeFor(null); setOrders((current) => current?.map((item) => (item.orderId === order.orderId ? { ...item, shipment } : item)) ?? null); };
+                      return (
+                      <Fragment key={order.orderId}>
+                      <tr>
                         <td className="mono" dir="ltr">{order.orderId}{order.shipment?.tracking && <small className="admin-muted"> #{order.shipment.tracking}</small>}</td>
                         <td>{order.customerName || "—"}</td>
                         <td><span className={`ship-stage ${value.stage}`}>{stageLabel(value.stage)}</span></td>
                         <td>{value.stage === "returned" || value.stage === "cancelled" ? "—" : formatEGP(value.collection)}</td>
                         <td>{value.charges ? `− ${formatEGP(value.charges)}` : "—"}</td>
                         <td>{value.owed === null ? <small className="admin-muted">{value.stage === "with-courier" ? `هيبقى ${formatEGP(value.expected)}` : "—"}</small> : owedText(value.owed)}</td>
-                        <td>{value.collected === null ? "—" : formatEGP(value.collected)}</td>
+                        <td><CollectedCell key={`${order.orderId}-${value.manualCollected ?? ""}`} row={row} onSaved={saved} onError={setError} /></td>
                         <td>{value.remaining === null ? "—" : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}</td>
                         <td className="couriers-actions">
-                          {value.owed !== null && value.owed > 0 && Math.abs(value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === order.orderId} onClick={() => void settle(order, value.owed!)}><Check size={14} /> حصّلت</button>}
+                          {value.owed !== null && (value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === order.orderId} onClick={() => void settle(row)}><Check size={14} /> حصّلت</button>}
+                          <button type="button" className="admin-chip" aria-expanded={chargeFor === order.orderId} onClick={() => setChargeFor((current) => (current === order.orderId ? null : order.orderId))}><Plus size={14} /> مصاريف</button>
                           <button type="button" className="admin-chip" onClick={() => setEditing(order)}>تعديل</button>
                         </td>
                       </tr>
-                    ))}
+                      {chargeFor === order.orderId && <tr className="couriers-charge-row"><td colSpan={9}><OrderChargeForm row={row} onClose={() => setChargeFor(null)} onSaved={saved} /></td></tr>}
+                      </Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -503,6 +893,7 @@ export function CouriersTab() {
           )}
         </>
       )}
+      {transferOpen && selected !== null && <TransferDialog company={selected} rows={rows} onClose={() => setTransferOpen(false)} onSaved={() => { setTransferOpen(false); void load(); }} />}
       {editing && (
         <ShipmentDialog
           order={editing}

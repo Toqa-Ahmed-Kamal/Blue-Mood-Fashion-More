@@ -53,6 +53,8 @@ export type UnifiedOrder = {
   returns: PieceReturn[];
   /** Shipping company, its extra charges and what it paid over; null when none set. */
   shipment: Shipment | null;
+  /** Paid for this order through company transfers (added by the API; lib/shipment.ts CourierTransfer). */
+  transferred?: number;
   /** Cost, margin, share of expenses and net profit (added by the API; none for cancelled/returned). */
   money?: OrderMoney | null;
 };
