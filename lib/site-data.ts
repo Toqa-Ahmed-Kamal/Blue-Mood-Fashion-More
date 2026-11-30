@@ -57,7 +57,7 @@ export const categoryInfo: Record<CatalogCategory, { label: string; singular: st
   "wearable-blankets": { label: "بلانكيت", singular: "بلانكيت", anchor: "blankets", tagline: "بلانكيت يُلبس · لوحده أو ضمن عرض الشتاء" },
   onesies: { label: "سالوبيت", singular: "سالوبيت", anchor: "onesies", tagline: "فرو ناعم بكابشون وسوستة · قطعة واحدة دافية" },
   casual: { label: "كاجوال", singular: "كاجوال", anchor: "casual", tagline: "لبس كاجوال مريح لكل يوم" },
-  "prayer-gowns": { label: "أسدالات", singular: "إسدال", anchor: "prayer-gowns", tagline: "قطيفة ناعمة بدانتيل · One Size لحد 110 كيلو" },
+  "prayer-gowns": { label: "أسدالات", singular: "إسدال", anchor: "prayer-gowns", tagline: "قطيفة ناعمة بجوبير مستورد بنفس اللون · One Size لحد 110 كيلو" },
 };
 
 /** Categories sold One Size with a "لحد كام كيلو" note (pajamas, onesies and prayer gowns). */
@@ -151,17 +151,17 @@ export const catalog: CatalogProduct[] = [
   // ── سالوبيت ──
   { id: "bm-onesie-001", name: "سالوبيت فرو ستيتش بكابشون", category: "onesies", image: "/images/onesies/stitch-fleece-onesie.jpg", imageAlt: "سالوبيت فرو أزرق بكابشون وسوستة كاملة مطبوع عليه رسومات ستيتش وقلوب وردي، بجيوب وأساور عند الكاحل", price: 270, maxWeightKg: 70 },
 
-  // ── أسدالات ── قطيفة بدانتيل، One Size لحد 110 كيلو، 450 (سعر القسم، من غير زيادة العداد)
-  { id: "bm-prayer-gown-001", name: "إسدال قطيفة بدانتيل · موف فاتح", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-lavender.jpg", imageAlt: "إسدال قطيفة موف فاتح واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-002", name: "إسدال قطيفة بدانتيل · رمادي مزرق", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-steel-blue.jpg", imageAlt: "إسدال قطيفة رمادي مزرق واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-003", name: "إسدال قطيفة بدانتيل · بيج بدانتيل دهبي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-beige.jpg", imageAlt: "إسدال قطيفة بيج ودانتيل دهبي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-004", name: "إسدال قطيفة بدانتيل · زيتي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-olive.jpg", imageAlt: "إسدال قطيفة أخضر زيتي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-005", name: "إسدال قطيفة بدانتيل · بني", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-brown.jpg", imageAlt: "إسدال قطيفة بني غامق واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-006", name: "إسدال قطيفة بدانتيل · بنفسجي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-purple.jpg", imageAlt: "إسدال قطيفة بنفسجي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-007", name: "إسدال قطيفة بدانتيل · نبيتي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-burgundy.jpg", imageAlt: "إسدال قطيفة نبيتي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-008", name: "إسدال قطيفة بدانتيل · بترولي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-teal.jpg", imageAlt: "إسدال قطيفة بترولي واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-009", name: "إسدال قطيفة بدانتيل · أخضر زمردي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-emerald.jpg", imageAlt: "إسدال قطيفة أخضر زمردي غامق واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
-  { id: "bm-prayer-gown-010", name: "إسدال قطيفة بدانتيل · أسود", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-black.jpg", imageAlt: "إسدال قطيفة أسود واسع بطرحة متصلة، بدانتيل على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  // ── أسدالات ── قطيفة بجوبير مستورد، One Size لحد 110 كيلو، 450 (سعر القسم، من غير زيادة العداد)
+  { id: "bm-prayer-gown-001", name: "إسدال قطيفة بجوبير مستورد · موف فاتح", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-lavender.jpg", imageAlt: "إسدال قطيفة موف فاتح واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-002", name: "إسدال قطيفة بجوبير مستورد · رمادي مزرق", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-steel-blue.jpg", imageAlt: "إسدال قطيفة رمادي مزرق واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-003", name: "إسدال قطيفة بجوبير مستورد · بيج", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-beige.jpg", imageAlt: "إسدال قطيفة بيج واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-004", name: "إسدال قطيفة بجوبير مستورد · زيتي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-olive.jpg", imageAlt: "إسدال قطيفة أخضر زيتي واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-005", name: "إسدال قطيفة بجوبير مستورد · بني", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-brown.jpg", imageAlt: "إسدال قطيفة بني غامق واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-006", name: "إسدال قطيفة بجوبير مستورد · بنفسجي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-purple.jpg", imageAlt: "إسدال قطيفة بنفسجي واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-007", name: "إسدال قطيفة بجوبير مستورد · نبيتي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-burgundy.jpg", imageAlt: "إسدال قطيفة نبيتي واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-008", name: "إسدال قطيفة بجوبير مستورد · بترولي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-teal.jpg", imageAlt: "إسدال قطيفة بترولي واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-009", name: "إسدال قطيفة بجوبير مستورد · أخضر زمردي", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-emerald.jpg", imageAlt: "إسدال قطيفة أخضر زمردي غامق واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
+  { id: "bm-prayer-gown-010", name: "إسدال قطيفة بجوبير مستورد · أسود", category: "prayer-gowns", image: "/images/prayer-gowns/velvet-lace-prayer-gown-black.jpg", imageAlt: "إسدال قطيفة أسود واسع بطرحة متصلة، بجوبير مستورد بنفس اللون على طرف الطرحة وعند أساور الكم", maxWeightKg: 110, fixedPrice: true },
 
   // ── بلانكيت ──
   // Newest blankets first in their section.
