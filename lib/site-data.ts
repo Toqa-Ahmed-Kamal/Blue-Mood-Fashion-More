@@ -1,4 +1,4 @@
-export type CatalogCategory = "abayas" | "robes" | "winter-pajamas" | "wearable-blankets" | "onesies" | "casual";
+export type CatalogCategory = "abayas" | "robes" | "winter-pajamas" | "wearable-blankets" | "onesies" | "casual" | "prayer-gowns";
 
 export type CatalogProduct = {
   /** Stable internal identifier used in orders; never shown to customers. */
@@ -42,6 +42,8 @@ export const categoryPrices: Record<CatalogCategory, number | null> = {
   onesies: 270,
   // No category price: every casual piece has its own price.
   casual: null,
+  // No category price: every prayer gown has its own price.
+  "prayer-gowns": null,
 };
 
 /** Categories that can also be picked inside the winter offer. */
@@ -54,6 +56,7 @@ export const categoryInfo: Record<CatalogCategory, { label: string; singular: st
   "wearable-blankets": { label: "بلانكيت", singular: "بلانكيت", anchor: "blankets", tagline: "بلانكيت يُلبس · لوحده أو ضمن عرض الشتاء" },
   onesies: { label: "سالوبيت", singular: "سالوبيت", anchor: "onesies", tagline: "فرو ناعم بكابشون وسوستة · قطعة واحدة دافية" },
   casual: { label: "كاجوال", singular: "كاجوال", anchor: "casual", tagline: "لبس كاجوال مريح لكل يوم" },
+  "prayer-gowns": { label: "أسدالات", singular: "إسدال", anchor: "prayer-gowns", tagline: "إسدال صلاة واسع ومريح" },
 };
 
 /** Categories sold One Size with a "لحد كام كيلو" note (pajamas and onesies). */
@@ -61,7 +64,7 @@ export const weightFitCategories: CatalogCategory[] = ["winter-pajamas", "onesie
 export const hasWeightFit = (category: CatalogCategory | undefined) => category !== undefined && weightFitCategories.includes(category);
 
 /** Order of the sections on the store (and in the menu): blankets, pajamas, robes, abayas. */
-export const categoryOrder: CatalogCategory[] = ["wearable-blankets", "winter-pajamas", "onesies", "robes", "abayas", "casual"];
+export const categoryOrder: CatalogCategory[] = ["wearable-blankets", "winter-pajamas", "onesies", "robes", "abayas", "casual", "prayer-gowns"];
 
 export const catalog: CatalogProduct[] = [
   // ── عبايات ──
@@ -142,6 +145,7 @@ export const catalog: CatalogProduct[] = [
   // Hidden: the photo shows another brand's character and name (Hello Kitty). Show it from the admin only with a photo without it.
   { id: "bm-winter-pajama-047", name: "بيجاما فرو لبني وبنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/blue-kitty-gingham-pajama.jpg", imageAlt: "بلوزة فرو لبني بكم طويل عليها قطة مطرزة بفيونكة، وبنطلون كاروهات لبني وأبيض", hidden: true },
   { id: "bm-winter-pajama-048", name: "طقم فرو أصفر بكابشون", category: "winter-pajamas", image: "/images/bejama/yellow-fleece-hoodie-pajama.jpg", imageAlt: "طقم فرو أصفر فاتح، هودي بكابشون وجيب كانجارو وكتابة سودا على الصدر، وبنطلون واسع" },
+  { id: "bm-winter-pajama-049", name: "بيجاما قطيفة حمراء ببنطلون كحلي مورد", category: "winter-pajamas", image: "/images/bejama/red-velvet-navy-floral-pajama.jpg", imageAlt: "بلوزة قطيفة حمراء بكم طويل عليها رسمة ورود وورق شجر، وبنطلون كحلي واسع مطبوع عليه ورود حمراء صغيرة", price: 390, maxWeightKg: 85 },
 
   // ── سالوبيت ──
   { id: "bm-onesie-001", name: "سالوبيت فرو ستيتش بكابشون", category: "onesies", image: "/images/onesies/stitch-fleece-onesie.jpg", imageAlt: "سالوبيت فرو أزرق بكابشون وسوستة كاملة مطبوع عليه رسومات ستيتش وقلوب وردي، بجيوب وأساور عند الكاحل", price: 270, maxWeightKg: 70 },
