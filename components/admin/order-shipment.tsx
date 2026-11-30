@@ -445,6 +445,18 @@ function TransferDialog({ company, rows, onClose, onSaved }: { company: string; 
     if (picked.length === 0) return setError("مطلوب تحديد الأوردرات اللي التحويل بيغطيها.");
     if (picked.some(([, share]) => !(Number(share) > 0))) return setError("مبلغ كل أوردر لازم يبقى أكبر من صفر.");
     if (Math.abs(diff) >= 0.01) return setError(diff > 0 ? `فاضل ${formatEGP(diff)} من التحويل غير موزّع على أوردرات.` : `الأوردرات أكتر من التحويل بـ ${formatEGP(-diff)}.`);
+    // A share above what an order still waits for is extra money: it is counted as shipping-difference gain, so it is
+    // confirmed first (with the orders and amounts). Cancelling saves nothing.
+    const over = picked.flatMap(([orderId, share]) => {
+      const waiting = open.find((row) => row.order.orderId === orderId)?.value.remaining ?? 0;
+      const extra = round2(Number(share) - waiting);
+      return extra >= 0.01 ? [{ orderId, extra }] : [];
+    });
+    if (over.length > 0) {
+      const totalExtra = round2(over.reduce((sum, item) => sum + item.extra, 0));
+      const lines = over.map((item) => `• ${item.orderId}: زيادة ${formatEGP(item.extra)}`).join("\n");
+      if (!window.confirm(`التحويل فيه ${formatEGP(totalExtra)} زيادة عن المستحق:\n${lines}\n\nالزيادة هتتحسب مكسب من فرق الشحن. تأكيد الحفظ؟`)) return;
+    }
     setSaving(true);
     setError("");
     try {

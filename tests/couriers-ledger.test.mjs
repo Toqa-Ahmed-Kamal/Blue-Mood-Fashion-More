@@ -159,3 +159,57 @@ test("TODO (not as wanted today): the transfers / charges screen and APIs are be
     assert.match(text, /accessDenied\(request, \["money"\]\)/, `${path} today: ${text.match(/accessDenied\(request, [^)]*\)/)?.[0]}`);
   }
 });
+
+// ── Second round of cases (owner's list) ─────────────────────────────────────
+
+test("TODO (not as wanted today): a charge on a paid order that the company takes back from a later transfer", { todo: "today the charge is cancelled out by a false 'gain' on that order and the later order looks unpaid" }, () => {
+  // A: owed 700, paid 700 by t1. Then the company charges 20 overweight on A and pays B (owed 700) only 680 in t2.
+  const a = { ...row(site(A, "delivered", { shipment: box({ charges: [{ id: "c1", kind: "weight", amount: 20, note: "", at: "" }] }) })), transferred: 700 };
+  const b = { ...row(site(B, "delivered", { shipment: box() })), transferred: 680 };
+  const [company] = companyTotals([a, b]);
+  const report = buildFinanceReport({ live: [site(A, "delivered", { shipment: a.shipment }), site(B, "delivered", { shipment: box() })], old: [], costs, expenses: [], transferred: { [A]: 700, [B]: 680 } });
+  const base = buildFinanceReport({ live: [site(A, "delivered", { shipment: box() }), site(B, "delivered", { shipment: box() })], old: [], costs, expenses: [] });
+  // Wanted: the 20 is a real cost (profit −20), and nothing is left open with the company.
+  assert.equal(report.totals.netProfit, base.totals.netProfit - 20, `today: A gain ${shipmentMoney(a).extra}, B left ${shipmentMoney(b).remaining}, company left ${company.remaining}, profit change ${report.totals.netProfit - base.totals.netProfit}`);
+});
+
+test("deleting a transfer that paid more than owed takes its gain away (there is no edit: delete and record again)", async () => {
+  hashes.clear();
+  const over = transfer("66666666-6666-4666-8666-666666666666", [{ orderId: A, amount: 720 }]);
+  await store.saveCourierTransfer(over);
+  const live = [site(A, "delivered", { shipment: box() })];
+  const withGain = buildFinanceReport({ live, old: [], costs, expenses: [], transferred: transferredByOrder((await store.loadCourierLedger()).transfers) });
+  assert.equal(withGain.totals.shippingGain, 20);
+  await store.deleteCourierTransfer(over.id);
+  const after = buildFinanceReport({ live, old: [], costs, expenses: [], transferred: transferredByOrder((await store.loadCourierLedger()).transfers) });
+  assert.equal(after.totals.shippingGain, 0);
+  assert.equal(after.totals.netProfit, withGain.totals.netProfit - 20);
+});
+
+test("TODO (not as wanted today): an order paid with a gain, then returned or cancelled", { todo: "returned: the whole payment becomes 'gain'; cancelled: the payment and the gain drop out of the balance" }, () => {
+  const returned = shipmentMoney({ ...row(site(A, "returned", { shipment: box() })), transferred: 720 });
+  const [cancelled] = companyTotals([{ ...row(site(A, "cancelled", { shipment: box() })), transferred: 720 }]);
+  // Wanted: no gain, and the 720 owed back to the company in both cases.
+  assert.ok(returned.extra === 0 && cancelled.remaining === -720, `today: returned gain ${returned.extra}; cancelled: collected ${cancelled.collected}, left ${cancelled.remaining}, gain ${cancelled.extra}`);
+});
+
+test("the shipping gain counts in the period of the ORDER's day, not the transfer's date", () => {
+  const live = [site(A, "delivered", { day: "2026-10-10", createdAt: "2026-10-10T10:00:00.000Z", shipment: box() })];
+  const transferred = transferredByOrder([sanitizeTransfer({ company: "بوسطة", amount: 720, date: "2026-11-29", allocations: [{ orderId: A, amount: 720 }] }, "t", NOW)]);
+  assert.equal(buildFinanceReport({ live, old: [], costs, expenses: [], transferred, from: "2026-10-01", to: "2026-10-31" }).totals.shippingGain, 20);
+  assert.equal(buildFinanceReport({ live, old: [], costs, expenses: [], transferred, from: "2026-11-01", to: "2026-11-30" }).totals.shippingGain, 0);
+});
+
+test("without the money permission the APIs hide the order's money (gain included) and the money report", () => {
+  const allOrders = readFileSync(new URL("../app/api/admin/all-orders/route.ts", import.meta.url), "utf8");
+  assert.match(allOrders, /money: showMoney \? money\[order\.orderId\] \?\? null : null/);
+  const finance = readFileSync(new URL("../app/api/admin/finance/route.ts", import.meta.url), "utf8");
+  assert.match(finance, /if \(!showMoney\) return json\(200, \{ success: true, report: null/);
+});
+
+test("TODO (not as wanted today): without the money permission the companies page still shows the gain", { todo: "the companies page (and its ledger APIs) follow the 'orders' permission and compute the gain from the orders" }, () => {
+  const dashboard = readFileSync(new URL("../components/admin/analytics-dashboard.tsx", import.meta.url), "utf8");
+  const shipment = readFileSync(new URL("../components/admin/order-shipment.tsx", import.meta.url), "utf8");
+  const gated = /canSeeMoney|showMoney|has\("money"\)/.test(shipment);
+  assert.ok(gated, `today: ${dashboard.match(/\{tab === "couriers"[^}]*\}/)?.[0]} and the gain is shown with no money check`);
+});

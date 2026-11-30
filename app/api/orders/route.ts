@@ -126,9 +126,16 @@ function getTelegramConfig() {
   return { botToken, chatId };
 }
 
+/**
+ * Vercel preview deployments never message the real Telegram chat, whatever environment variables they carry:
+ * the order is accepted and saved (under the preview's own Redis prefix), the message is only logged as skipped.
+ */
+const isPreviewDeployment = () => process.env.VERCEL_ENV === "preview";
+
 export async function POST(request: Request) {
-  const telegramConfig = getTelegramConfig();
-  if (!telegramConfig) {
+  const preview = isPreviewDeployment();
+  const telegramConfig = preview ? null : getTelegramConfig();
+  if (!telegramConfig && !preview) {
     // Visible in the hosting logs: the deployment is missing the Telegram environment variables.
     console.error("[orders] BLUE_MOOD_TELEGRAM_BOT_TOKEN / BLUE_MOOD_TELEGRAM_CHAT_ID are missing or invalid");
     return errorResponse(503, "ORDER_SERVICE_NOT_CONFIGURED", ORDER_NOT_SAVED_MESSAGE);
@@ -237,7 +244,8 @@ export async function POST(request: Request) {
   };
 
   try {
-    await sendTelegramMessage(telegramConfig.botToken, telegramConfig.chatId, buildTelegramOrderMessage(order));
+    if (telegramConfig) await sendTelegramMessage(telegramConfig.botToken, telegramConfig.chatId, buildTelegramOrderMessage(order));
+    else console.info("[orders] preview deployment: Telegram message not sent", { orderId });
   } catch (error) {
     console.error("[orders] Telegram request failed", {
       orderId,
