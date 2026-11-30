@@ -11,6 +11,8 @@
 //   collection is the store's. The customer's shipping pays the scooter (still not a sale); anything paid on top
 //   (a pickup for a return, a dearer trip) is a charge: off the profit, not off what is collected.
 // - "Collected" is what the company actually transferred for the order; remaining = owed − collected.
+// - More collected than owed on a finished order (the company kept less shipping than the customer paid) is the
+//   store's gain from the shipping difference (`extra`): it adds to the order's and the period's net profit.
 import type { Courier, Deposit, OrderStatus } from "./analytics-report.ts";
 import { returnedAmount, type PieceReturn } from "./order-returns.ts";
 import { governorateShippingFee } from "./shipping-rates.ts";
@@ -122,7 +124,8 @@ export function shipStage(order: Pick<ShipOrder, "status" | "courier">): ShipSta
  * - `fee`: the shipping it keeps; `charges`: the extra it kept;
  * - `owed`: what it should pay over (null while the order is not finished, i.e. not received and not returned);
  * - `expected`: what it will pay over once received (for orders still on the way);
- * - `remaining`: owed − collected (null while not finished).
+ * - `remaining`: owed − collected (null while not finished);
+ * - `extra`: collected above what was owed on a finished order — gain from the shipping difference (0 otherwise).
  */
 export function shipmentMoney(order: ShipOrder) {
   const stage = shipStage(order);
@@ -140,7 +143,8 @@ export function shipmentMoney(order: ShipOrder) {
   const manualCollected = order.shipment?.collected ?? null;
   const transferred = round(order.transferred ?? 0);
   const collected = manualCollected === null && transferred === 0 ? null : round((manualCollected ?? 0) + transferred);
-  return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, remaining: owed === null ? null : round(owed - (collected ?? 0)) };
+  const extra = owed === null ? 0 : Math.max(0, round((collected ?? 0) - Math.max(owed, 0)));
+  return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, remaining: owed === null ? null : round(owed - (collected ?? 0)) };
 }
 
 export type CompanyTotals = {
@@ -159,6 +163,8 @@ export type CompanyTotals = {
   remaining: number;
   /** Finished orders still not (fully) paid. */
   openOrders: number;
+  /** Gain from the shipping difference: collected above what was owed, over its orders. */
+  extra: number;
 };
 
 export const NO_COMPANY = "";
@@ -170,7 +176,7 @@ export const NO_COMPANY = "";
 export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyCharge, "company" | "amount">[] = []): CompanyTotals[] {
   const map = new Map<string, CompanyTotals>();
   const rowOf = (company: string) => {
-    if (!map.has(company)) map.set(company, { company, orders: 0, stages: { "not-handed": 0, "with-courier": 0, delivered: 0, returned: 0, cancelled: 0 }, onTheWay: 0, charges: 0, companyCharges: 0, owed: 0, collected: 0, remaining: 0, openOrders: 0 });
+    if (!map.has(company)) map.set(company, { company, orders: 0, stages: { "not-handed": 0, "with-courier": 0, delivered: 0, returned: 0, cancelled: 0 }, onTheWay: 0, charges: 0, companyCharges: 0, owed: 0, collected: 0, remaining: 0, openOrders: 0, extra: 0 });
     return map.get(company)!;
   };
   for (const charge of companyCharges) {
@@ -187,16 +193,19 @@ export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyC
     row.orders += 1;
     row.stages[value.stage] += 1;
     row.charges += value.charges;
+    row.extra += value.extra;
     if (value.stage === "with-courier") row.onTheWay += value.expected;
     if (value.owed !== null) {
       row.owed += value.owed;
       row.collected += value.collected ?? 0;
-      row.remaining += value.remaining ?? 0;
-      if (Math.abs(value.remaining ?? 0) >= 0.01) row.openOrders += 1;
+      // The shipping-difference gain is not "left to collect" (it is counted as profit), so it is added back here.
+      const left = round((value.remaining ?? 0) + value.extra);
+      row.remaining += left;
+      if (Math.abs(left) >= 0.01) row.openOrders += 1;
     } else if (value.collected !== null) row.collected += value.collected;
   }
   return [...map.values()]
-    .map((row) => ({ ...row, onTheWay: round(row.onTheWay), charges: round(row.charges), companyCharges: round(row.companyCharges), owed: round(row.owed), collected: round(row.collected), remaining: round(row.remaining) }))
+    .map((row) => ({ ...row, onTheWay: round(row.onTheWay), charges: round(row.charges), companyCharges: round(row.companyCharges), extra: round(row.extra), owed: round(row.owed), collected: round(row.collected), remaining: round(row.remaining) }))
     .toSorted((a, b) => (a.company === NO_COMPANY ? 1 : b.company === NO_COMPANY ? -1 : b.orders - a.orders || a.company.localeCompare(b.company, "ar")));
 }
 

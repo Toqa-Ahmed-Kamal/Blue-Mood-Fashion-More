@@ -14,13 +14,19 @@ const companyName = (company: string) => company || "من غير شركة";
 const owedText = (amount: number) => (amount < -0.005 ? `عليكي ${formatEGP(-amount)}` : formatEGP(amount));
 /**
  * What is left: positive = still to come in; below zero = either the store owes the company (nothing owed to it,
- * a returned order's charges) or more came in than expected.
+ * a returned order's charges) or more came in than owed — the gain from the shipping difference, counted as profit.
  */
 const leftText = (value: { owed: number | null; remaining: number | null }) => {
   const left = value.remaining ?? 0;
   if (left >= -0.005) return formatEGP(left);
-  return (value.owed ?? 0) < 0 ? `عليكي ${formatEGP(-left)}` : `اتحصّل زيادة ${formatEGP(-left)}`;
+  return (value.owed ?? 0) < 0 ? `عليكي ${formatEGP(-left)}` : `مكسب من فرق الشحن ${formatEGP(-left)}`;
 };
+/**
+ * A company's total left (gains already taken out, see companyTotals): below zero means its own charges, or a returned
+ * order's, are still to come off a coming transfer — the store owes it, never a gain.
+ */
+const companyLeftText = (left: number) => (left >= -0.005 ? formatEGP(left) : `عليكي ${formatEGP(-left)}`);
+const gainText = (extra: number) => `+ ${formatEGP(extra)} مكسب من فرق الشحن`;
 const urlOf = (order: Pick<UnifiedOrder, "source" | "orderId">) => (order.source === "site" ? `/api/admin/orders/${order.orderId}` : `/api/admin/old-orders/${order.orderId}`);
 
 async function saveShipment(order: Pick<UnifiedOrder, "source" | "orderId">, shipment: object | null) {
@@ -54,14 +60,15 @@ function ShipmentMoneyLine({ value, collectedAt }: { value: ReturnType<typeof sh
     if (value.stage === "with-courier") return <p className="order-shipment-money">{value.self ? "هيتحصّل لما يتسلم" : "هتحوّلك لما يتسلم"}: <strong>{formatEGP(value.expected)}</strong></p>;
     return null;
   }
-  const done = value.remaining !== null && Math.abs(value.remaining) < 0.01;
+  const done = value.remaining !== null && (Math.abs(value.remaining) < 0.01 || value.extra > 0);
   if (value.self && value.owed === 0) return <p className="order-shipment-money">مفيش تحصيل؛ المصاريف اتخصمت من المكسب.</p>;
   if (value.owed < 0 && !value.collected) return <p className="order-shipment-money open">مفيش تحصيل، وعليكي ليها <strong>{formatEGP(-value.owed)}</strong> (بتتخصم من تحويل جاي).</p>;
   return (
     <p className={`order-shipment-money${done ? " done" : " open"}`}>
       {value.owed < 0 ? "عليكي ليها" : value.self ? "المفروض يتحصّل" : "المفروض تحوّلك"} <strong>{formatEGP(Math.abs(value.owed))}</strong>
       {" · "}حصّلتي <strong>{formatEGP(value.collected ?? 0)}</strong>{value.collected !== null && <small className="admin-muted"> ({cairoTime(collectedAt)})</small>}
-      {" · "}{done ? <strong className="admin-positive">خلصت ✓</strong> : <>{(value.remaining ?? 0) < -0.005 && value.owed >= 0 ? "" : "فاضل "}<strong>{leftText(value)}</strong></>}
+      {" · "}{done ? <strong className="admin-positive">خلصت ✓</strong> : <>فاضل <strong>{leftText(value)}</strong></>}
+      {value.extra > 0 && <>{" · "}<strong className="admin-positive">{gainText(value.extra)}</strong></>}
     </p>
   );
 }
@@ -243,7 +250,9 @@ export function ShipmentDialog({ order, companies, onClose, onSaved }: { order: 
               {value.owed !== null && value.owed - value.transferred > 0.005 && <button type="button" className="admin-chip" onClick={() => setCollected(String(Math.round((value.owed! - value.transferred) * 100) / 100))}><Check size={14} /> حصّلت المبلغ كله ({formatEGP(value.owed - value.transferred)})</button>}
             </div>
             {value.transferred > 0 && <p className="admin-muted small">+ {formatEGP(value.transferred)} اتحصّلوا للأوردر ده من تحويلات الشركة (من صفحة &quot;شركات الشحن&quot;).</p>}
-            {value.remaining !== null && <p className="admin-muted">{value.remaining < -0.005 && value.owed !== null && value.owed >= 0 ? "" : "فاضل: "}<strong>{leftText(value)}</strong></p>}
+            {value.remaining !== null && (value.extra > 0
+              ? <p className="admin-positive"><strong>{gainText(value.extra)}</strong> <small className="admin-muted">(الشركة خصمت شحن أقل من اللي العميلة دفعته؛ بيتحسب في مكسب الأوردر)</small></p>
+              : <p className="admin-muted">فاضل: <strong>{leftText(value)}</strong></p>)}
             {self && value.charges > 0 && <p className="admin-muted small">المصاريف دي ({formatEGP(value.charges)}) بتتخصم من مكسب الأوردر، ولو أكتر منه الأوردر بيبان خسران.</p>}
           </section>
         </div>
@@ -778,7 +787,7 @@ export function CouriersTab() {
 
   const totals = useMemo(() => companyTotals(orders ?? [], ledger.charges), [orders, ledger.charges]);
   const companies = useMemo(() => knownCompanies(orders ?? []), [orders]);
-  const all = useMemo(() => totals.reduce((sum, row) => ({ owed: sum.owed + row.owed, collected: sum.collected + row.collected, remaining: sum.remaining + row.remaining, charges: sum.charges + row.charges + row.companyCharges, onTheWay: sum.onTheWay + row.onTheWay }), { owed: 0, collected: 0, remaining: 0, charges: 0, onTheWay: 0 }), [totals]);
+  const all = useMemo(() => totals.reduce((sum, row) => ({ owed: sum.owed + row.owed, collected: sum.collected + row.collected, remaining: sum.remaining + row.remaining, charges: sum.charges + row.charges + row.companyCharges, onTheWay: sum.onTheWay + row.onTheWay, extra: sum.extra + row.extra }), { owed: 0, collected: 0, remaining: 0, charges: 0, onTheWay: 0, extra: 0 }), [totals]);
   const selected = company ?? totals[0]?.company ?? null;
   // With the shipping company but no company chosen for them yet.
   const unnamed = useMemo(() => (orders ?? []).filter((order) => !order.archived && !order.shipment?.company && shipmentMoney(order).stage === "with-courier").length, [orders]);
@@ -820,9 +829,10 @@ export function CouriersTab() {
           <div className="admin-cards couriers-cards">
             <div className="admin-card"><span>المفروض يتحوّل</span><strong>{owedText(all.owed)}</strong><small>أوردرات اتسلمت أو رجعت</small></div>
             <div className="admin-card good"><span>حصّلتي</span><strong>{formatEGP(all.collected)}</strong></div>
-            <div className={`admin-card${all.remaining > 0.01 ? " bad" : ""}`}><span>فاضل</span><strong>{leftText(all)}</strong>{all.remaining < -0.005 && <small>هتتخصم من تحويل جاي</small>}</div>
+            <div className={`admin-card${all.remaining > 0.01 ? " bad" : ""}`}><span>فاضل</span><strong>{companyLeftText(all.remaining)}</strong>{all.remaining < -0.005 && <small>هتتخصم من تحويل جاي</small>}</div>
             <div className="admin-card"><span>لسه مع الشركات</span><strong>{formatEGP(all.onTheWay)}</strong><small>هيتحوّل لما يتسلموا</small></div>
             <div className="admin-card"><span>خصومات الشركات</span><strong>{formatEGP(all.charges)}</strong><small>اتخصمت من المكسب</small></div>
+            {all.extra > 0.005 && <div className="admin-card good"><span>مكسب من فرق الشحن</span><strong>{formatEGP(all.extra)}</strong><small>اتحصّل أكتر من المفروض؛ اتضاف للمكسب</small></div>}
           </div>
           <div className="admin-table-wrap">
             <table className="admin-table couriers-table">
@@ -838,7 +848,7 @@ export function CouriersTab() {
                     <td>{row.charges + row.companyCharges ? `− ${formatEGP(row.charges + row.companyCharges)}` : "—"}</td>
                     <td>{owedText(row.owed)}</td>
                     <td>{formatEGP(row.collected)}</td>
-                    <td><strong className={Math.abs(row.remaining) > 0.01 ? "admin-negative" : "admin-positive"}>{Math.abs(row.remaining) > 0.01 ? leftText(row) : "✓"}</strong>{row.openOrders > 0 && <small className="admin-muted"> ({row.openOrders} أوردر)</small>}</td>
+                    <td><strong className={Math.abs(row.remaining) > 0.01 ? "admin-negative" : "admin-positive"}>{Math.abs(row.remaining) > 0.01 ? companyLeftText(row.remaining) : "✓"}</strong>{row.openOrders > 0 && <small className="admin-muted"> ({row.openOrders} أوردر)</small>}{row.extra > 0.005 && <small className="admin-positive"> {gainText(row.extra)}</small>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -875,7 +885,7 @@ export function CouriersTab() {
                         <td>{value.charges ? `− ${formatEGP(value.charges)}` : "—"}</td>
                         <td>{value.owed === null ? <small className="admin-muted">{value.stage === "with-courier" ? `هيبقى ${formatEGP(value.expected)}` : "—"}</small> : owedText(value.owed)}</td>
                         <td><CollectedCell key={`${order.orderId}-${value.manualCollected ?? ""}`} row={row} onSaved={saved} onError={setError} /></td>
-                        <td>{value.remaining === null ? "—" : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}</td>
+                        <td>{value.remaining === null ? "—" : value.extra > 0 ? <span className="admin-positive">✓ <small>{gainText(value.extra)}</small></span> : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}</td>
                         <td className="couriers-actions">
                           {value.owed !== null && (value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === order.orderId} onClick={() => void settle(row)}><Check size={14} /> حصّلت</button>}
                           <button type="button" className="admin-chip" aria-expanded={chargeFor === order.orderId} onClick={() => setChargeFor((current) => (current === order.orderId ? null : order.orderId))}><Plus size={14} /> مصاريف</button>

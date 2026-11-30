@@ -130,7 +130,8 @@ export function FinanceTab({ showMoney = true, showProducts = true }: { showMone
               <div className="admin-card"><span>Total Products Cost · تكلفة المنتجات</span><strong>{money(report.totals.productsCost)}</strong><small>بسعر المصنع وقت التأكيد</small></div>
               <div className="admin-card"><span>Total Expenses · المصروفات</span><strong>{money(report.totals.expenses)}</strong><small>{report.counts.expenses} مصروف</small></div>
               {report.totals.courierCharges > 0 && <div className="admin-card"><span>Courier charges · خصومات شركات الشحن</span><strong>{money(report.totals.courierCharges)}</strong><small>زيادة وزن وشحن مرتجعات ومصاريف تانية</small></div>}
-              <div className={`admin-card${report.totals.netProfit >= 0 ? " good" : " bad"}`}><span>Net Profit · صافي المكسب</span><strong>{money(report.totals.netProfit)}</strong><small>المبيعات − التكلفة − المصروفات{report.totals.courierCharges > 0 ? " − خصومات الشحن" : ""}</small></div>
+              {report.totals.shippingGain > 0 && <div className="admin-card good"><span>Shipping gain · مكسب من فرق الشحن</span><strong>{money(report.totals.shippingGain)}</strong><small>الشركة حوّلت أكتر من المفروض (خصمت شحن أقل)</small></div>}
+              <div className={`admin-card${report.totals.netProfit >= 0 ? " good" : " bad"}`}><span>Net Profit · صافي المكسب</span><strong>{money(report.totals.netProfit)}</strong><small>المبيعات − التكلفة − المصروفات{report.totals.courierCharges > 0 ? " − خصومات الشحن" : ""}{report.totals.shippingGain > 0 ? " + فرق الشحن" : ""}</small></div>
             </section>
             <PieceCards report={report} />
             <section className="admin-fin-stages" aria-label="المكسب حسب حالة الأوردر">
@@ -951,7 +952,7 @@ function OrdersProfit({ report }: { report: FinanceReport }) {
                   </td>
                   <td>{row.status === "returned" ? "—" : <span className={row.margin < 0 ? "admin-negative" : ""}>{money(row.margin)}</span>}</td>
                   <td>{row.status === "returned" ? "—" : money(row.expenseShare)}</td>
-                  <td>{row.status === "returned" && !row.courierCharges ? "—" : <strong className={row.netProfit < 0 ? "admin-negative" : ""}>{money(row.netProfit)}</strong>}{row.courierCharges > 0 && <small className="admin-muted"> (منها − {money(row.courierCharges)} شركة الشحن)</small>}</td>
+                  <td>{row.status === "returned" && !row.courierCharges && !row.shippingGain ? "—" : <strong className={row.netProfit < 0 ? "admin-negative" : ""}>{money(row.netProfit)}</strong>}{row.courierCharges > 0 && <small className="admin-muted"> (منها − {money(row.courierCharges)} شركة الشحن)</small>}{row.shippingGain > 0 && <small className="admin-positive"> (+ {money(row.shippingGain)} فرق الشحن)</small>}</td>
                 </tr>
               ))}
             </tbody>

@@ -201,3 +201,40 @@ test("company charges: off what the company owes (its row and the total) and off
   assert.equal(outOfRange.totals.courierCharges, 0);
   assert.equal(inRange.orders[0].netProfit, before.orders[0].netProfit, "a company charge belongs to no single order");
 });
+
+test("collected above what was owed = gain from the shipping difference: green, and added to the profit", () => {
+  // Company kept 60 shipping instead of the customer's 80: it paid over 720 for an order that owed 700.
+  const order = row(site("BM-AAAAAAAAAAAAAAAAAAA1", "delivered", { shipment: box({ collected: 500 }) }));
+  const value = shipmentMoney({ ...order, transferred: 220 });
+  assert.equal(value.owed, 700);
+  assert.equal(value.collected, 720);
+  assert.equal(value.extra, 20);
+  assert.equal(value.remaining, -20);
+  assert.equal(shipmentMoney(row(site("BM-AAAAAAAAAAAAAAAAAAA2", "delivered", { shipment: box({ collected: 650 }) }))).extra, 0, "short payment is not a gain");
+  assert.equal(shipmentMoney(row(site("BM-AAAAAAAAAAAAAAAAAAA3", "confirmed", { courier: { handedAt: "x" }, shipment: box({ collected: 900 }) }))).extra, 0, "not finished: no gain yet");
+  assert.equal(shipmentMoney(row(site("BM-AAAAAAAAAAAAAAAAAAA4", "returned", { shipment: box({ charges: [charge("return", 60)] }) }))).extra, 0, "a returned order's charges are not a gain");
+
+  // Company row: the gain is shown apart and is not "left to collect".
+  const rows = [
+    { ...order, transferred: 220 },
+    row(site("BM-AAAAAAAAAAAAAAAAAAA2", "delivered", { shipment: box({ collected: 600 }) })),
+  ];
+  const [bosta] = companyTotals(rows);
+  assert.equal(bosta.extra, 20);
+  assert.equal(bosta.remaining, 100, "still waits for 100 on the second order; the 20 gain does not reduce it");
+  assert.equal(bosta.openOrders, 1);
+
+  // Profit: the order's and the period's net profit include the gain.
+  const costs = { [ABAYA]: { productId: ABAYA, cost: 200, factory: "", updatedAt: "" } };
+  const live = [site("BM-AAAAAAAAAAAAAAAAAAA1", "delivered", { shipment: box({ collected: 500 }) })];
+  const without = buildFinanceReport({ live, old: [], costs, expenses: [] });
+  const withGain = buildFinanceReport({ live, old: [], costs, expenses: [], transferred: { "BM-AAAAAAAAAAAAAAAAAAA1": 220 } });
+  assert.equal(without.totals.shippingGain, 0);
+  assert.equal(withGain.totals.shippingGain, 20);
+  assert.equal(withGain.totals.netProfit, without.totals.netProfit + 20);
+  assert.equal(withGain.orders[0].shippingGain, 20);
+  assert.equal(withGain.orders[0].netProfit, without.orders[0].netProfit + 20);
+  const money = orderFinance({ live, old: [], costs, expenses: [], transferred: { "BM-AAAAAAAAAAAAAAAAAAA1": 220 } })["BM-AAAAAAAAAAAAAAAAAAA1"];
+  assert.equal(money.shippingGain, 20);
+  assert.equal(money.netProfit, 300 + 20);
+});

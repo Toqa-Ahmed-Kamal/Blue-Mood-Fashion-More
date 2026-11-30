@@ -37,7 +37,7 @@ export async function GET(request: Request) {
       Object.assign(details, await loadOrdersDetails(ids.slice(start, start + MAX_DETAILS_PER_REQUEST)));
     }
     // Each order's cost, margin, share of its month's expenses and net profit (same rules as الإدارة المالية).
-    const money = orderFinance({ live: live.map(({ order }) => order), old: old.orders, costs, expenses });
+    const money = orderFinance({ live: live.map(({ order }) => order), old: old.orders, costs, expenses, transferred });
     const orders = mergeAllOrders(live.map(({ order }) => ({ order, details: details[order.orderId] ?? null })), old.orders)
       .map((order) => ({ ...order, ...(transferred[order.orderId] ? { transferred: transferred[order.orderId] } : {}), money: showMoney ? money[order.orderId] ?? null : null }));
     return json(200, { success: true, orders, vaultConfigured: vault, unreadableOldOrders: old.unreadable });
