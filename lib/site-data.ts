@@ -142,6 +142,7 @@ export const catalog: CatalogProduct[] = [
   // Hidden: the photo shows another brand's character and name (Hello Kitty). Show it from the admin only with a photo without it.
   { id: "bm-winter-pajama-047", name: "بيجاما فرو لبني وبنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/blue-kitty-gingham-pajama.jpg", imageAlt: "بلوزة فرو لبني بكم طويل عليها قطة مطرزة بفيونكة، وبنطلون كاروهات لبني وأبيض", hidden: true },
   { id: "bm-winter-pajama-048", name: "طقم فرو أصفر بكابشون", category: "winter-pajamas", image: "/images/bejama/yellow-fleece-hoodie-pajama.jpg", imageAlt: "طقم فرو أصفر فاتح، هودي بكابشون وجيب كانجارو وكتابة سودا على الصدر، وبنطلون واسع" },
+  { id: "bm-winter-pajama-049", name: "بيجاما قطيفة حمراء وبنطلون كحلي مورد", category: "winter-pajamas", image: "/images/bejama/red-velvet-navy-floral-pajama.jpg", imageAlt: "بلوزة قطيفة حمراء بكم طويل عليها رسمة ورد وأوراق خضراء، وبنطلون كحلي واسع بطبعة ورد أحمر صغير", price: 390, maxWeightKg: 85 },
 
   // ── سالوبيت ──
   { id: "bm-onesie-001", name: "سالوبيت فرو ستيتش بكابشون", category: "onesies", image: "/images/onesies/stitch-fleece-onesie.jpg", imageAlt: "سالوبيت فرو أزرق بكابشون وسوستة كاملة مطبوع عليه رسومات ستيتش وقلوب وردي، بجيوب وأساور عند الكاحل", price: 270, maxWeightKg: 70 },
