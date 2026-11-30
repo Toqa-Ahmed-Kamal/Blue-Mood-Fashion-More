@@ -26,9 +26,9 @@ export async function POST(request: Request) {
   if ("error" in charge) return json(400, { success: false, error: { code: "INVALID_CHARGE", message: charge.error } });
   try {
     const saved = await saveCompanyCharge(charge);
-    return saved ? json(200, { success: true, charge: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+    return saved ? json(200, { success: true, charge: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "تعذر تأكيد الحفظ. يرجى المحاولة مرة أخرى." } });
   } catch (error) {
     console.error("[admin] company charge save failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
-    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مقدرناش نوصل للبيانات دلوقتي. جربي تاني." } });
+    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "تعذر الوصول للبيانات الآن. يرجى المحاولة مرة أخرى." } });
   }
 }

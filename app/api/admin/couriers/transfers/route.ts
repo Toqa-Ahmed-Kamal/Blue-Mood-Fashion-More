@@ -39,9 +39,9 @@ export async function POST(request: Request) {
     });
     if (foreign) return json(400, { success: false, error: { code: "NOT_THIS_COMPANY", message: `الأوردر ${foreign.orderId} مش مع ${transfer.company}.` } });
     const saved = await saveCourierTransfer(transfer);
-    return saved ? json(200, { success: true, transfer: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
+    return saved ? json(200, { success: true, transfer: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "تعذر تأكيد الحفظ. يرجى المحاولة مرة أخرى." } });
   } catch (error) {
     console.error("[admin] courier transfer save failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
-    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مقدرناش نوصل للبيانات دلوقتي. جربي تاني." } });
+    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "تعذر الوصول للبيانات الآن. يرجى المحاولة مرة أخرى." } });
   }
 }

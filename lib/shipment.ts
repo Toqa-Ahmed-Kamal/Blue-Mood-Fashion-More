@@ -273,12 +273,12 @@ const positive = (value: unknown) => {
 export function sanitizeTransfer(raw: unknown, id: string, now: Date): CourierTransfer | { error: string } {
   const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const company = clean(input.company, 60);
-  if (company.length < 2) return { error: "اختاري شركة الشحن." };
+  if (company.length < 2) return { error: "شركة الشحن مطلوبة." };
   const amount = positive(input.amount);
   if (amount === null) return { error: "مبلغ التحويل لازم يبقى رقم أكبر من صفر." };
-  if (!isDay(input.date)) return { error: "اختاري تاريخ التحويل." };
+  if (!isDay(input.date)) return { error: "تاريخ التحويل مطلوب." };
   const list = Array.isArray(input.allocations) ? input.allocations : [];
-  if (list.length === 0) return { error: "علّمي على الأوردرات اللي التحويل ده بيغطيها." };
+  if (list.length === 0) return { error: "مطلوب تحديد الأوردرات اللي التحويل بيغطيها." };
   if (list.length > 500) return { error: "أوردرات كتير أوي في تحويل واحد." };
   const seen = new Set<string>();
   const allocations: TransferAllocation[] = [];
@@ -287,7 +287,7 @@ export function sanitizeTransfer(raw: unknown, id: string, now: Date): CourierTr
     const orderId = typeof row.orderId === "string" ? row.orderId : "";
     if (!ORDER_ID.test(orderId) || seen.has(orderId)) return { error: "في أوردر مش مظبوط في التحويل." };
     const share = positive(row.amount);
-    if (share === null) return { error: `اكتبي المبلغ اللي اتحوّل لأوردر ${orderId}.` };
+    if (share === null) return { error: `مطلوب المبلغ المحوّل للأوردر ${orderId}.` };
     seen.add(orderId);
     allocations.push({ orderId, amount: share });
   }
@@ -299,11 +299,11 @@ export function sanitizeTransfer(raw: unknown, id: string, now: Date): CourierTr
 export function sanitizeCompanyCharge(raw: unknown, id: string, now: Date): CompanyCharge | { error: string } {
   const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const company = clean(input.company, 60);
-  if (company.length < 2) return { error: "اختاري شركة الشحن." };
-  if (!COMPANY_CHARGE_KINDS.some((kind) => kind.id === input.kind)) return { error: "اختاري نوع المصاريف." };
+  if (company.length < 2) return { error: "شركة الشحن مطلوبة." };
+  if (!COMPANY_CHARGE_KINDS.some((kind) => kind.id === input.kind)) return { error: "نوع المصاريف مطلوب." };
   const amount = positive(input.amount);
   if (amount === null) return { error: "المبلغ لازم يبقى رقم أكبر من صفر." };
-  if (!isDay(input.date)) return { error: "اختاري التاريخ." };
+  if (!isDay(input.date)) return { error: "التاريخ مطلوب." };
   return { id, company, kind: input.kind as CompanyChargeKind, amount, date: input.date, note: clean(input.note, 200), createdAt: now.toISOString() };
 }
 

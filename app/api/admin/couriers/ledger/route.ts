@@ -14,6 +14,6 @@ export async function GET(request: Request) {
     return json(200, { success: true, ...(await loadCourierLedger()) });
   } catch (error) {
     console.error("[admin] courier ledger load failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
-    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مقدرناش نوصل للبيانات دلوقتي. جربي تاني." } });
+    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "تعذر الوصول للبيانات الآن. يرجى المحاولة مرة أخرى." } });
   }
 }

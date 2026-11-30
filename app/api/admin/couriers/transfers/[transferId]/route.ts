@@ -19,6 +19,6 @@ export async function DELETE(request: Request, context: { params: Promise<{ tran
     return (await deleteCourierTransfer(transferId)) ? json(200, { success: true }) : json(404, { success: false, error: { code: "NOT_FOUND", message: "التحويل مش موجود." } });
   } catch (error) {
     console.error("[admin] courier transfer delete failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
-    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مقدرناش نوصل للبيانات دلوقتي. جربي تاني." } });
+    return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "تعذر الوصول للبيانات الآن. يرجى المحاولة مرة أخرى." } });
   }
 }

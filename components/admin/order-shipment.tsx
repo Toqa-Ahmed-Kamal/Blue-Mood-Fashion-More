@@ -25,7 +25,7 @@ const leftText = (value: { owed: number | null; remaining: number | null }) => {
  * A company's total left (gains already taken out, see companyTotals): below zero means its own charges, or a returned
  * order's, are still to come off a coming transfer — the store owes it, never a gain.
  */
-const companyLeftText = (left: number) => (left >= -0.005 ? formatEGP(left) : `عليكي ${formatEGP(-left)}`);
+const companyLeftText = (left: number) => (left >= -0.005 ? formatEGP(left) : `مستحق للشركة ${formatEGP(-left)}`);
 const gainText = (extra: number) => `+ ${formatEGP(extra)} مكسب من فرق الشحن`;
 const urlOf = (order: Pick<UnifiedOrder, "source" | "orderId">) => (order.source === "site" ? `/api/admin/orders/${order.orderId}` : `/api/admin/old-orders/${order.orderId}`);
 
@@ -389,7 +389,7 @@ async function sendJson(url: string, method: "POST" | "DELETE", body?: object) {
   const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
   if (response.status === 401) return { unauthorized: true as const };
   const result = await response.json().catch(() => null);
-  if (!response.ok || !result?.success) return { error: (result?.error?.message as string | undefined) ?? "مقدرناش نحفظ." };
+  if (!response.ok || !result?.success) return { error: (result?.error?.message as string | undefined) ?? "تعذر الحفظ." };
   return { ok: true as const };
 }
 
@@ -427,7 +427,7 @@ function TransferDialog({ company, rows, onClose, onSaved }: { company: string; 
   };
   // Spreads the amount over the oldest orders first, each up to what it still waits for.
   const spread = () => {
-    if (!(total > 0)) return setError("اكتبي مبلغ التحويل الأول.");
+    if (!(total > 0)) return setError("مطلوب مبلغ التحويل أولًا.");
     setError("");
     let left = total;
     const next: Record<string, string> = {};
@@ -442,18 +442,18 @@ function TransferDialog({ company, rows, onClose, onSaved }: { company: string; 
 
   async function save() {
     if (!(total > 0)) return setError("مبلغ التحويل لازم يبقى رقم أكبر من صفر.");
-    if (picked.length === 0) return setError("علّمي على الأوردرات اللي التحويل ده بيغطيها.");
+    if (picked.length === 0) return setError("مطلوب تحديد الأوردرات اللي التحويل بيغطيها.");
     if (picked.some(([, share]) => !(Number(share) > 0))) return setError("مبلغ كل أوردر لازم يبقى أكبر من صفر.");
-    if (Math.abs(diff) >= 0.01) return setError(diff > 0 ? `فاضل ${formatEGP(diff)} من التحويل محطوطش على أوردر.` : `الأوردرات أكتر من التحويل بـ ${formatEGP(-diff)}.`);
+    if (Math.abs(diff) >= 0.01) return setError(diff > 0 ? `فاضل ${formatEGP(diff)} من التحويل غير موزّع على أوردرات.` : `الأوردرات أكتر من التحويل بـ ${formatEGP(-diff)}.`);
     setSaving(true);
     setError("");
     try {
       const result = await sendJson("/api/admin/couriers/transfers", "POST", { company, amount: total, date, note, allocations: picked.map(([orderId, share]) => ({ orderId, amount: Number(share) })) });
       if ("unauthorized" in result) return router.replace("/admin/login");
-      if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
+      if ("error" in result) return setError(result.error ?? "تعذر الحفظ.");
       onSaved();
     } catch {
-      setError("مفيش اتصال. جربي تاني.");
+      setError("تعذر الاتصال. يرجى المحاولة مرة أخرى.");
     } finally {
       setSaving(false);
     }
@@ -465,7 +465,7 @@ function TransferDialog({ company, rows, onClose, onSaved }: { company: string; 
         <header className="admin-dialog-head">
           <div>
             <h2 id="couriers-transfer-title">تحويل من {companyName(company)}</h2>
-            <p className="admin-muted">اكتبي المبلغ اللي الشركة حوّلته، وعلّمي على الأوردرات اللي بيغطيها. المبلغ بيتحسب &quot;اتحصّل&quot; على كل أوردر، ولو مسحتي التحويل بيرجع زي ما كان.</p>
+            <p className="admin-muted">المبلغ اللي حوّلته الشركة، والأوردرات اللي بيغطيها. المبلغ بيتحسب &quot;محصّل&quot; على كل أوردر، ولو اتمسح التحويل كل حاجة بترجع زي ما كانت.</p>
           </div>
           <button type="button" className="admin-icon-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button>
         </header>
@@ -489,7 +489,7 @@ function TransferDialog({ company, rows, onClose, onSaved }: { company: string; 
           <section className="admin-detail">
             <div className="couriers-ledger-head">
               <h3>الأوردرات ({open.length} مستنية فلوس)</h3>
-              {open.length > 0 && <button type="button" className="admin-chip" onClick={spread}><ArrowDownToLine size={14} /> وزّعي المبلغ على الأقدم</button>}
+              {open.length > 0 && <button type="button" className="admin-chip" onClick={spread}><ArrowDownToLine size={14} /> توزيع المبلغ على الأقدم</button>}
             </div>
             {open.length === 0 ? <p className="admin-muted">مفيش أوردرات مستنية فلوس من الشركة دي.</p> : (
               <div className="admin-table-wrap">
@@ -545,10 +545,10 @@ function CompanyChargeForm({ company, onClose, onSaved }: { company: string; onC
     try {
       const result = await sendJson("/api/admin/couriers/charges", "POST", { company, kind, amount: Number(amount), date, note });
       if ("unauthorized" in result) return router.replace("/admin/login");
-      if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
+      if ("error" in result) return setError(result.error ?? "تعذر الحفظ.");
       onSaved();
     } catch {
-      setError("مفيش اتصال. جربي تاني.");
+      setError("تعذر الاتصال. يرجى المحاولة مرة أخرى.");
     } finally {
       setSaving(false);
     }
@@ -600,10 +600,10 @@ function OrderChargeForm({ row, onClose, onSaved }: { row: ShipRow; onClose: () 
     try {
       const result = await saveShipment(row.order, { company: shipment.company, tracking: shipment.tracking, charges: [...shipment.charges, { kind, amount: Number(amount), note }], collected: shipment.collected, self: shipment.self === true });
       if ("unauthorized" in result) return router.replace("/admin/login");
-      if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
+      if ("error" in result) return setError(result.error ?? "تعذر الحفظ.");
       onSaved(result.shipment);
     } catch {
-      setError("مفيش اتصال. جربي تاني.");
+      setError("تعذر الاتصال. يرجى المحاولة مرة أخرى.");
     } finally {
       setSaving(false);
     }
@@ -646,7 +646,7 @@ function CollectedCell({ row, onSaved, onError }: { row: ShipRow; onSaved: (ship
     const value = draft.trim() === "" ? null : Number(draft);
     if (value !== null && (!Number.isFinite(value) || value < 0)) {
       setDraft(initial);
-      return onError("المبلغ اللي حصّلتيه لازم يبقى رقم صفر أو أكتر.");
+      return onError("المبلغ المحصّل لازم يكون رقم صفر أو أكتر.");
     }
     const shipment = row.order.shipment!;
     setSaving(true);
@@ -655,7 +655,7 @@ function CollectedCell({ row, onSaved, onError }: { row: ShipRow; onSaved: (ship
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) {
         setDraft(initial);
-        return onError(result.error ?? "مقدرناش نحفظ.");
+        return onError(result.error ?? "تعذر الحفظ.");
       }
       onSaved(result.shipment);
     } finally {
@@ -665,7 +665,7 @@ function CollectedCell({ row, onSaved, onError }: { row: ShipRow; onSaved: (ship
 
   return (
     <div className="couriers-collected">
-      <input type="number" inputMode="decimal" min={0} value={draft} disabled={saving} placeholder="—" aria-label={`حصّلتي كام للأوردر ${row.order.orderId}`}
+      <input type="number" inputMode="decimal" min={0} value={draft} disabled={saving} placeholder="—" aria-label={`المبلغ المحصّل للأوردر ${row.order.orderId}`}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => void commit()}
         onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); if (event.key === "Escape") setDraft(initial); }} />
@@ -687,7 +687,7 @@ function LedgerLists({ company, ledger, onChanged, onError }: { company: string;
     try {
       const result = await sendJson(url, "DELETE");
       if ("unauthorized" in result) return router.replace("/admin/login");
-      if ("error" in result) return onError(result.error ?? "مقدرناش نمسح.");
+      if ("error" in result) return onError(result.error ?? "تعذر المسح.");
       onChanged();
     } finally {
       setBusy("");
@@ -710,7 +710,7 @@ function LedgerLists({ company, ledger, onChanged, onError }: { company: string;
                     <td><strong>{formatEGP(transfer.amount)}</strong></td>
                     <td><details><summary>{transfer.allocations.length} أوردر</summary><ul className="couriers-ledger-orders">{transfer.allocations.map((row) => <li key={row.orderId}><span className="mono" dir="ltr">{row.orderId}</span> {formatEGP(row.amount)}</li>)}</ul></details></td>
                     <td>{transfer.note || "—"}</td>
-                    <td><button type="button" className="admin-icon-btn danger" disabled={busy === transfer.id} aria-label={`امسحي تحويل ${transfer.date}`} onClick={() => void remove(`/api/admin/couriers/transfers/${transfer.id}`, transfer.id, `تمسحي تحويل ${formatEGP(transfer.amount)} بتاريخ ${transfer.date}؟ المبلغ هيتشال من "اتحصّل" على أوردراته.`)}><Trash2 size={16} /></button></td>
+                    <td><button type="button" className="admin-icon-btn danger" disabled={busy === transfer.id} aria-label={`مسح تحويل ${transfer.date}`} onClick={() => void remove(`/api/admin/couriers/transfers/${transfer.id}`, transfer.id, `مسح تحويل ${formatEGP(transfer.amount)} بتاريخ ${transfer.date}؟ المبلغ هيتشال من "المحصّل" على أوردراته.`)}><Trash2 size={16} /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -731,7 +731,7 @@ function LedgerLists({ company, ledger, onChanged, onError }: { company: string;
                     <td>{companyChargeLabel(charge.kind)}</td>
                     <td className="admin-negative">− {formatEGP(charge.amount)}</td>
                     <td>{charge.note || "—"}</td>
-                    <td><button type="button" className="admin-icon-btn danger" disabled={busy === charge.id} aria-label={`امسحي مصاريف ${charge.date}`} onClick={() => void remove(`/api/admin/couriers/charges/${charge.id}`, charge.id, `تمسحي ${companyChargeLabel(charge.kind)} ${formatEGP(charge.amount)} بتاريخ ${charge.date}؟`)}><Trash2 size={16} /></button></td>
+                    <td><button type="button" className="admin-icon-btn danger" disabled={busy === charge.id} aria-label={`مسح مصاريف ${charge.date}`} onClick={() => void remove(`/api/admin/couriers/charges/${charge.id}`, charge.id, `مسح ${companyChargeLabel(charge.kind)} ${formatEGP(charge.amount)} بتاريخ ${charge.date}؟`)}><Trash2 size={16} /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -768,7 +768,7 @@ export function CouriersTab() {
       const result = await response.json().catch(() => null);
       const ledgerResult = await ledgerResponse.json().catch(() => null);
       if (!response.ok || !result?.success) throw new Error(result?.error?.message ?? "حصلت مشكلة. جربي تاني.");
-      if (!ledgerResponse.ok || !ledgerResult?.success) throw new Error(ledgerResult?.error?.message ?? "مقدرناش نحمل التحويلات.");
+      if (!ledgerResponse.ok || !ledgerResult?.success) throw new Error(ledgerResult?.error?.message ?? "تعذر تحميل التحويلات.");
       setOrders(result.orders);
       setLedger({ transfers: ledgerResult.transfers, charges: ledgerResult.charges });
       setError("");
@@ -815,7 +815,7 @@ export function CouriersTab() {
       <header className="admin-panel-head">
         <div>
           <h2>شركات الشحن</h2>
-          <p className="admin-muted">كل شركة: الأوردرات اللي معاها، اللي خصمته (زيادة وزن ومرتجعات ومصاريف عليها)، والمفروض تحوّلك كام، حصّلتي كام وفاضل كام. التحصيل والمصاريف بتتسجل من هنا (تحويل لكذا أوردر، أو جنب كل أوردر) أو من زرار &quot;شركة الشحن&quot; على الأوردر.</p>
+          <p className="admin-muted">كل شركة: الأوردرات اللي معاها، اللي خصمته (زيادة وزن ومرتجعات ومصاريف عليها)، والمستحق، والمحصّل، والمتبقي. التحصيل والمصاريف بتتسجل من هنا (تحويل لكذا أوردر، أو جنب كل أوردر) أو من زرار &quot;شركة الشحن&quot; على الأوردر.</p>
         </div>
         <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} /></button>
       </header>
