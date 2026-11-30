@@ -16,10 +16,12 @@ const owedText = (amount: number) => (amount < -0.005 ? `عليكي ${formatEGP(
  * What is left: positive = still to come in; below zero = either the store owes the company (nothing owed to it,
  * a returned order's charges) or more came in than owed — the gain from the shipping difference, counted as profit.
  */
-const leftText = (value: { owed: number | null; remaining: number | null }) => {
+const leftText = (value: { owed: number | null; remaining: number | null; extra?: number }) => {
   const left = value.remaining ?? 0;
   if (left >= -0.005) return formatEGP(left);
-  return (value.owed ?? 0) < 0 ? `عليكي ${formatEGP(-left)}` : `مكسب من فرق الشحن ${formatEGP(-left)}`;
+  if ((value.extra ?? 0) > 0) return `مكسب من فرق الشحن ${formatEGP(-left)}`;
+  // A returned / cancelled order's charges (old wording), or money paid for it that goes back to the company.
+  return (value.owed ?? 0) < 0 ? `عليكي ${formatEGP(-left)}` : `مستحق للشركة ${formatEGP(-left)}`;
 };
 /**
  * A company's total left (gains already taken out, see companyTotals): below zero means its own charges, or a returned
@@ -63,6 +65,8 @@ function ShipmentMoneyLine({ value, collectedAt }: { value: ReturnType<typeof sh
   const done = value.remaining !== null && (Math.abs(value.remaining) < 0.01 || value.extra > 0);
   if (value.self && value.owed === 0) return <p className="order-shipment-money">مفيش تحصيل؛ المصاريف اتخصمت من المكسب.</p>;
   if (value.owed < 0 && !value.collected) return <p className="order-shipment-money open">مفيش تحصيل، وعليكي ليها <strong>{formatEGP(-value.owed)}</strong> (بتتخصم من تحويل جاي).</p>;
+  // Paid for, then returned or cancelled: the money goes back to the company (not a gain).
+  if (value.stage !== "delivered" && (value.collected ?? 0) > 0) return <p className="order-shipment-money open">اتحصّل <strong>{formatEGP(value.collected ?? 0)}</strong> قبل ما {value.stage === "returned" ? "يرجع" : "يتلغي"} · مستحق للشركة <strong>{formatEGP(-(value.remaining ?? 0))}</strong> (بيتخصم من تحويل جاي).</p>;
   return (
     <p className={`order-shipment-money${done ? " done" : " open"}`}>
       {value.owed < 0 ? "عليكي ليها" : value.self ? "المفروض يتحصّل" : "المفروض تحوّلك"} <strong>{formatEGP(Math.abs(value.owed))}</strong>

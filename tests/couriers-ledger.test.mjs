@@ -72,21 +72,35 @@ test("TODO (not as wanted today): typed + transferred above what is owed is neit
   assert.equal(value.extra, 0, `actual extra (gain) today: ${value.extra}`);
 });
 
-test("TODO (not as wanted today): an order returned after it was paid by a transfer turns the payment into 'gain'", { todo: "today the paid amount becomes shipping-difference gain instead of money owed back to the company" }, () => {
+test("an order returned after it was paid by a transfer: the payment is due back to the company, profit unchanged", () => {
   const delivered = row(site(A, "delivered", { shipment: box() }));
   assert.equal(shipmentMoney({ ...delivered, transferred: 700 }).remaining, 0);
   const returned = shipmentMoney({ ...row(site(A, "returned", { shipment: box() })), transferred: 700 });
-  const report = buildFinanceReport({ live: [site(A, "returned", { shipment: box() })], old: [], costs, expenses: [], transferred: { [A]: 700 } });
-  // Wanted: the 700 is owed back (or comes off a coming transfer), profit unchanged.
-  // Today: extra 700, remaining −700, and the period's net profit grows by 700.
-  assert.equal(returned.extra, 0, `actual extra today: ${returned.extra}, net profit today: ${report.totals.netProfit}`);
+  assert.equal(returned.extra, 0, "never a gain");
+  assert.equal(returned.remaining, -700, "700 due to the company");
+  const before = buildFinanceReport({ live: [site(A, "returned", { shipment: box() })], old: [], costs, expenses: [] });
+  const after = buildFinanceReport({ live: [site(A, "returned", { shipment: box() })], old: [], costs, expenses: [], transferred: { [A]: 700 } });
+  assert.equal(after.totals.netProfit, before.totals.netProfit, "the period's profit does not move");
+  assert.equal(after.totals.shippingGain, 0);
+  const [company] = companyTotals([{ ...row(site(A, "returned", { shipment: box() })), transferred: 700 }]);
+  assert.equal(company.remaining, -700);
+  assert.equal(company.extra, 0);
+  // With a return charge too: due to the company = the payment + the charge.
+  const charged = shipmentMoney({ ...row(site(A, "returned", { shipment: box({ charges: [{ id: "r", kind: "return", amount: 60, note: "", at: "" }] }) })), transferred: 700 });
+  assert.equal(charged.remaining, -760);
 });
 
-test("TODO (not as wanted today): a cancelled order paid by a transfer drops out of the company's balance", { todo: "today the paid amount shows in 'collected' but is not owed back anywhere" }, () => {
+test("a cancelled order paid by a transfer stays in the company's balance as due back", () => {
   const cancelled = { ...row(site(A, "cancelled", { shipment: box() })), transferred: 700 };
+  const value = shipmentMoney(cancelled);
+  assert.equal(value.owed, 0);
+  assert.equal(value.remaining, -700);
+  assert.equal(value.extra, 0);
   const [company] = companyTotals([cancelled]);
-  // Today: collected 700, owed 0, remaining 0 → nothing says the 700 must be settled with the company.
-  assert.equal(company.remaining, -700, `actual remaining today: ${company.remaining}, collected: ${company.collected}`);
+  assert.equal(company.remaining, -700);
+  assert.equal(company.collected, 700);
+  // A cancelled order nobody paid or charged stays out of the balance as before.
+  assert.equal(shipmentMoney(row(site(B, "cancelled", { shipment: box() }))).owed, null);
 });
 
 test("a transfer is one record: saving twice at once keeps both, nothing lost", async () => {
@@ -186,11 +200,19 @@ test("deleting a transfer that paid more than owed takes its gain away (there is
   assert.equal(after.totals.netProfit, withGain.totals.netProfit - 20);
 });
 
-test("TODO (not as wanted today): an order paid with a gain, then returned or cancelled", { todo: "returned: the whole payment becomes 'gain'; cancelled: the payment and the gain drop out of the balance" }, () => {
+test("an order paid WITH a gain, then returned or cancelled: the gain disappears and the whole payment is due back", () => {
+  const delivered = shipmentMoney({ ...row(site(A, "delivered", { shipment: box() })), transferred: 720 });
+  assert.equal(delivered.extra, 20, "while received: 20 gain");
   const returned = shipmentMoney({ ...row(site(A, "returned", { shipment: box() })), transferred: 720 });
+  assert.equal(returned.extra, 0);
+  assert.equal(returned.remaining, -720);
   const [cancelled] = companyTotals([{ ...row(site(A, "cancelled", { shipment: box() })), transferred: 720 }]);
-  // Wanted: no gain, and the 720 owed back to the company in both cases.
-  assert.ok(returned.extra === 0 && cancelled.remaining === -720, `today: returned gain ${returned.extra}; cancelled: collected ${cancelled.collected}, left ${cancelled.remaining}, gain ${cancelled.extra}`);
+  assert.equal(cancelled.remaining, -720);
+  assert.equal(cancelled.extra, 0);
+  const live = (status) => [site(A, status, { shipment: box() })];
+  assert.equal(buildFinanceReport({ live: live("delivered"), old: [], costs, expenses: [], transferred: { [A]: 720 } }).totals.shippingGain, 20);
+  assert.equal(buildFinanceReport({ live: live("returned"), old: [], costs, expenses: [], transferred: { [A]: 720 } }).totals.shippingGain, 0);
+  assert.equal(buildFinanceReport({ live: live("cancelled"), old: [], costs, expenses: [], transferred: { [A]: 720 } }).totals.shippingGain, 0);
 });
 
 test("the shipping gain counts in the period of the ORDER's day, not the transfer's date", () => {

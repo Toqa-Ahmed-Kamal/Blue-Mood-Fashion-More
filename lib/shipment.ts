@@ -138,12 +138,16 @@ export function shipmentMoney(order: ShipOrder) {
   // Delivered by the store: nobody keeps the shipping or the charges out of the collection.
   const fee = self ? 0 : shipping;
   const expected = round(collection - fee - (self ? 0 : charges));
-  const owed = stage === "delivered" ? expected : stage === "returned" || (stage === "cancelled" && charges > 0) ? (self ? 0 : round(-charges)) : null;
-  // Collected = what she typed on the order itself + its share of company transfers.
+  // Collected = what was typed on the order itself + its share of company transfers.
   const manualCollected = order.shipment?.collected ?? null;
   const transferred = round(order.transferred ?? 0);
   const collected = manualCollected === null && transferred === 0 ? null : round((manualCollected ?? 0) + transferred);
-  const extra = owed === null ? 0 : Math.max(0, round((collected ?? 0) - Math.max(owed, 0)));
+  // A returned order, or a cancelled one the company charged or already paid for, owes the store nothing: what was
+  // paid for it goes back to the company (remaining below zero = due to the company), never counted as gain.
+  const backToCompany = stage === "returned" || (stage === "cancelled" && (charges > 0 || (collected ?? 0) > 0));
+  const owed = stage === "delivered" ? expected : backToCompany ? (self || charges === 0 ? 0 : round(-charges)) : null;
+  // The shipping-difference gain exists only on a received order.
+  const extra = stage === "delivered" && owed !== null ? Math.max(0, round((collected ?? 0) - Math.max(owed, 0))) : 0;
   return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, remaining: owed === null ? null : round(owed - (collected ?? 0)) };
 }
 
