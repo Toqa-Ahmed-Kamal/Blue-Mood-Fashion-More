@@ -107,8 +107,11 @@ type ShipOrder = {
   deposit: Deposit | null;
   returns?: PieceReturn[];
   shipment: Shipment | null;
-  /** Paid for this order through company transfers (one payment covering several orders); see CourierTransfer. */
+  /** Paid for this order through company transfers (one payment covering several orders), less what the company
+   *  deducted for it from a transfer; see CourierTransfer. */
   transferred?: number;
+  /** Charges on this order entered as deductions in a transfer (see ledgerChargesByOrder). */
+  ledgerCharges?: number;
 };
 
 export function shipStage(order: Pick<ShipOrder, "status" | "courier">): ShipStage {
@@ -134,7 +137,7 @@ export function shipmentMoney(order: ShipOrder) {
   const shipping = order.shippingCost ?? guessed ?? 0;
   const total = order.total !== null ? order.total - returnedAmount(order.returns) : order.value + shipping;
   const collection = Math.max(0, round(total - (order.deposit?.amount ?? 0)));
-  const charges = chargesTotal(order.shipment);
+  const charges = round(chargesTotal(order.shipment) + (order.ledgerCharges ?? 0));
   // Delivered by the store: nobody keeps the shipping or the charges out of the collection.
   const fee = self ? 0 : shipping;
   const expected = round(collection - fee - (self ? 0 : charges));
@@ -177,7 +180,7 @@ export const NO_COMPANY = "";
  * Totals per company, over the orders that have a shipping box (older orders, settled before this existed, stay out).
  * A box without a company name counts under "".
  */
-export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyCharge, "company" | "amount">[] = []): CompanyTotals[] {
+export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyCharge, "company" | "amount">[] = [], settled: Record<string, number> = {}): CompanyTotals[] {
   const map = new Map<string, CompanyTotals>();
   const rowOf = (company: string) => {
     if (!map.has(company)) map.set(company, { company, orders: 0, stages: { "not-handed": 0, "with-courier": 0, delivered: 0, returned: 0, cancelled: 0 }, onTheWay: 0, charges: 0, companyCharges: 0, owed: 0, collected: 0, remaining: 0, openOrders: 0, extra: 0 });
@@ -188,6 +191,12 @@ export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyC
     row.companyCharges += charge.amount;
     row.owed -= charge.amount;
     row.remaining -= charge.amount;
+  }
+  // Company charges the company already took back from a transfer: the transfer came in that much short.
+  for (const [company, amount] of Object.entries(settled)) {
+    const row = rowOf(company);
+    row.collected -= amount;
+    row.remaining += amount;
   }
   for (const order of orders) {
     if (!order.shipment) continue;
@@ -253,8 +262,30 @@ export const sameCompany = (a: string, b: string) => a.replace(/\s+/g, " ").trim
 // - A company charge: money the company kept that belongs to no single order (a fee, a pickup, a fine). It comes off
 //   what the company owes and off the period's net profit, on its date.
 
+// - A deduction: money the company kept out of a transfer. Orders − deductions = what actually came in. Each kind:
+//   · "due": money the store owed the company on one order (a returned / cancelled order already paid or charged, or a
+//     charge added after the order was paid) — it only comes off that order's collected, closing what is due;
+//   · "charge": a company charge already recorded (chargeId) — it closes it (comes off the company's collected);
+//   · a new one (return shipping, weight, fine, fee, other): on an order it is that order's charge (a cost) and comes
+//     off its collected; with no order it is a company charge on the transfer's day and closes at once.
+//   Deleting the transfer removes its deductions with it: everything goes back to how it was.
 export type TransferAllocation = { orderId: string; amount: number };
-export type CourierTransfer = { id: string; company: string; amount: number; date: string; note: string; allocations: TransferAllocation[]; createdAt: string };
+export const DEDUCTION_KINDS = [
+  { id: "due", label: "مستحق للشركة على أوردر" },
+  { id: "charge", label: "مصاريف على الشركة متسجلة" },
+  { id: "return", label: "شحن مرتجع" },
+  { id: "weight", label: "زيادة وزن" },
+  { id: "penalty", label: "غرامة" },
+  { id: "fee", label: "رسوم" },
+  { id: "other", label: "أخرى" },
+] as const;
+export type DeductionKind = (typeof DEDUCTION_KINDS)[number]["id"];
+/** The kinds typed as a new deduction (the other two close something already there). */
+export const NEW_DEDUCTION_KINDS = DEDUCTION_KINDS.filter((kind) => kind.id !== "due" && kind.id !== "charge");
+export const deductionLabel = (kind: DeductionKind) => DEDUCTION_KINDS.find((item) => item.id === kind)?.label ?? kind;
+const isNewDeduction = (kind: DeductionKind) => kind !== "due" && kind !== "charge";
+export type TransferDeduction = { id: string; kind: DeductionKind; amount: number; orderId: string | null; chargeId: string | null; note: string };
+export type CourierTransfer = { id: string; company: string; amount: number; date: string; note: string; allocations: TransferAllocation[]; deductions?: TransferDeduction[]; createdAt: string };
 
 export const COMPANY_CHARGE_KINDS = [
   { id: "fee", label: "رسوم / اشتراك" },
@@ -295,9 +326,38 @@ export function sanitizeTransfer(raw: unknown, id: string, now: Date): CourierTr
     seen.add(orderId);
     allocations.push({ orderId, amount: share });
   }
+  const rawDeductions = input.deductions === undefined || input.deductions === null ? [] : input.deductions;
+  if (!Array.isArray(rawDeductions) || rawDeductions.length > 100) return { error: "الخصومات مش مظبوطة." };
+  const deductions: TransferDeduction[] = [];
+  const dueOrders = new Set<string>();
+  const closedCharges = new Set<string>();
+  for (const item of rawDeductions) {
+    const row = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    const kind = DEDUCTION_KINDS.find((entry) => entry.id === row.kind)?.id;
+    if (!kind) return { error: "اختاري نوع الخصم." };
+    const share = positive(row.amount);
+    if (share === null) return { error: "مبلغ كل خصم لازم يبقى رقم أكبر من صفر." };
+    const orderId = typeof row.orderId === "string" && row.orderId !== "" ? row.orderId : null;
+    if (orderId !== null && !ORDER_ID.test(orderId)) return { error: "في أوردر مش مظبوط في الخصومات." };
+    const chargeId = typeof row.chargeId === "string" && row.chargeId !== "" ? row.chargeId : null;
+    if (kind === "due") {
+      if (orderId === null) return { error: "الخصم المستحق للشركة لازم يكون على أوردر." };
+      if (dueOrders.has(orderId)) return { error: `الأوردر ${orderId} متكرر في الخصومات.` };
+      dueOrders.add(orderId);
+    }
+    if (kind === "charge") {
+      if (chargeId === null || !ORDER_ID.test(chargeId) || orderId !== null) return { error: "اختاري المصاريف المتسجلة على الشركة." };
+      if (closedCharges.has(chargeId)) return { error: "نفس المصاريف متكررة في الخصومات." };
+      closedCharges.add(chargeId);
+    } else if (chargeId !== null) return { error: "الخصومات مش مظبوطة." };
+    deductions.push({ id: `d${deductions.length + 1}`, kind, amount: share, orderId, chargeId, note: clean(row.note, 200) });
+  }
   const sum = round(allocations.reduce((total, row) => total + row.amount, 0));
-  if (Math.abs(sum - amount) >= 0.01) return { error: `مجموع الأوردرات (${sum}) لازم يساوي مبلغ التحويل (${amount}).` };
-  return { id, company, amount, date: input.date, note: clean(input.note, 200), allocations, createdAt: now.toISOString() };
+  const kept = round(deductions.reduce((total, row) => total + row.amount, 0));
+  if (Math.abs(round(sum - kept) - amount) >= 0.01) {
+    return { error: kept > 0 ? `الأوردرات (${sum}) ناقص الخصومات (${kept}) لازم يساوي المبلغ اللي وصل (${amount}).` : `مجموع الأوردرات (${sum}) لازم يساوي مبلغ التحويل (${amount}).` };
+  }
+  return { id, company, amount, date: input.date, note: clean(input.note, 200), allocations, ...(deductions.length > 0 ? { deductions } : {}), createdAt: now.toISOString() };
 }
 
 export function sanitizeCompanyCharge(raw: unknown, id: string, now: Date): CompanyCharge | { error: string } {
@@ -311,11 +371,48 @@ export function sanitizeCompanyCharge(raw: unknown, id: string, now: Date): Comp
   return { id, company, kind: input.kind as CompanyChargeKind, amount, date: input.date, note: clean(input.note, 200), createdAt: now.toISOString() };
 }
 
-/** orderId → paid through transfers. */
-export function transferredByOrder(transfers: Pick<CourierTransfer, "allocations">[]): Record<string, number> {
+/** orderId → paid through transfers, less what the company deducted for that order. */
+export function transferredByOrder(transfers: Pick<CourierTransfer, "allocations" | "deductions">[]): Record<string, number> {
   const result: Record<string, number> = {};
-  for (const transfer of transfers) for (const row of transfer.allocations) result[row.orderId] = round((result[row.orderId] ?? 0) + row.amount);
+  const add = (orderId: string, amount: number) => { result[orderId] = round((result[orderId] ?? 0) + amount); };
+  for (const transfer of transfers) {
+    for (const row of transfer.allocations) add(row.orderId, row.amount);
+    for (const row of transfer.deductions ?? []) if (row.orderId) add(row.orderId, -row.amount);
+  }
   return result;
+}
+
+/** orderId → charges entered as new deductions in a transfer (a cost on that order, like its own charges). */
+export function ledgerChargesByOrder(transfers: Pick<CourierTransfer, "deductions">[]): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const transfer of transfers) for (const row of transfer.deductions ?? []) if (row.orderId && isNewDeduction(row.kind)) result[row.orderId] = round((result[row.orderId] ?? 0) + row.amount);
+  return result;
+}
+
+/** New deductions on no order: charges on the company, dated on their transfer's day. */
+export const transferCompanyCharges = (transfers: Pick<CourierTransfer, "id" | "company" | "date" | "deductions">[]) =>
+  transfers.flatMap((transfer) => (transfer.deductions ?? []).filter((row) => !row.orderId && isNewDeduction(row.kind)).map((row) => ({ id: `${transfer.id}:${row.id}`, transferId: transfer.id, company: transfer.company, kind: row.kind, amount: row.amount, date: transfer.date, note: row.note })));
+
+/** company → company charges the company already took out of a transfer (recorded ones closed + new ones). */
+export function settledByCompany(transfers: Pick<CourierTransfer, "company" | "deductions">[]): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const transfer of transfers) for (const row of transfer.deductions ?? []) if (!row.orderId) result[transfer.company] = round((result[transfer.company] ?? 0) + row.amount);
+  return result;
+}
+
+/** Recorded company charges already closed by a transfer (each closes once). */
+export const closedChargeIds = (transfers: Pick<CourierTransfer, "deductions">[]) => new Set(transfers.flatMap((transfer) => (transfer.deductions ?? []).flatMap((row) => (row.kind === "charge" && row.chargeId ? [row.chargeId] : []))));
+
+/** Everything the ledger changes, in one place: what each page needs from transfers and company charges. */
+export function ledgerEffects(ledger: { transfers: CourierTransfer[]; charges: CompanyCharge[] }) {
+  return {
+    transferred: transferredByOrder(ledger.transfers),
+    orderCharges: ledgerChargesByOrder(ledger.transfers),
+    /** Recorded company charges + new deductions on no order. */
+    companyCharges: [...ledger.charges.map((charge) => ({ company: charge.company, amount: charge.amount, date: charge.date })), ...transferCompanyCharges(ledger.transfers)],
+    settled: settledByCompany(ledger.transfers),
+    closed: closedChargeIds(ledger.transfers),
+  };
 }
 
 /** Company charges whose day falls in the range (inclusive; open ends allowed). */

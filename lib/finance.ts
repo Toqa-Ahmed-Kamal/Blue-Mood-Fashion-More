@@ -194,13 +194,13 @@ export function oldGoodsValue(order: OldOrder) {
 }
 
 /** Collected above what the shipping company owed for a finished order (same rule as the couriers page). */
-function shippingGainOf(order: AnalyticsOrder | OldOrder, value: number, transferred: number) {
+function shippingGainOf(order: AnalyticsOrder | OldOrder, value: number, transferred: number, ledgerCharges: number) {
   if (!order.shipment) return 0;
-  return shipmentMoney({ status: order.status, courier: order.courier ?? null, total: order.total, value, shippingCost: order.shippingCost, governorate: order.governorate, deposit: order.deposit ?? null, returns: order.returns, shipment: order.shipment, transferred }).extra;
+  return shipmentMoney({ status: order.status, courier: order.courier ?? null, total: order.total, value, shippingCost: order.shippingCost, governorate: order.governorate, deposit: order.deposit ?? null, returns: order.returns, shipment: order.shipment, transferred, ledgerCharges }).extra;
 }
 
 /** Site orders and imported Telegram orders, each once (a Telegram copy of a site order is the site order). */
-function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: Record<string, number> = {}): Normalized[] {
+function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: Record<string, number> = {}, ledgerCharges: Record<string, number> = {}): Normalized[] {
   const siteIds = new Set(live.map((order) => order.orderId));
   const seenOld = new Set<string>();
   return [
@@ -213,8 +213,8 @@ function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: R
       // Pieces she gave back are not sold: same lines (the saved costs line up), fewer pieces.
       lines: keptLines(order.products, order.returns).map((product) => ({ productId: product.modelId, quantity: product.quantity })),
       snapshot: order.costSnapshot,
-      charges: chargesTotal(order.shipment),
-      gain: shippingGainOf(order, Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - returnedAmount(order.returns)), transferred[order.orderId] ?? 0),
+      charges: round(chargesTotal(order.shipment) + (ledgerCharges[order.orderId] ?? 0)),
+      gain: shippingGainOf(order, Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - returnedAmount(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0),
     })),
     ...old.flatMap((order) => {
       if (siteIds.has(order.orderId) || seenOld.has(order.orderId)) return [];
@@ -227,8 +227,8 @@ function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: R
         value: oldGoodsValue(order),
         lines: keptLines(order.products, order.returns).map((product) => ({ productId: product.modelId, quantity: product.quantity })),
         snapshot: order.costSnapshot,
-        charges: chargesTotal(order.shipment),
-        gain: shippingGainOf(order, Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - returnedAmount(order.returns)), transferred[order.orderId] ?? 0),
+        charges: round(chargesTotal(order.shipment) + (ledgerCharges[order.orderId] ?? 0)),
+        gain: shippingGainOf(order, Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - returnedAmount(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0),
       }];
     }),
   ];
@@ -313,8 +313,8 @@ function moneyOf(order: Normalized, costs: Record<string, ProductCost | undefine
 }
 
 /** Money of every order that is sold or still waiting (cancelled and returned orders bring nothing). Keyed by order ID. */
-export function orderFinance(input: { live: AnalyticsOrder[]; old: OldOrder[]; costs: Record<string, ProductCost | undefined>; expenses: Expense[]; transferred?: Record<string, number> }): Record<string, OrderMoney> {
-  const orders = normalizeOrders(input.live, input.old, input.transferred);
+export function orderFinance(input: { live: AnalyticsOrder[]; old: OldOrder[]; costs: Record<string, ProductCost | undefined>; expenses: Expense[]; transferred?: Record<string, number>; ledgerCharges?: Record<string, number> }): Record<string, OrderMoney> {
+  const orders = normalizeOrders(input.live, input.old, input.transferred, input.ledgerCharges);
   const months = monthlyExpenses(orders, input.expenses);
   return Object.fromEntries(orders.filter((order) => isSaleStatus(order.status) || order.status === "submitted").map((order) => [order.orderId, moneyOf(order, input.costs, months)]));
 }
@@ -329,6 +329,8 @@ export function buildFinanceReport(input: {
   companyCharges?: Pick<CompanyCharge, "date" | "amount">[];
   /** orderId → paid through company transfers (lib/shipment.ts transferredByOrder), for the shipping gain. */
   transferred?: Record<string, number>;
+  /** orderId → charges entered as deductions in a transfer (lib/shipment.ts ledgerChargesByOrder): a cost like the order's own. */
+  ledgerCharges?: Record<string, number>;
   from?: string | null;
   to?: string | null;
 }): FinanceReport {
@@ -336,7 +338,7 @@ export function buildFinanceReport(input: {
   const to = isDay(input.to) ? input.to : null;
   const inRange = (day: string) => (!from || day >= from) && (!to || day <= to);
 
-  const orders = normalizeOrders(input.live, input.old, input.transferred);
+  const orders = normalizeOrders(input.live, input.old, input.transferred, input.ledgerCharges);
   const months = monthlyExpenses(orders, input.expenses);
   const rows: FinanceOrderRow[] = [];
   let sales = 0;

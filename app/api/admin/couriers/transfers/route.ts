@@ -2,11 +2,11 @@ import { isSameOrigin } from "@/lib/admin-auth";
 import { dashboardDenied } from "@/lib/admin-users";
 import { mergeAllOrders } from "@/lib/all-orders";
 import { loadAllOrdersForSummary } from "@/lib/analytics-store";
-import { saveCourierTransferOnce } from "@/lib/couriers-store";
+import { loadCourierLedger, saveCourierTransferOnce } from "@/lib/couriers-store";
 import { loadOldOrders } from "@/lib/old-orders-store";
 import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
-import { sameCompany, sanitizeTransfer } from "@/lib/shipment";
+import { closedChargeIds, companyChargeLabel, sameCompany, sanitizeTransfer } from "@/lib/shipment";
 import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
@@ -16,7 +16,8 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 /**
  * Records one payment from a shipping company, split over the orders it pays for ("الفلوس" permission).
- * Body: { id: UUID (one per transfer window), company, amount, date: YYYY-MM-DD, note?, allocations: [{ orderId, amount }] }.
+ * Body: { id: UUID (one per transfer window), company, amount, date: YYYY-MM-DD, note?, allocations: [{ orderId, amount }],
+ *   deductions?: [{ kind, amount, orderId?, chargeId?, note? }] } — orders − deductions = amount (lib/shipment.ts).
  * The shares must add up to the amount, and every order must be one of this company's orders.
  * Idempotent: the same ID sent again (double click, retry) returns the transfer already saved and adds nothing.
  */
@@ -43,6 +44,25 @@ export async function POST(request: Request) {
       return !order?.shipment || !sameCompany(order.shipment.company, transfer.company);
     });
     if (foreign) return json(400, { success: false, error: { code: "NOT_THIS_COMPANY", message: `الأوردر ${foreign.orderId} مش مع ${transfer.company}.` } });
+    // Deductions: an order must be this company's; a recorded company charge must be this company's, unclosed, same amount.
+    const deductions = transfer.deductions ?? [];
+    const strange = deductions.find((row) => {
+      if (!row.orderId) return false;
+      const order = orders.get(row.orderId);
+      return !order?.shipment || !sameCompany(order.shipment.company, transfer.company);
+    });
+    if (strange) return json(400, { success: false, error: { code: "NOT_THIS_COMPANY", message: `الأوردر ${strange.orderId} مش مع ${transfer.company}.` } });
+    const closing = deductions.filter((row) => row.kind === "charge");
+    if (closing.length > 0) {
+      const ledger = await loadCourierLedger(storeOf(request));
+      const closed = closedChargeIds(ledger.transfers.filter((item) => item.id !== transfer.id));
+      for (const row of closing) {
+        const charge = ledger.charges.find((item) => item.id === row.chargeId);
+        if (!charge || !sameCompany(charge.company, transfer.company)) return json(400, { success: false, error: { code: "UNKNOWN_CHARGE", message: "المصاريف دي مش متسجلة على الشركة دي." } });
+        if (closed.has(charge.id)) return json(409, { success: false, error: { code: "CHARGE_CLOSED", message: `${companyChargeLabel(charge.kind)} ${charge.amount} بتاريخ ${charge.date} اتخصمت قبل كده في تحويل تاني.` } });
+        if (Math.abs(charge.amount - row.amount) >= 0.01) return json(400, { success: false, error: { code: "CHARGE_AMOUNT", message: `مبلغ ${companyChargeLabel(charge.kind)} بتاريخ ${charge.date} هو ${charge.amount}.` } });
+      }
+    }
     const saved = await saveCourierTransferOnce(storeOf(request), transfer);
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "تعذر تأكيد الحفظ. يرجى المحاولة مرة أخرى." } });
     return json(200, { success: true, transfer: saved.transfer, duplicate: !saved.created });

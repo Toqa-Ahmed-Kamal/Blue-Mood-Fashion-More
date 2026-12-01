@@ -55,6 +55,8 @@ export type UnifiedOrder = {
   shipment: Shipment | null;
   /** Paid for this order through company transfers (added by the API; lib/shipment.ts CourierTransfer). */
   transferred?: number;
+  /** Charges on this order entered as deductions in a company transfer (added by the API with "الفلوس"). */
+  ledgerCharges?: number;
   /** Cost, margin, share of expenses and net profit (added by the API; none for cancelled/returned). */
   money?: OrderMoney | null;
 };

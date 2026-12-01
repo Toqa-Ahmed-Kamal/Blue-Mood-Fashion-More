@@ -1,7 +1,8 @@
 import { isSameOrigin } from "@/lib/admin-auth";
 import { dashboardDenied } from "@/lib/admin-users";
-import { deleteCompanyCharge } from "@/lib/couriers-store";
+import { deleteCompanyCharge, loadCourierLedger } from "@/lib/couriers-store";
 import { RedisUnavailableError } from "@/lib/redis";
+import { closedChargeIds } from "@/lib/shipment";
 import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
@@ -16,6 +17,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ char
   const { chargeId } = await context.params;
   if (!UUID.test(chargeId)) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المصاريف دي مش موجودة." } });
   try {
+    // Closed by a transfer: deleting it alone would leave that transfer short; the transfer goes first.
+    if (closedChargeIds((await loadCourierLedger(storeOf(request))).transfers).has(chargeId)) return json(409, { success: false, error: { code: "CHARGE_CLOSED", message: "المصاريف دي اتخصمت في تحويل. امسحي التحويل الأول." } });
     return (await deleteCompanyCharge(storeOf(request), chargeId)) ? json(200, { success: true }) : json(404, { success: false, error: { code: "NOT_FOUND", message: "المصاريف دي مش موجودة." } });
   } catch (error) {
     console.error("[admin] company charge delete failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });

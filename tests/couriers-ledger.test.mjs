@@ -1,6 +1,4 @@
 // Shipping companies' ledger (transfers, company charges) — rules, storage and money, as they behave today.
-// Cases whose current behaviour is NOT what the owner wants are kept as `todo` with the actual numbers, until she
-// decides how they should behave (nothing was changed for them).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -37,7 +35,7 @@ globalThis.fetch = async (url, init) => {
 
 const { mergeAllOrders } = await import("../lib/all-orders.ts");
 const { buildFinanceReport, orderFinance } = await import("../lib/finance.ts");
-const { companyTotals, sanitizeCompanyCharge, sanitizeTransfer, shipmentMoney, transferredByOrder } = await import("../lib/shipment.ts");
+const { companyTotals, ledgerEffects, sanitizeCompanyCharge, sanitizeTransfer, shipmentMoney, transferredByOrder } = await import("../lib/shipment.ts");
 const couriers = await import("../lib/couriers-store.ts");
 const { BM_STORE_ID } = await import("../lib/store-keys.ts");
 // Every store function takes the store first; these tests run on Blue Mood.
@@ -52,6 +50,7 @@ const costs = { [ABAYA]: { productId: ABAYA, cost: 200, factory: "", updatedAt: 
 const NOW = new Date("2026-11-29T10:00:00.000Z");
 const A = "BM-AAAAAAAAAAAAAAAAAAA1";
 const B = "BM-AAAAAAAAAAAAAAAAAAA2";
+const C = "BM-AAAAAAAAAAAAAAAAAAA3";
 const transfer = (id, allocations, amount = allocations.reduce((s, a) => s + a.amount, 0)) => sanitizeTransfer({ company: "بوسطة", amount, date: "2026-11-29", allocations }, id, NOW);
 
 test("typed amount + transfers are added once (never counted twice)", () => {
@@ -202,15 +201,88 @@ test("transfers and company charges: every API is behind the money permission", 
 
 // ── Second round of cases (owner's list) ─────────────────────────────────────
 
-test("TODO (not as wanted today): a charge on a paid order that the company takes back from a later transfer", { todo: "today the charge is cancelled out by a false 'gain' on that order and the later order looks unpaid" }, () => {
-  // A: owed 700, paid 700 by t1. Then the company charges 20 overweight on A and pays B (owed 700) only 680 in t2.
-  const a = { ...row(site(A, "delivered", { shipment: box({ charges: [{ id: "c1", kind: "weight", amount: 20, note: "", at: "" }] }) })), transferred: 700 };
-  const b = { ...row(site(B, "delivered", { shipment: box() })), transferred: 680 };
-  const [company] = companyTotals([a, b]);
-  const report = buildFinanceReport({ live: [site(A, "delivered", { shipment: a.shipment }), site(B, "delivered", { shipment: box() })], old: [], costs, expenses: [], transferred: { [A]: 700, [B]: 680 } });
-  const base = buildFinanceReport({ live: [site(A, "delivered", { shipment: box() }), site(B, "delivered", { shipment: box() })], old: [], costs, expenses: [] });
-  // Wanted: the 20 is a real cost (profit −20), and nothing is left open with the company.
-  assert.equal(report.totals.netProfit, base.totals.netProfit - 20, `today: A gain ${shipmentMoney(a).extra}, B left ${shipmentMoney(b).remaining}, company left ${company.remaining}, profit change ${report.totals.netProfit - base.totals.netProfit}`);
+// Orders with the ledger applied, as the APIs send them (transferred + charges entered as deductions).
+const withLedger = (order, effects) => ({ ...order, transferred: effects.transferred[order.orderId] ?? 0, ledgerCharges: effects.orderCharges[order.orderId] ?? 0 });
+const FEE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+test("the company takes back what it is owed from a later transfer: orders − deductions = what came in, and everything closes", () => {
+  // A: paid 700 by t1, then charged 20 overweight. B: paid 300 by t1, then returned. A 100 fee on the company.
+  // t2 pays C (700) and keeps 20 (A) + 300 (B) + 100 (fee): 280 came in.
+  const fee = sanitizeCompanyCharge({ company: "بوسطة", kind: "fee", amount: 100, date: "2026-11-20" }, FEE_ID, NOW);
+  const t1 = transfer("11111111-1111-4111-8111-111111111111", [{ orderId: A, amount: 700 }, { orderId: B, amount: 300 }]);
+  const t2 = sanitizeTransfer({ company: "بوسطة", amount: 280, date: "2026-11-29", allocations: [{ orderId: C, amount: 700 }], deductions: [
+    { kind: "due", orderId: A, amount: 20 },
+    { kind: "due", orderId: B, amount: 300 },
+    { kind: "charge", chargeId: FEE_ID, amount: 100 },
+  ] }, "22222222-2222-4222-8222-222222222222", NOW);
+  assert.ok(!("error" in t2), JSON.stringify(t2));
+  const charged = box({ charges: [{ id: "c1", kind: "weight", amount: 20, note: "", at: "" }] });
+  const live = [site(A, "delivered", { shipment: charged }), site(B, "returned", { shipment: box() }), site(C, "delivered", { shipment: box() })];
+  const effects = ledgerEffects({ transfers: [t1, t2], charges: [fee] });
+  const [a, b, c] = live.map((order) => shipmentMoney(withLedger(row(order), effects)));
+  assert.deepEqual([a.remaining, a.extra], [0, 0], "A: the 20 is a cost, not a gain, and nothing is left");
+  assert.deepEqual([b.remaining, b.collected ?? 0], [0, 0], "B: the 300 went back to the company");
+  assert.equal(c.remaining, 0);
+  const [company] = companyTotals(live.map((order) => withLedger(row(order), effects)), effects.companyCharges, effects.settled);
+  assert.equal(company.remaining, 0, "nothing open with the company");
+  assert.equal(company.collected, 1280, "what really came in: 1000 (t1) + 280 (t2)");
+  assert.ok(effects.closed.has(FEE_ID), "the fee is closed (offered no more)");
+  // Money: −20 (A's charge) −100 (fee), no gain.
+  const report = buildFinanceReport({ live, old: [], costs, expenses: [], companyCharges: effects.companyCharges, transferred: effects.transferred, ledgerCharges: effects.orderCharges });
+  const base = buildFinanceReport({ live: [site(A, "delivered", { shipment: box() }), site(B, "returned", { shipment: box() }), site(C, "delivered", { shipment: box() })], old: [], costs, expenses: [] });
+  assert.equal(report.totals.shippingGain, 0);
+  assert.equal(report.totals.netProfit, base.totals.netProfit - 120);
+  // Deleting t2 opens everything again exactly as before.
+  const back = ledgerEffects({ transfers: [t1], charges: [fee] });
+  assert.equal(back.closed.size, 0);
+  assert.equal(shipmentMoney(withLedger(row(live[1]), back)).remaining, -300, "B is due to the company again");
+  assert.equal(shipmentMoney(withLedger(row(live[2]), back)).remaining, 700, "C waits for its money again");
+});
+
+test("a new deduction: on an order it is that order's charge (cost) and closes at once; on no order it is a company charge on the transfer's day", () => {
+  // t pays A 700 and keeps 50 return shipping for B (returned, nothing paid) and a 30 fine: 620 came in.
+  const t = sanitizeTransfer({ company: "بوسطة", amount: 620, date: "2026-11-29", allocations: [{ orderId: A, amount: 700 }], deductions: [
+    { kind: "return", orderId: B, amount: 50, note: "شحن رجوع" },
+    { kind: "penalty", amount: 30 },
+  ] }, "33333333-3333-4333-8333-333333333333", NOW);
+  assert.ok(!("error" in t), JSON.stringify(t));
+  const live = [site(A, "delivered", { shipment: box() }), site(B, "returned", { shipment: box() })];
+  const effects = ledgerEffects({ transfers: [t], charges: [] });
+  const b = shipmentMoney(withLedger(row(live[1]), effects));
+  assert.deepEqual([b.charges, b.owed, b.remaining], [50, -50, 0], "B: charged 50 and already settled");
+  const [company] = companyTotals(live.map((order) => withLedger(row(order), effects)), effects.companyCharges, effects.settled);
+  assert.deepEqual([company.charges, company.companyCharges, company.collected, company.remaining], [50, 30, 620, 0]);
+  const all = buildFinanceReport({ live, old: [], costs, expenses: [], companyCharges: effects.companyCharges, transferred: effects.transferred, ledgerCharges: effects.orderCharges });
+  const base = buildFinanceReport({ live, old: [], costs, expenses: [] });
+  assert.equal(all.totals.netProfit, base.totals.netProfit - 80, "50 + 30 off the profit, once each");
+  assert.equal(all.totals.shippingGain, 0);
+  const beforeTransfer = buildFinanceReport({ live, old: [], costs, expenses: [], companyCharges: effects.companyCharges, transferred: effects.transferred, ledgerCharges: effects.orderCharges, from: "2026-11-01", to: "2026-11-28" });
+  assert.equal(beforeTransfer.totals.courierCharges, 50, "the fine counts on the transfer's day (29th), the order charge on the order's day");
+});
+
+test("transfer deductions: what is accepted and what is refused", () => {
+  const body = { company: "بوسطة", date: "2026-11-29", allocations: [{ orderId: A, amount: 700 }] };
+  const id = "44444444-4444-4444-8444-444444444444";
+  assert.match(sanitizeTransfer({ ...body, amount: 700, deductions: [{ kind: "fee", amount: 50 }] }, id, NOW).error, /ناقص الخصومات \(50\).*\(700\)/);
+  assert.match(sanitizeTransfer({ ...body, amount: 650, deductions: [{ kind: "due", amount: 50 }] }, id, NOW).error, /لازم يكون على أوردر/);
+  assert.match(sanitizeTransfer({ ...body, amount: 650, deductions: [{ kind: "charge", amount: 50 }] }, id, NOW).error, /المصاريف المتسجلة/);
+  assert.match(sanitizeTransfer({ ...body, amount: 600, deductions: [{ kind: "due", orderId: B, amount: 50 }, { kind: "due", orderId: B, amount: 50 }] }, id, NOW).error, /متكرر/);
+  assert.match(sanitizeTransfer({ ...body, amount: 700, deductions: [{ kind: "fee", amount: 0 }] }, id, NOW).error, /أكبر من صفر/);
+  assert.match(sanitizeTransfer({ ...body, amount: 650, deductions: [{ kind: "nope", amount: 50 }] }, id, NOW).error, /نوع الخصم/);
+  // A transfer with no deductions is saved exactly as before (old transfers keep working).
+  assert.equal("deductions" in sanitizeTransfer({ ...body, amount: 700 }, id, NOW), false);
+  const ok = sanitizeTransfer({ ...body, amount: 650, deductions: [{ kind: "weight", orderId: A, amount: 50 }] }, id, NOW);
+  assert.deepEqual(ok.deductions, [{ id: "d1", kind: "weight", amount: 50, orderId: A, chargeId: null, note: "" }]);
+});
+
+test("a recorded company charge closes once: the server refuses closing it again, and refuses deleting it while closed", () => {
+  const route = readFileSync(new URL("../app/api/admin/couriers/transfers/route.ts", import.meta.url), "utf8");
+  assert.match(route, /closedChargeIds\(ledger\.transfers\.filter\(\(item\) => item\.id !== transfer\.id\)\)/, "closed by ANOTHER transfer (a retry of the same one is fine)");
+  assert.match(route, /CHARGE_CLOSED/);
+  assert.match(route, /CHARGE_AMOUNT/);
+  assert.match(route, /strange = deductions\.find/, "a deduction's order must be this company's");
+  const remove = readFileSync(new URL("../app/api/admin/couriers/charges/[chargeId]/route.ts", import.meta.url), "utf8");
+  assert.match(remove, /closedChargeIds\(\(await loadCourierLedger\(\)\)\.transfers\)\.has\(chargeId\)\) return json\(409/);
 });
 
 test("deleting a transfer that paid more than owed takes its gain away (there is no edit: delete and record again)", async () => {

@@ -2278,6 +2278,8 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .couriers-transfer-table tr.active { background: var(--brand-soft); }
 .couriers-transfer-sum { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--blush); }
 .couriers-transfer-sum.ok { background: var(--brand-soft); color: var(--brand-dark); }
+.couriers-deduction-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 10px; align-items: end; margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+@media (max-width: 760px) { .couriers-deduction-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ── Neutral pages (stores other than Blue Mood, platform): existing variables only; --accent = the store's colour ── */
 .neutral-body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--navy); font-family: var(--font-body); }

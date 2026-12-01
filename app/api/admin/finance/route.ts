@@ -9,7 +9,7 @@ import { basePriceOf, catalog, isAutoSoldOut, isBigSize, isBuiltInProduct, isEdi
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { storeOf } from "@/lib/platform/store-header";
 import { loadCourierLedger } from "@/lib/couriers-store";
-import { transferredByOrder } from "@/lib/shipment";
+import { ledgerEffects } from "@/lib/shipment";
 
 export const runtime = "nodejs";
 
@@ -36,7 +36,8 @@ export async function GET(request: Request) {
       loadDirectSales(storeOf(request)),
       loadCourierLedger(storeOf(request)),
     ]);
-    const report = buildFinanceReport({ live: live.map((item) => item.order), old: old.orders, costs, expenses, direct: directSales, companyCharges: ledger.charges, transferred: transferredByOrder(ledger.transfers), from: params.get("from"), to: params.get("to") });
+    const effects = ledgerEffects(ledger);
+    const report = buildFinanceReport({ live: live.map((item) => item.order), old: old.orders, costs, expenses, direct: directSales, companyCharges: effects.companyCharges, transferred: effects.transferred, ledgerCharges: effects.orderCharges, from: params.get("from"), to: params.get("to") });
     const factories = await loadFactories(storeOf(request), costs);
     const products = catalog.map((product) => ({
       productId: product.id,
