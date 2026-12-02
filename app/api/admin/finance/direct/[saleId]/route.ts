@@ -1,10 +1,11 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { sanitizeDirectSale } from "@/lib/direct-sales";
 import { deleteDirectSale, loadDirectSale, loadProductCosts, saveDirectSale } from "@/lib/finance-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { syncStoreStock } from "@/lib/stock-sync";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ const ID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const NOT_FOUND = { success: false, error: { code: "NOT_FOUND", message: "البيعة دي مش موجودة." } };
 
 async function guard(request: Request, context: Context) {
-  const denied = await accessDenied(request, ["money"]);
+  const denied = await dashboardDenied(request, ["money"]);
   if (denied) return { response: denied };
   if (!isSameOrigin(request)) return { response: json(403, { success: false, error: { code: "FORBIDDEN" } }) };
   const { saleId } = await context.params;
@@ -39,14 +40,14 @@ export async function PATCH(request: Request, context: Context) {
     return json(400, { success: false, error: { code: "INVALID_JSON" } });
   }
   try {
-    const current = await loadDirectSale(checked.saleId);
+    const current = await loadDirectSale(storeOf(request), checked.saleId);
     if (!current) return json(404, NOT_FOUND);
-    await ensureCustomProducts();
+    await ensureCustomProducts(storeOf(request));
     // A sale stays a sale and a personal take stays one.
-    const result = sanitizeDirectSale(typeof body === "object" && body !== null ? { ...body, kind: current.kind ?? "sale" } : body, current.id, await loadProductCosts(), new Date(), current.createdAt);
+    const result = sanitizeDirectSale(typeof body === "object" && body !== null ? { ...body, kind: current.kind ?? "sale" } : body, current.id, await loadProductCosts(storeOf(request)), new Date(), current.createdAt);
     if ("error" in result) return json(400, { success: false, error: { code: "INVALID_SALE", message: result.error } });
-    const saved = await saveDirectSale(result.sale);
-    if (saved) await syncStoreStock();
+    const saved = await saveDirectSale(storeOf(request), result.sale);
+    if (saved) await syncStoreStock(storeOf(request));
     return saved ? json(200, { success: true, sale: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
   } catch (error) {
     return storageError(error, "update");
@@ -57,8 +58,8 @@ export async function DELETE(request: Request, context: Context) {
   const checked = await guard(request, context);
   if ("response" in checked) return checked.response;
   try {
-    const removed = await deleteDirectSale(checked.saleId);
-    if (removed) await syncStoreStock();
+    const removed = await deleteDirectSale(storeOf(request), checked.saleId);
+    if (removed) await syncStoreStock(storeOf(request));
     return removed ? json(200, { success: true }) : json(404, NOT_FOUND);
   } catch (error) {
     return storageError(error, "delete");

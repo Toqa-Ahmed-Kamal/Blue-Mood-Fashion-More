@@ -6,12 +6,14 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 
 import { isAdminRequest, verifyAdminPassword } from "./admin-auth.ts";
-import { keyPrefix, redisPipeline } from "./redis.ts";
+import { redisPipeline } from "./redis.ts";
+import { bmOnly, isBm, key, type StoreId } from "./store-keys.ts";
+import { storeIdFromRequest } from "./platform/store-header.ts";
 
 export const TEAM_COOKIE = "bm_team";
 export const TEAM_SESSION_SECONDS = 14 * 24 * 60 * 60;
 export const TEAM_PASSWORD_MIN = 8;
-const PASSWORD = () => `${keyPrefix()}team:password`;
+const PASSWORD = (storeId: StoreId) => key(storeId, "team:password");
 
 export type TeamRole = "owner" | "team";
 
@@ -28,15 +30,18 @@ export function checkTeamPasswordRules(password: unknown): string | null {
   return null;
 }
 
-export async function loadTeamPasswordHash(): Promise<string | null> {
-  const [stored] = await redisPipeline([["GET", PASSWORD()]], "write");
+/** The team account exists for Blue Mood only: any other store has none (null, nothing read). */
+export async function loadTeamPasswordHash(storeId: StoreId): Promise<string | null> {
+  if (!bmOnly(storeId, () => true)) return null;
+  const [stored] = await redisPipeline([["GET", PASSWORD(storeId)]], "write");
   return typeof stored === "string" && stored.startsWith("scrypt:") ? stored : null;
 }
 
 /** Sets the team password (signs out old sessions), or turns the account off with null. */
-export async function setTeamPassword(password: string | null) {
+export async function setTeamPassword(storeId: StoreId, password: string | null) {
+  if (!bmOnly(storeId, () => true)) throw new Error("TEAM_ACCOUNT_BM_ONLY");
   const value = password === null ? null : hashTeamPassword(password);
-  const [, stored] = await redisPipeline([value ? ["SET", PASSWORD(), value] : ["DEL", PASSWORD()], ["GET", PASSWORD()]], "write");
+  const [, stored] = await redisPipeline([value ? ["SET", PASSWORD(storeId), value] : ["DEL", PASSWORD(storeId)], ["GET", PASSWORD(storeId)]], "write");
   return value ? stored === value : stored === null || stored === undefined;
 }
 
@@ -83,19 +88,25 @@ function cookieValue(cookieHeader: string, name: string) {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
-/** Who is calling a team API: the owner (her admin session works here too), the team account, or nobody. */
+/**
+ * Who is calling a team API: the owner (her admin session works here too), the team account, or nobody.
+ * The team account is Blue Mood's: on any other store's host nobody is a team member (null).
+ */
 export async function teamRole(request: Request): Promise<TeamRole | null> {
+  const storeId = storeIdFromRequest(request);
+  if (!storeId || !isBm(storeId)) return null;
   if (isAdminRequest(request)) return "owner";
   const token = cookieValue(request.headers.get("cookie") ?? "", TEAM_COOKIE);
   if (!token || !isWellFormedTeamToken(token)) return null;
-  return isValidTeamToken(token, await loadTeamPasswordHash()) ? "team" : null;
+  return isValidTeamToken(token, await loadTeamPasswordHash(storeId)) ? "team" : null;
 }
 
-/** Same as teamRole, for pages (cookie values from next/headers). */
-export async function teamRoleFromCookies(adminToken: string | undefined, teamToken: string | undefined, isAdmin: (token: string | undefined) => boolean): Promise<TeamRole | null> {
+/** Same as teamRole, for pages (store from the request headers, cookie values from next/headers). */
+export async function teamRoleFromCookies(storeId: StoreId | null, adminToken: string | undefined, teamToken: string | undefined, isAdmin: (token: string | undefined) => boolean): Promise<TeamRole | null> {
+  if (!storeId || !isBm(storeId)) return null;
   if (isAdmin(adminToken)) return "owner";
   if (!teamToken || !isWellFormedTeamToken(teamToken)) return null;
-  return isValidTeamToken(teamToken, await loadTeamPasswordHash().catch(() => null)) ? "team" : null;
+  return isValidTeamToken(teamToken, await loadTeamPasswordHash(storeId).catch(() => null)) ? "team" : null;
 }
 
 export const teamCookieOptions = {

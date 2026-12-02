@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { sanitizeStockMove, sanitizeStockTarget, targetProgress } from "@/lib/inventory";
 import { loadStockTarget, saveStockMove, saveStockTarget } from "@/lib/inventory-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { catalog, isAutoSoldOut, isManualSoldOut } from "@/lib/site-data";
 import { computeStock, syncStoreStock, writeStoreStock } from "@/lib/stock-sync";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -15,13 +16,13 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
 
 /** Stock of every store product and the recent moves. No customer data in the response. */
 export async function GET(request: Request) {
-  const denied = await accessDenied(request, ["stock", "money"]);
+  const denied = await dashboardDenied(request, ["stock", "money"]);
   if (denied) return denied;
   try {
-    const [stock, target] = await Promise.all([computeStock(), loadStockTarget()]);
+    const [stock, target] = await Promise.all([computeStock(storeOf(request)), loadStockTarget(storeOf(request))]);
     const { rows, moves, vault, input } = stock;
     // Opening the inventory also brings the store up to date ("نفدت الكمية", sold / left counts).
-    const stats = await writeStoreStock(stock).catch(() => null);
+    const stats = await writeStoreStock(storeOf(request), stock).catch(() => null);
     const byId = new Map(rows.map((row) => [row.productId, row]));
     const products = catalog.map((product) => ({
       ...byId.get(product.id)!,
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
 
 /** Records a count, an arrival or an adjustment. Body: { productId, kind, quantity, note }. */
 export async function POST(request: Request) {
-  const denied = await accessDenied(request, ["stock"]);
+  const denied = await dashboardDenied(request, ["stock"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   let body: unknown;
@@ -56,11 +57,11 @@ export async function POST(request: Request) {
     return json(400, { success: false, error: { code: "INVALID_JSON" } });
   }
   try {
-    await ensureCustomProducts();
+    await ensureCustomProducts(storeOf(request));
     const checked = sanitizeStockMove(body, randomUUID());
     if ("error" in checked) return json(400, { success: false, error: { code: "INVALID_MOVE", message: checked.error } });
-    const saved = await saveStockMove(checked.move);
-    if (saved) await syncStoreStock();
+    const saved = await saveStockMove(storeOf(request), checked.move);
+    if (saved) await syncStoreStock(storeOf(request));
     return saved ? json(200, { success: true, move: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
   } catch (error) {
     console.error("[admin] stock move save failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
 
 /** Sets "عندي كذا قطعة" (counted from now on). Body: { total } or { total: null } to remove it. */
 export async function PUT(request: Request) {
-  const denied = await accessDenied(request, ["stock"]);
+  const denied = await dashboardDenied(request, ["stock"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   let body: unknown;
@@ -83,7 +84,7 @@ export async function PUT(request: Request) {
   const checked = remove ? null : sanitizeStockTarget(body);
   if (checked && "error" in checked) return json(400, { success: false, error: { code: "INVALID_TOTAL", message: checked.error } });
   try {
-    const saved = await saveStockTarget(checked ? checked.target : null);
+    const saved = await saveStockTarget(storeOf(request), checked ? checked.target : null);
     if (!remove && !saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     return json(200, { success: true, target: saved });
   } catch (error) {
