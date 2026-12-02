@@ -382,7 +382,7 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
       {orders && rows.length === 0 && <p className="admin-muted empty">مفيش أوردرات بالاختيار ده.</p>}
 
       <div className="admin-orders">
-        {shown.map((order) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} />)}
+        {shown.map((order) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} />)}
       </div>
       {rows.length > shown.length && (
         <button type="button" className="admin-more" onClick={() => setLimit((current) => current + PAGE_SIZE)}>اعرضي {Math.min(PAGE_SIZE, rows.length - shown.length)} أوردر كمان ({rows.length - shown.length} باقيين)</button>
@@ -391,6 +391,7 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
         <ShipmentDialog
           order={orders.find((order) => order.orderId === shippingId)!}
           companies={knownCompanies(orders)}
+          showMoney={showMoney}
           onClose={() => setShippingId(null)}
           onSaved={(shipment) => {
             const id = shippingId;
@@ -467,7 +468,7 @@ function CourierCopyButton({ order }: { order: UnifiedOrder }) {
   );
 }
 
-function UnifiedOrderCard({ order, busy, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onCancelReason }: { order: UnifiedOrder; busy: boolean; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
+function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onCancelReason }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const chat = (text: string) => (order.phone ? whatsappChatUrl(order.phone, text) : null);
   const remaining = order.deposit && order.total !== null ? Math.max(0, order.total - returnedAmount(order.returns) - order.deposit.amount) : null;
@@ -578,7 +579,7 @@ function UnifiedOrderCard({ order, busy, onStatus, onDeposit, onRemoveDeposit, o
             {remaining !== null && <div className="grand"><dt>الباقي عند الاستلام</dt><dd>{formatEGP(remaining)}</dd></div>}
           </dl>
           <ReturnsBox order={order} />
-          <ShipmentBox order={order} />
+          <ShipmentBox order={order} showMoney={showMoney} />
           <OrderMoneyBox order={order} />
         </section>
       </div>
@@ -637,6 +638,7 @@ function OrderMoneyBox({ order }: { order: UnifiedOrder }) {
         <div className="sub"><dt>هامش الربح</dt><dd className={money.margin < 0 ? "admin-negative" : undefined}>{formatEGP(money.margin)}</dd></div>
         <div><dt>نصيبه من مصروفات الشهر <small>({formatEGP(money.perPiece)} للقطعة)</small></dt><dd>− {formatEGP(money.expenseShare)}</dd></div>
         {money.courierCharges > 0 && <div><dt>خصومات شركة الشحن</dt><dd>− {formatEGP(money.courierCharges)}</dd></div>}
+        {money.shippingGain > 0 && <div><dt>مكسب من فرق الشحن</dt><dd className="admin-positive">+ {formatEGP(money.shippingGain)}</dd></div>}
         <div className="grand"><dt>{money.netProfit < 0 ? "خسارة الأوردر" : "مكسبك الصافي"}</dt><dd className={money.netProfit < 0 ? "admin-negative" : "admin-positive"}>{money.netProfit < 0 ? `− ${formatEGP(-money.netProfit)}` : formatEGP(money.netProfit)}</dd></div>
       </dl>
     </section>

@@ -11,6 +11,8 @@
 //   collection is the store's. The customer's shipping pays the scooter (still not a sale); anything paid on top
 //   (a pickup for a return, a dearer trip) is a charge: off the profit, not off what is collected.
 // - "Collected" is what the company actually transferred for the order; remaining = owed − collected.
+// - More collected than owed on a finished order (the company kept less shipping than the customer paid) is the
+//   store's gain from the shipping difference (`extra`): it adds to the order's and the period's net profit.
 import type { Courier, Deposit, OrderStatus } from "./analytics-report.ts";
 import { returnedAmount, type PieceReturn } from "./order-returns.ts";
 import { governorateShippingFee } from "./shipping-rates.ts";
@@ -105,6 +107,8 @@ type ShipOrder = {
   deposit: Deposit | null;
   returns?: PieceReturn[];
   shipment: Shipment | null;
+  /** Paid for this order through company transfers (one payment covering several orders); see CourierTransfer. */
+  transferred?: number;
 };
 
 export function shipStage(order: Pick<ShipOrder, "status" | "courier">): ShipStage {
@@ -120,7 +124,8 @@ export function shipStage(order: Pick<ShipOrder, "status" | "courier">): ShipSta
  * - `fee`: the shipping it keeps; `charges`: the extra it kept;
  * - `owed`: what it should pay over (null while the order is not finished, i.e. not received and not returned);
  * - `expected`: what it will pay over once received (for orders still on the way);
- * - `remaining`: owed − collected (null while not finished).
+ * - `remaining`: owed − collected (null while not finished);
+ * - `extra`: collected above what was owed on a finished order — gain from the shipping difference (0 otherwise).
  */
 export function shipmentMoney(order: ShipOrder) {
   const stage = shipStage(order);
@@ -133,9 +138,17 @@ export function shipmentMoney(order: ShipOrder) {
   // Delivered by the store: nobody keeps the shipping or the charges out of the collection.
   const fee = self ? 0 : shipping;
   const expected = round(collection - fee - (self ? 0 : charges));
-  const owed = stage === "delivered" ? expected : stage === "returned" || (stage === "cancelled" && charges > 0) ? (self ? 0 : round(-charges)) : null;
-  const collected = order.shipment?.collected ?? null;
-  return { stage, self, collection, fee, charges, expected, owed, collected, remaining: owed === null ? null : round(owed - (collected ?? 0)) };
+  // Collected = what was typed on the order itself + its share of company transfers.
+  const manualCollected = order.shipment?.collected ?? null;
+  const transferred = round(order.transferred ?? 0);
+  const collected = manualCollected === null && transferred === 0 ? null : round((manualCollected ?? 0) + transferred);
+  // A returned order, or a cancelled one the company charged or already paid for, owes the store nothing: what was
+  // paid for it goes back to the company (remaining below zero = due to the company), never counted as gain.
+  const backToCompany = stage === "returned" || (stage === "cancelled" && (charges > 0 || (collected ?? 0) > 0));
+  const owed = stage === "delivered" ? expected : backToCompany ? (self || charges === 0 ? 0 : round(-charges)) : null;
+  // The shipping-difference gain exists only on a received order.
+  const extra = stage === "delivered" && owed !== null ? Math.max(0, round((collected ?? 0) - Math.max(owed, 0))) : 0;
+  return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, remaining: owed === null ? null : round(owed - (collected ?? 0)) };
 }
 
 export type CompanyTotals = {
@@ -146,12 +159,16 @@ export type CompanyTotals = {
   /** Still with the company: what it will pay over once they are received. */
   onTheWay: number;
   charges: number;
-  /** Finished orders (received or returned): what it owes, what came in, what is left. */
+  /** Charges on the company as a whole (not on one order): they come off what it owes. */
+  companyCharges: number;
+  /** Finished orders (received or returned): what it owes (less the company charges), what came in, what is left. */
   owed: number;
   collected: number;
   remaining: number;
   /** Finished orders still not (fully) paid. */
   openOrders: number;
+  /** Gain from the shipping difference: collected above what was owed, over its orders. */
+  extra: number;
 };
 
 export const NO_COMPANY = "";
@@ -160,27 +177,39 @@ export const NO_COMPANY = "";
  * Totals per company, over the orders that have a shipping box (older orders, settled before this existed, stay out).
  * A box without a company name counts under "".
  */
-export function companyTotals(orders: ShipOrder[]): CompanyTotals[] {
+export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyCharge, "company" | "amount">[] = []): CompanyTotals[] {
   const map = new Map<string, CompanyTotals>();
+  const rowOf = (company: string) => {
+    if (!map.has(company)) map.set(company, { company, orders: 0, stages: { "not-handed": 0, "with-courier": 0, delivered: 0, returned: 0, cancelled: 0 }, onTheWay: 0, charges: 0, companyCharges: 0, owed: 0, collected: 0, remaining: 0, openOrders: 0, extra: 0 });
+    return map.get(company)!;
+  };
+  for (const charge of companyCharges) {
+    const row = rowOf(charge.company);
+    row.companyCharges += charge.amount;
+    row.owed -= charge.amount;
+    row.remaining -= charge.amount;
+  }
   for (const order of orders) {
     if (!order.shipment) continue;
     const company = order.shipment.company;
     const value = shipmentMoney(order);
-    if (!map.has(company)) map.set(company, { company, orders: 0, stages: { "not-handed": 0, "with-courier": 0, delivered: 0, returned: 0, cancelled: 0 }, onTheWay: 0, charges: 0, owed: 0, collected: 0, remaining: 0, openOrders: 0 });
-    const row = map.get(company)!;
+    const row = rowOf(company);
     row.orders += 1;
     row.stages[value.stage] += 1;
     row.charges += value.charges;
+    row.extra += value.extra;
     if (value.stage === "with-courier") row.onTheWay += value.expected;
     if (value.owed !== null) {
       row.owed += value.owed;
       row.collected += value.collected ?? 0;
-      row.remaining += value.remaining ?? 0;
-      if (Math.abs(value.remaining ?? 0) >= 0.01) row.openOrders += 1;
+      // The shipping-difference gain is not "left to collect" (it is counted as profit), so it is added back here.
+      const left = round((value.remaining ?? 0) + value.extra);
+      row.remaining += left;
+      if (Math.abs(left) >= 0.01) row.openOrders += 1;
     } else if (value.collected !== null) row.collected += value.collected;
   }
   return [...map.values()]
-    .map((row) => ({ ...row, onTheWay: round(row.onTheWay), charges: round(row.charges), owed: round(row.owed), collected: round(row.collected), remaining: round(row.remaining) }))
+    .map((row) => ({ ...row, onTheWay: round(row.onTheWay), charges: round(row.charges), companyCharges: round(row.companyCharges), extra: round(row.extra), owed: round(row.owed), collected: round(row.collected), remaining: round(row.remaining) }))
     .toSorted((a, b) => (a.company === NO_COMPANY ? 1 : b.company === NO_COMPANY ? -1 : b.orders - a.orders || a.company.localeCompare(b.company, "ar")));
 }
 
@@ -216,3 +245,79 @@ export function sanitizeCourierCompany(raw: unknown, id: string, now: Date, crea
 
 /** Same name, ignoring extra spaces and letter case. */
 export const sameCompany = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
+
+// ── The company's own ledger (not stored on the orders) ─────────────────────
+// - A transfer: one payment from the company that covers several orders. She enters the amount and splits it over
+//   the orders it pays for; each order's "collected" = what she typed on the order + its shares of transfers.
+//   Deleting a transfer removes exactly its shares, nothing else.
+// - A company charge: money the company kept that belongs to no single order (a fee, a pickup, a fine). It comes off
+//   what the company owes and off the period's net profit, on its date.
+
+export type TransferAllocation = { orderId: string; amount: number };
+export type CourierTransfer = { id: string; company: string; amount: number; date: string; note: string; allocations: TransferAllocation[]; createdAt: string };
+
+export const COMPANY_CHARGE_KINDS = [
+  { id: "fee", label: "رسوم / اشتراك" },
+  { id: "pickup", label: "بيك أب" },
+  { id: "penalty", label: "غرامة" },
+  { id: "other", label: "مصاريف تانية" },
+] as const;
+export type CompanyChargeKind = (typeof COMPANY_CHARGE_KINDS)[number]["id"];
+export type CompanyCharge = { id: string; company: string; kind: CompanyChargeKind; amount: number; date: string; note: string; createdAt: string };
+export const companyChargeLabel = (kind: CompanyChargeKind) => COMPANY_CHARGE_KINDS.find((item) => item.id === kind)?.label ?? kind;
+
+const ORDER_ID = /^[A-Za-z0-9_-]{3,64}$/;
+const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+const positive = (value: unknown) => {
+  const amount = money(value);
+  return amount !== undefined && amount !== null && amount > 0 ? amount : null;
+};
+
+/** A transfer from the form: company, amount, day, and how it splits over the orders (the shares must add up to it). */
+export function sanitizeTransfer(raw: unknown, id: string, now: Date): CourierTransfer | { error: string } {
+  const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const company = clean(input.company, 60);
+  if (company.length < 2) return { error: "شركة الشحن مطلوبة." };
+  const amount = positive(input.amount);
+  if (amount === null) return { error: "مبلغ التحويل لازم يبقى رقم أكبر من صفر." };
+  if (!isDay(input.date)) return { error: "تاريخ التحويل مطلوب." };
+  const list = Array.isArray(input.allocations) ? input.allocations : [];
+  if (list.length === 0) return { error: "مطلوب تحديد الأوردرات اللي التحويل بيغطيها." };
+  if (list.length > 500) return { error: "أوردرات كتير أوي في تحويل واحد." };
+  const seen = new Set<string>();
+  const allocations: TransferAllocation[] = [];
+  for (const item of list) {
+    const row = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    const orderId = typeof row.orderId === "string" ? row.orderId : "";
+    if (!ORDER_ID.test(orderId) || seen.has(orderId)) return { error: "في أوردر مش مظبوط في التحويل." };
+    const share = positive(row.amount);
+    if (share === null) return { error: `مطلوب المبلغ المحوّل للأوردر ${orderId}.` };
+    seen.add(orderId);
+    allocations.push({ orderId, amount: share });
+  }
+  const sum = round(allocations.reduce((total, row) => total + row.amount, 0));
+  if (Math.abs(sum - amount) >= 0.01) return { error: `مجموع الأوردرات (${sum}) لازم يساوي مبلغ التحويل (${amount}).` };
+  return { id, company, amount, date: input.date, note: clean(input.note, 200), allocations, createdAt: now.toISOString() };
+}
+
+export function sanitizeCompanyCharge(raw: unknown, id: string, now: Date): CompanyCharge | { error: string } {
+  const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const company = clean(input.company, 60);
+  if (company.length < 2) return { error: "شركة الشحن مطلوبة." };
+  if (!COMPANY_CHARGE_KINDS.some((kind) => kind.id === input.kind)) return { error: "نوع المصاريف مطلوب." };
+  const amount = positive(input.amount);
+  if (amount === null) return { error: "المبلغ لازم يبقى رقم أكبر من صفر." };
+  if (!isDay(input.date)) return { error: "التاريخ مطلوب." };
+  return { id, company, kind: input.kind as CompanyChargeKind, amount, date: input.date, note: clean(input.note, 200), createdAt: now.toISOString() };
+}
+
+/** orderId → paid through transfers. */
+export function transferredByOrder(transfers: Pick<CourierTransfer, "allocations">[]): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const transfer of transfers) for (const row of transfer.allocations) result[row.orderId] = round((result[row.orderId] ?? 0) + row.amount);
+  return result;
+}
+
+/** Company charges whose day falls in the range (inclusive; open ends allowed). */
+export const companyChargesIn = (charges: Pick<CompanyCharge, "date" | "amount">[], from: string | null, to: string | null) =>
+  round(charges.filter((charge) => (!from || charge.date >= from) && (!to || charge.date <= to)).reduce((sum, charge) => sum + charge.amount, 0));

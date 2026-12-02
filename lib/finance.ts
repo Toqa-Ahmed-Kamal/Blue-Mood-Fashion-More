@@ -10,7 +10,9 @@
 //   its own expense, so nothing is deducted twice.
 // - Each order counts once: an imported Telegram order that is also a site order is the site order.
 // - Net profit = sales − products cost − expenses − the shipping companies' extra charges (overweight, return
-//   shipping… lib/shipment.ts), all in EGP, for the chosen dates. A returned or cancelled order's charges count too.
+//   shipping… lib/shipment.ts) + the gain from the shipping difference (a company that paid over more than it owed:
+//   it kept less shipping than the customer paid), all in EGP, for the chosen dates. A returned or cancelled
+//   order's charges count too.
 // - Direct sales to friends and family (lib/direct-sales.ts) are sales too: their sale and factory cost join
 //   the totals and their own extra cost comes off the net profit. The month's expenses stay on online orders.
 // - Pieces the owner took for herself (direct kind "personal") are not sales and not a loss: their factory cost
@@ -20,7 +22,7 @@ import { confirmedValueOf, isSaleStatus, type AnalyticsOrder, type CostSnapshot,
 import { directSaleMoney, isPersonalTake, type DirectSale } from "./direct-sales.ts";
 import { type OldOrder } from "./old-orders.ts";
 import { keptLines, returnedAmount } from "./order-returns.ts";
-import { chargesTotal } from "./shipment.ts";
+import { chargesTotal, companyChargesIn, shipmentMoney, type CompanyCharge } from "./shipment.ts";
 import { catalog, landingPromotion, offerPrice } from "./site-data.ts";
 
 /** Factory of every product that has none saved yet (all products at launch come from it). */
@@ -136,7 +138,9 @@ export type FinanceOrderRow = {
   expenseShare: number;
   /** Extra money the shipping company kept on this order. */
   courierCharges: number;
-  /** Margin − expense share − courier charges. */
+  /** Collected above what the company owed: gain from the shipping difference. */
+  shippingGain: number;
+  /** Margin − expense share − courier charges + shipping gain. */
   netProfit: number;
   /** exact = every line has its confirmation cost; estimated = at least one line uses today's cost; missing = at least one line has no cost at all. */
   costState: CostState;
@@ -150,7 +154,7 @@ export type FinanceReport = {
    * expenses = deducted expenses only; stockPurchases = factory stock payments (recorded, not deducted);
    * stockForSale = stockPurchases less what the owner took for herself (the goods actually bought to sell).
    */
-  totals: { sales: number; productsCost: number; expenses: number; courierCharges: number; stockPurchases: number; stockForSale: number; netProfit: number };
+  totals: { sales: number; productsCost: number; expenses: number; courierCharges: number; shippingGain: number; stockPurchases: number; stockForSale: number; netProfit: number };
   counts: { confirmedOrders: number; returnedOrders: number; estimatedOrders: number; missingCostOrders: number; expenses: number };
   /** Value of returned orders (information only, not deducted anywhere). */
   returnedValue: number;
@@ -170,7 +174,7 @@ export type FinanceReport = {
 export type FinanceStage = { orders: number; pieces: number; sales: number; productsCost: number; netProfit: number };
 
 type OrderLine = { productId: string; quantity: number };
-type Normalized = { orderId: string; source: "site" | "telegram"; day: string; status: OrderStatus; value: number; lines: OrderLine[]; snapshot?: CostSnapshot; charges: number };
+type Normalized = { orderId: string; source: "site" | "telegram"; day: string; status: OrderStatus; value: number; lines: OrderLine[]; snapshot?: CostSnapshot; charges: number; gain: number };
 
 const round = (value: number) => Math.round(value * 100) / 100;
 const monthOf = (day: string) => day.slice(0, 7);
@@ -189,8 +193,14 @@ export function oldGoodsValue(order: OldOrder) {
   return Math.max(0, order.total - (order.shippingCost ?? 0) - back);
 }
 
+/** Collected above what the shipping company owed for a finished order (same rule as the couriers page). */
+function shippingGainOf(order: AnalyticsOrder | OldOrder, value: number, transferred: number) {
+  if (!order.shipment) return 0;
+  return shipmentMoney({ status: order.status, courier: order.courier ?? null, total: order.total, value, shippingCost: order.shippingCost, governorate: order.governorate, deposit: order.deposit ?? null, returns: order.returns, shipment: order.shipment, transferred }).extra;
+}
+
 /** Site orders and imported Telegram orders, each once (a Telegram copy of a site order is the site order). */
-function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[]): Normalized[] {
+function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: Record<string, number> = {}): Normalized[] {
   const siteIds = new Set(live.map((order) => order.orderId));
   const seenOld = new Set<string>();
   return [
@@ -204,6 +214,7 @@ function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[]): Normalized[] 
       lines: keptLines(order.products, order.returns).map((product) => ({ productId: product.modelId, quantity: product.quantity })),
       snapshot: order.costSnapshot,
       charges: chargesTotal(order.shipment),
+      gain: shippingGainOf(order, Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - returnedAmount(order.returns)), transferred[order.orderId] ?? 0),
     })),
     ...old.flatMap((order) => {
       if (siteIds.has(order.orderId) || seenOld.has(order.orderId)) return [];
@@ -217,6 +228,7 @@ function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[]): Normalized[] 
         lines: keptLines(order.products, order.returns).map((product) => ({ productId: product.modelId, quantity: product.quantity })),
         snapshot: order.costSnapshot,
         charges: chargesTotal(order.shipment),
+        gain: shippingGainOf(order, Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - returnedAmount(order.returns)), transferred[order.orderId] ?? 0),
       }];
     }),
   ];
@@ -272,7 +284,9 @@ export type OrderMoney = {
   expenseShare: number;
   /** Extra money the shipping company kept (overweight, return shipping…). */
   courierCharges: number;
-  /** Margin − expense share − courier charges: what the order really earned. */
+  /** Collected above what the company owed: gain from the shipping difference. */
+  shippingGain: number;
+  /** Margin − expense share − courier charges + shipping gain: what the order really earned. */
   netProfit: number;
   /** Expense share of one piece in the order's month. */
   perPiece: number;
@@ -295,12 +309,12 @@ function moneyOf(order: Normalized, costs: Record<string, ProductCost | undefine
   const { cost, costState, missingLines } = productsCostOf(order, costs);
   const margin = round(order.value - cost);
   const expenseShare = round(perPiece * pieces);
-  return { sales: order.value, productsCost: cost, margin, expenseShare, courierCharges: order.charges, netProfit: round(margin - expenseShare - order.charges), perPiece: round(perPiece), month, costState, missingLines, expected };
+  return { sales: order.value, productsCost: cost, margin, expenseShare, courierCharges: order.charges, shippingGain: order.gain, netProfit: round(margin - expenseShare - order.charges + order.gain), perPiece: round(perPiece), month, costState, missingLines, expected };
 }
 
 /** Money of every order that is sold or still waiting (cancelled and returned orders bring nothing). Keyed by order ID. */
-export function orderFinance(input: { live: AnalyticsOrder[]; old: OldOrder[]; costs: Record<string, ProductCost | undefined>; expenses: Expense[] }): Record<string, OrderMoney> {
-  const orders = normalizeOrders(input.live, input.old);
+export function orderFinance(input: { live: AnalyticsOrder[]; old: OldOrder[]; costs: Record<string, ProductCost | undefined>; expenses: Expense[]; transferred?: Record<string, number> }): Record<string, OrderMoney> {
+  const orders = normalizeOrders(input.live, input.old, input.transferred);
   const months = monthlyExpenses(orders, input.expenses);
   return Object.fromEntries(orders.filter((order) => isSaleStatus(order.status) || order.status === "submitted").map((order) => [order.orderId, moneyOf(order, input.costs, months)]));
 }
@@ -311,6 +325,10 @@ export function buildFinanceReport(input: {
   costs: Record<string, ProductCost | undefined>;
   expenses: Expense[];
   direct?: DirectSale[];
+  /** Charges on a shipping company as a whole (not on one order): off the net profit on their own date. */
+  companyCharges?: Pick<CompanyCharge, "date" | "amount">[];
+  /** orderId → paid through company transfers (lib/shipment.ts transferredByOrder), for the shipping gain. */
+  transferred?: Record<string, number>;
   from?: string | null;
   to?: string | null;
 }): FinanceReport {
@@ -318,13 +336,14 @@ export function buildFinanceReport(input: {
   const to = isDay(input.to) ? input.to : null;
   const inRange = (day: string) => (!from || day >= from) && (!to || day <= to);
 
-  const orders = normalizeOrders(input.live, input.old);
+  const orders = normalizeOrders(input.live, input.old, input.transferred);
   const months = monthlyExpenses(orders, input.expenses);
   const rows: FinanceOrderRow[] = [];
   let sales = 0;
   let productsCost = 0;
   let returnedValue = 0;
   let courierCharges = 0;
+  let shippingGain = 0;
   const stage = (): FinanceStage => ({ orders: 0, pieces: 0, sales: 0, productsCost: 0, netProfit: 0 });
   const stages = { confirmed: stage(), delivered: stage(), pending: stage() };
   const addTo = (target: FinanceStage, pieces: number, money: OrderMoney) => {
@@ -337,13 +356,16 @@ export function buildFinanceReport(input: {
   for (const order of orders) {
     if (!inRange(order.day)) continue;
     // The company's extra charges are a cost whatever became of the order (a waiting order's are counted once it is sold).
-    if (order.status !== "submitted") courierCharges += order.charges;
+    if (order.status !== "submitted") {
+      courierCharges += order.charges;
+      shippingGain += order.gain;
+    }
     if (order.status === "submitted") addTo(stages.pending, piecesOf(order), moneyOf(order, input.costs, months));
     if (!isSaleStatus(order.status) && order.status !== "returned") continue;
     const pieces = piecesOf(order);
     if (order.status === "returned") {
       returnedValue += order.value;
-      rows.push({ orderId: order.orderId, source: order.source, day: order.day, status: order.status, pieces, sales: 0, productsCost: 0, profit: 0, margin: 0, expenseShare: 0, courierCharges: order.charges, netProfit: round(-order.charges), costState: "exact", missingLines: 0 });
+      rows.push({ orderId: order.orderId, source: order.source, day: order.day, status: order.status, pieces, sales: 0, productsCost: 0, profit: 0, margin: 0, expenseShare: 0, courierCharges: order.charges, shippingGain: order.gain, netProfit: round(order.gain - order.charges), costState: "exact", missingLines: 0 });
       continue;
     }
     const money = moneyOf(order, input.costs, months);
@@ -362,6 +384,7 @@ export function buildFinanceReport(input: {
       margin: money.margin,
       expenseShare: money.expenseShare,
       courierCharges: money.courierCharges,
+      shippingGain: money.shippingGain,
       netProfit: money.netProfit,
       costState: money.costState,
       missingLines: money.missingLines,
@@ -393,13 +416,14 @@ export function buildFinanceReport(input: {
     direct.profit += value.profit;
     direct.missingCostLines += value.missingCostLines;
   }
+  courierCharges += companyChargesIn(input.companyCharges ?? [], from, to);
   const allSales = sales + direct.sales;
   const allProductsCost = productsCost + direct.productsCost;
   return {
     range: { from, to },
     // Direct sales are sales too; their extra cost (delivery, packaging) comes off the net profit. Pieces the
     // owner took for herself come off the stock purchases instead.
-    totals: { sales: round(allSales), productsCost: round(allProductsCost), expenses: expensesTotal, courierCharges: round(courierCharges), stockPurchases, stockForSale: round(stockPurchases - personal.cost), netProfit: round(allSales - allProductsCost - expensesTotal - direct.extraCost - courierCharges) },
+    totals: { sales: round(allSales), productsCost: round(allProductsCost), expenses: expensesTotal, courierCharges: round(courierCharges), shippingGain: round(shippingGain), stockPurchases, stockForSale: round(stockPurchases - personal.cost), netProfit: round(allSales - allProductsCost - expensesTotal - direct.extraCost - courierCharges + shippingGain) },
     personal: { ...personal, cost: round(personal.cost) },
     direct: { ...direct, sales: round(direct.sales), productsCost: round(direct.productsCost), extraCost: round(direct.extraCost), profit: round(direct.profit) },
     counts: {

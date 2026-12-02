@@ -8,6 +8,8 @@ import { RedisUnavailableError } from "@/lib/redis";
 import { basePriceOf, catalog, isAutoSoldOut, isBigSize, isBuiltInProduct, isEditedProduct, isManualSoldOut, listPriceOf, wasPriceOf } from "@/lib/site-data";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { storeOf } from "@/lib/platform/store-header";
+import { loadCourierLedger } from "@/lib/couriers-store";
+import { transferredByOrder } from "@/lib/shipment";
 
 export const runtime = "nodejs";
 
@@ -26,14 +28,15 @@ export async function GET(request: Request) {
   try {
     await ensureCustomProducts(storeOf(request));
     const vault = isOrderVaultConfigured();
-    const [live, old, costs, expenses, directSales] = await Promise.all([
+    const [live, old, costs, expenses, directSales, ledger] = await Promise.all([
       loadAllOrdersForSummary(storeOf(request)),
       vault ? loadOldOrders(storeOf(request)) : Promise.resolve({ orders: [], unreadable: 0 }),
       loadProductCosts(storeOf(request)),
       loadExpenses(storeOf(request)),
       loadDirectSales(storeOf(request)),
+      loadCourierLedger(storeOf(request)),
     ]);
-    const report = buildFinanceReport({ live: live.map((item) => item.order), old: old.orders, costs, expenses, direct: directSales, from: params.get("from"), to: params.get("to") });
+    const report = buildFinanceReport({ live: live.map((item) => item.order), old: old.orders, costs, expenses, direct: directSales, companyCharges: ledger.charges, transferred: transferredByOrder(ledger.transfers), from: params.get("from"), to: params.get("to") });
     const factories = await loadFactories(storeOf(request), costs);
     const products = catalog.map((product) => ({
       productId: product.id,
