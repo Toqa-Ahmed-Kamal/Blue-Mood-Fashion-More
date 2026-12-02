@@ -15,34 +15,36 @@ import { loadSoldBefore, loadStockMoves } from "./inventory-store.ts";
 import { loadOldOrders } from "./old-orders-store.ts";
 import { isOrderVaultConfigured } from "./order-vault.ts";
 import { redisPipeline } from "./redis.ts";
+import { isBm, storeCacheTag, type StoreId } from "./store-keys.ts";
 import { catalog } from "./site-data.ts";
 
 export { outOfStockIds };
 
 /** Stock of every store product, from orders, direct sales / personal takes and stock moves. */
-export async function computeStock() {
-  await ensureCustomProducts();
+export async function computeStock(storeId: StoreId) {
+  await ensureCustomProducts(storeId);
   const vault = isOrderVaultConfigured();
   const [live, old, direct, moves, soldBefore] = await Promise.all([
-    loadAllOrdersForSummary(),
-    vault ? loadOldOrders() : Promise.resolve({ orders: [], unreadable: 0 }),
-    loadDirectSales(),
-    loadStockMoves(),
-    loadSoldBefore(),
+    loadAllOrdersForSummary(storeId),
+    vault ? loadOldOrders(storeId) : Promise.resolve({ orders: [], unreadable: 0 }),
+    loadDirectSales(storeId),
+    loadStockMoves(storeId),
+    loadSoldBefore(storeId),
   ]);
-  const input = { productIds: catalog.map((product) => product.id), moves, live: live.map((item) => item.order), old: old.orders, direct };
+  // The built-in catalog is Blue Mood's: another store never counts (or marks sold out) bm's products.
+  const input = { productIds: isBm(storeId) ? catalog.map((product) => product.id) : [], moves, live: live.map((item) => item.order), old: old.orders, direct };
   const rows = buildStock(input);
   return { rows, moves, vault, input, soldBefore };
 }
 
 /** Rewrites the auto sold-out set when it changed, and refreshes the store pages. */
-export async function writeAutoSoldOut(ids: string[]) {
-  const [current] = await redisPipeline([["SMEMBERS", AUTO_SOLD_OUT()]], "write");
+export async function writeAutoSoldOut(storeId: StoreId, ids: string[]) {
+  const [current] = await redisPipeline([["SMEMBERS", AUTO_SOLD_OUT(storeId)]], "write");
   const before = (Array.isArray(current) ? current.map(String) : []).toSorted();
   if (before.length === ids.length && before.every((id, index) => id === ids[index])) return false;
-  await redisPipeline([["DEL", AUTO_SOLD_OUT()], ...(ids.length ? [["SADD", AUTO_SOLD_OUT(), ...ids]] : [])], "write");
-  await ensureCustomProducts(true);
-  revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
+  await redisPipeline([["DEL", AUTO_SOLD_OUT(storeId)], ...(ids.length ? [["SADD", AUTO_SOLD_OUT(storeId), ...ids]] : [])], "write");
+  await ensureCustomProducts(storeId, true);
+  revalidateTag(storeCacheTag(storeId, CUSTOM_PRODUCTS_TAG), { expire: 0 });
   return true;
 }
 
@@ -55,20 +57,20 @@ function storeStats(stock: Stock) {
   return productStats(report, rows, stock.soldBefore);
 }
 
-async function writeProductStats(stats: ReturnType<typeof storeStats>) {
+async function writeProductStats(storeId: StoreId, stats: ReturnType<typeof storeStats>) {
   const next = JSON.stringify(stats);
-  const [current] = await redisPipeline([["GET", PRODUCT_STATS()]], "write");
+  const [current] = await redisPipeline([["GET", PRODUCT_STATS(storeId)]], "write");
   if (current === next) return false;
-  await redisPipeline([["SET", PRODUCT_STATS(), next]], "write");
-  revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
+  await redisPipeline([["SET", PRODUCT_STATS(storeId), next]], "write");
+  revalidateTag(storeCacheTag(storeId, CUSTOM_PRODUCTS_TAG), { expire: 0 });
   return true;
 }
 
 /** Brings everything the store shows from the inventory up to date (sold out, sold / left counts). */
-export async function writeStoreStock(stock: Stock) {
+export async function writeStoreStock(storeId: StoreId, stock: Stock) {
   const stats = storeStats(stock);
-  await writeAutoSoldOut(outOfStockIds(stock.rows));
-  await writeProductStats(stats);
+  await writeAutoSoldOut(storeId, outOfStockIds(stock.rows));
+  await writeProductStats(storeId, stats);
   return stats;
 }
 
@@ -76,9 +78,9 @@ export async function writeStoreStock(stock: Stock) {
  * Call after anything that changes stock (order status or pieces, stock moves, direct sales). Never throws:
  * the action the admin did already succeeded; the store catches up on the next sync.
  */
-export async function syncStoreStock() {
+export async function syncStoreStock(storeId: StoreId) {
   try {
-    await writeStoreStock(await computeStock());
+    await writeStoreStock(storeId, await computeStock(storeId));
   } catch (error) {
     console.error("[stock] store sync failed", { reason: error instanceof Error ? error.message : "UNEXPECTED" });
   }

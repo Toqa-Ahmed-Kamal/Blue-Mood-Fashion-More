@@ -1,10 +1,11 @@
 import { revalidateTag } from "next/cache";
 
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { CUSTOM_PRODUCTS_TAG, ensureCustomProducts, loadCustomProduct, saveCustomProduct, setProductPrice, setProductWasPrice } from "@/lib/custom-products-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { basePriceOf, findProduct, isBuiltInProduct, listPriceOf, wasPriceOf } from "@/lib/site-data";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -17,7 +18,7 @@ const MAX_PRICE = 100_000;
  * Orders already placed keep the price they were placed with.
  */
 export async function PUT(request: Request, context: { params: Promise<{ productId: string }> }) {
-  const denied = await accessDenied(request, ["products"]);
+  const denied = await dashboardDenied(request, ["products"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   const { productId } = await context.params;
@@ -38,7 +39,7 @@ export async function PUT(request: Request, context: { params: Promise<{ product
     return json(400, { success: false, error: { code: "INVALID_PRICE", message: "سعر البيع لازم يبقى رقم صحيح أكبر من صفر." } });
   }
   try {
-    await ensureCustomProducts();
+    await ensureCustomProducts(storeOf(request));
     const product = findProduct(productId);
     if (!product) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
 
@@ -51,24 +52,24 @@ export async function PUT(request: Request, context: { params: Promise<{ product
       if (basePriceOf(product) === null) return json(400, { success: false, error: { code: "OFFER_ONLY", message: "المنتج ده بيتباع ضمن العرض بس، مالوش سعر قطعة." } });
       // Saving the original price is the same as going back to it.
       const wanted = price === basePriceOf(product) ? null : price;
-      const stored = await setProductPrice(productId, wanted);
+      const stored = await setProductPrice(storeOf(request), productId, wanted);
       if (stored !== wanted) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     } else {
       // An added product keeps its price with the product itself (same field as "تعديل المنتج").
-      const saved = await loadCustomProduct(productId);
+      const saved = await loadCustomProduct(storeOf(request), productId);
       if (!saved) return json(404, { success: false, error: { code: "NOT_FOUND", message: "المنتج مش موجود." } });
       const { price: _old, ...rest } = saved;
       void _old;
-      const stored = await saveCustomProduct(price === null ? rest : { ...rest, price });
+      const stored = await saveCustomProduct(storeOf(request), price === null ? rest : { ...rest, price });
       if (!stored || (stored.price ?? null) !== price) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     }
 
     if (hasWas) {
-      const storedWas = await setProductWasPrice(productId, was);
+      const storedWas = await setProductWasPrice(storeOf(request), productId, was);
       if (storedWas !== was) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
     }
 
-    await ensureCustomProducts(true);
+    await ensureCustomProducts(storeOf(request), true);
     // Store pages show the new price on their next visit.
     revalidateTag(CUSTOM_PRODUCTS_TAG, { expire: 0 });
     const updated = findProduct(productId)!;

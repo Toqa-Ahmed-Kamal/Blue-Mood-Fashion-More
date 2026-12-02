@@ -2278,3 +2278,68 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .couriers-transfer-table tr.active { background: var(--brand-soft); }
 .couriers-transfer-sum { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--blush); }
 .couriers-transfer-sum.ok { background: var(--brand-soft); color: var(--brand-dark); }
+
+/* ── Neutral pages (stores other than Blue Mood, platform): existing variables only; --accent = the store's colour ── */
+.neutral-body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--navy); font-family: var(--font-body); }
+.neutral-page { --accent: var(--brand); min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; box-sizing: border-box; }
+[style*="--accent"] .neutral-page { --accent: inherit; }
+.neutral-card { width: min(100%, 420px); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 28px 24px; text-align: center; box-sizing: border-box; }
+.neutral-card h1 { margin: 0 0 12px; font-size: 1.4rem; }
+.neutral-card p { margin: 0 0 10px; line-height: 1.7; }
+.neutral-kicker { color: var(--accent); font-weight: 700; }
+.neutral-muted { color: var(--muted); }
+.neutral-form { display: grid; gap: 14px; text-align: start; }
+.neutral-form h1, .neutral-form .neutral-kicker { text-align: center; }
+.neutral-form label { display: grid; gap: 6px; font-weight: 600; }
+.neutral-form input { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; }
+.neutral-form input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.neutral-button { display: inline-block; font: inherit; font-weight: 700; padding: 11px 18px; border: 0; border-radius: var(--radius); background: var(--accent); color: var(--paper); cursor: pointer; text-decoration: none; }
+.neutral-button:disabled { opacity: .6; cursor: wait; }
+.neutral-error { color: var(--danger); margin: 0; }
+.neutral-banner { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; padding: 10px 16px; background: var(--navy); color: var(--paper); font-weight: 600; text-align: center; }
+.neutral-link { font: inherit; background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+
+/* ── Platform (super admin): /platform ── */
+.platform-page { --accent: var(--brand); max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 16px; box-sizing: border-box; }
+.platform-header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.platform-header h1 { margin: 0; font-size: 1.5rem; }
+.platform-header p { margin: 4px 0 0; }
+.platform-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.platform-toolbar input { flex: 1 1 220px; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; }
+.platform-card, .platform-notice { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 20px 16px; }
+.platform-card h2 { margin: 0; font-size: 1.2rem; }
+.platform-notice { display: grid; gap: 12px; justify-items: start; border-color: var(--accent); }
+.platform-notice p { margin: 0; line-height: 1.7; }
+.platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.platform-wide { grid-column: 1 / -1; }
+.platform-grid small, .platform-inline small { font-weight: 400; }
+.neutral-form select { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; }
+.neutral-form input[type="color"] { padding: 2px; height: 44px; }
+.platform-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.platform-secondary, .platform-danger { display: inline-block; font: inherit; font-weight: 700; padding: 9px 14px; border-radius: var(--radius); background: var(--paper); color: var(--navy); border: 1px solid var(--line); cursor: pointer; text-decoration: none; }
+.platform-danger { color: var(--danger); border-color: var(--danger); }
+.platform-secondary:disabled, .platform-danger:disabled { opacity: .6; cursor: wait; }
+.platform-empty { background: var(--paper); border: 1px dashed var(--line); border-radius: var(--radius-lg); padding: 24px 16px; text-align: center; }
+.platform-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.platform-store { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.platform-summary { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 14px 16px; }
+.platform-summary-main { flex: 1 1 200px; display: grid; gap: 2px; min-width: 0; }
+.platform-summary-main span { overflow-wrap: anywhere; font-size: .92rem; }
+.platform-dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.platform-badge { font-size: .85rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; }
+.platform-badge-active { color: #1a7f37; }
+.platform-badge-trial { color: #9a6700; }
+.platform-badge-suspended, .platform-badge-expired { color: var(--danger); }
+.platform-panel { display: grid; gap: 18px; padding: 16px; border-top: 1px solid var(--line); }
+.platform-panel h3 { margin: 0 0 8px; font-size: 1.05rem; text-align: start; }
+.platform-panel p { margin: 0; }
+.platform-inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.platform-inline label { display: grid; gap: 6px; font-weight: 600; }
+.platform-inline input { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; }
+.platform-inline small { flex-basis: 100%; }
+.platform-hosts { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.platform-hosts li { display: flex; justify-content: space-between; gap: 10px; overflow-wrap: anywhere; }
+.platform-link-box { display: grid; gap: 8px; width: 100%; }
+.platform-link-box p { margin: 0; }
+.platform-link-box input { font: inherit; font-size: .85rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: inherit; width: 100%; box-sizing: border-box; }
+.platform-link-box button { justify-self: start; }

@@ -1,10 +1,11 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { MAX_OLD_ORDERS_PER_REQUEST, sanitizeOldOrder } from "@/lib/old-orders";
 import { OldOrdersNotPersistedError, VaultNotConfiguredError, importOldOrders, loadOldOrders } from "@/lib/old-orders-store";
 import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -14,11 +15,11 @@ const NO_KEY = { success: false, error: { code: "ORDER_DATA_KEY_MISSING", messag
 
 /** All saved old orders (decrypted on the server). */
 export async function GET(request: Request) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await dashboardDenied(request, ["orders"]);
   if (denied) return denied;
   if (!isOrderVaultConfigured()) return json(503, NO_KEY);
   try {
-    const { orders, unreadable } = await loadOldOrders();
+    const { orders, unreadable } = await loadOldOrders(storeOf(request));
     return json(200, { success: true, orders, unreadable });
   } catch (error) {
     console.error("[admin] old orders read failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
 
 /** Imports orders read from a Telegram export. Order IDs already saved are skipped. No message is sent to anyone. */
 export async function POST(request: Request) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await dashboardDenied(request, ["orders"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   if (!isOrderVaultConfigured()) return json(503, NO_KEY);
@@ -52,8 +53,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    await ensureCustomProducts();
-    const result = await importOldOrders(orders.filter((order) => order !== null));
+    await ensureCustomProducts(storeOf(request));
+    const result = await importOldOrders(storeOf(request), orders.filter((order) => order !== null));
     // Visible in the Vercel logs: proof that an import reached storage (IDs only, no customer data).
     console.info("[admin] old orders imported", { imported: result.imported.length, duplicates: result.duplicates.length, backfilled: result.backfilled.length, totalSaved: result.totalSaved });
     return json(200, { success: true, ...result });

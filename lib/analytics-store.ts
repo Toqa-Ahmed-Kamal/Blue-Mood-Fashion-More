@@ -45,7 +45,8 @@ import { applyEditToSiteOrder, type OrderEdit } from "./order-edit.ts";
 import { sanitizeReturns } from "./order-returns.ts";
 import { sanitizeShipment } from "./shipment.ts";
 import { openOrderDetails, sealOrderDetails, type OrderDetails } from "./order-vault.ts";
-import { keyPrefix, redisPipeline } from "./redis.ts";
+import { redisPipeline } from "./redis.ts";
+import { key, type StoreId } from "./store-keys.ts";
 import { sourceTypeOf, trafficSourceOf, type TrafficSource } from "./traffic-source.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,8 +63,6 @@ const MAX_VISITS_PER_IP_PER_HOUR = 60;
 const MAX_LOGIN_FAILURES = 5;
 const LOGIN_LOCK_SECONDS = 15 * 60;
 const MAX_LABEL_LENGTH = 100;
-
-const key = (name: string) => `${keyPrefix()}${name}`;
 
 const cairoFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" });
 
@@ -104,12 +103,12 @@ const label = (value: string) => value.replace(/\s+/g, " ").trim().slice(0, MAX_
 export type VisitResult = "counted" | "duplicate" | "rate_limited";
 
 /** Counts one browsing session. A repeated sessionId (reload, retry, double send) is ignored. */
-export async function recordVisit(input: { sessionId: string; visitorId: string; touch: Touch; ipHash: string; now?: Date }): Promise<VisitResult> {
+export async function recordVisit(storeId: StoreId, input: { sessionId: string; visitorId: string; touch: Touch; ipHash: string; now?: Date }): Promise<VisitResult> {
   const now = input.now ?? new Date();
   const results = await redisPipeline([
-    ["INCR", key(`rl:visit:${input.ipHash}`)],
-    ["EXPIRE", key(`rl:visit:${input.ipHash}`), 3600, "NX"],
-    ["SET", key(`seen:${input.sessionId}`), "1", "NX", "EX", SESSION_TTL_SECONDS],
+    ["INCR", key(storeId, `rl:visit:${input.ipHash}`)],
+    ["EXPIRE", key(storeId, `rl:visit:${input.ipHash}`), 3600, "NX"],
+    ["SET", key(storeId, `seen:${input.sessionId}`), "1", "NX", "EX", SESSION_TTL_SECONDS],
   ], "write");
   const rateCount = Number(results[0]);
   const firstSeen = results[2];
@@ -119,8 +118,8 @@ export async function recordVisit(input: { sessionId: string; visitorId: string;
 
   const day = cairoDay(now);
   const source = trafficSourceOf(input.touch);
-  const visitsKey = key(`visits:${day}`);
-  const visitorsKey = key(`visitors:${day}`);
+  const visitsKey = key(storeId, `visits:${day}`);
+  const visitorsKey = key(storeId, `visitors:${day}`);
   const campaign = label(input.touch.utmCampaign);
   const adContent = label(input.touch.utmContent);
 
@@ -134,7 +133,7 @@ export async function recordVisit(input: { sessionId: string; visitorId: string;
     ["EXPIRE", visitsKey, VISIT_TTL_SECONDS],
     ["PFADD", visitorsKey, input.visitorId],
     ["EXPIRE", visitorsKey, VISIT_TTL_SECONDS],
-    ...journeyPush(input.visitorId, [visitEntry(input.touch, source, campaign, now)]),
+    ...journeyPush(storeId, input.visitorId, [visitEntry(input.touch, source, campaign, now)]),
   ], "write");
   return "counted";
 }
@@ -164,9 +163,9 @@ function visitEntry(touch: Touch, source: TrafficSource, campaign: string, now: 
 }
 
 /** Appends steps to a visitor's journey list, keeping only the latest ones. */
-function journeyPush(visitorId: string, entries: JourneyEntry[]): Command[] {
+function journeyPush(storeId: StoreId, visitorId: string, entries: JourneyEntry[]): Command[] {
   if (entries.length === 0) return [];
-  const listKey = key(`journey:${visitorId}`);
+  const listKey = key(storeId, `journey:${visitorId}`);
   return [
     ["RPUSH", listKey, ...entries.map((entry) => JSON.stringify(entry))],
     ["LTRIM", listKey, -JOURNEY_MAX_ENTRIES, -1],
@@ -180,20 +179,20 @@ export type EventsResult = "recorded" | "rate_limited" | "duplicate" | "empty";
 const EVENT_BATCH_TTL_SECONDS = 24 * 60 * 60;
 
 /** Records one batch of browser events: product counters, funnel steps and the visitor's journey. */
-export async function recordEvents(input: { sessionId: string; visitorId: string; events: ClientJourneyEvent[]; ipHash: string; batchId?: string | null; now?: Date }): Promise<EventsResult> {
+export async function recordEvents(storeId: StoreId, input: { sessionId: string; visitorId: string; events: ClientJourneyEvent[]; ipHash: string; batchId?: string | null; now?: Date }): Promise<EventsResult> {
   if (input.events.length === 0) return "empty";
   const [count, , firstTime] = await redisPipeline([
-    ["INCR", key(`rl:event:${input.ipHash}`)],
-    ["EXPIRE", key(`rl:event:${input.ipHash}`), 3600, "NX"],
+    ["INCR", key(storeId, `rl:event:${input.ipHash}`)],
+    ["EXPIRE", key(storeId, `rl:event:${input.ipHash}`), 3600, "NX"],
     // The browser re-sends a batch it could not confirm (page closed); store each batch once.
-    ...(input.batchId ? [["SET", key(`evbatch:${input.visitorId}:${input.batchId}`), "1", "NX", "EX", EVENT_BATCH_TTL_SECONDS]] : []),
+    ...(input.batchId ? [["SET", key(storeId, `evbatch:${input.visitorId}:${input.batchId}`), "1", "NX", "EX", EVENT_BATCH_TTL_SECONDS]] : []),
   ], "write");
   if (Number(count) > MAX_EVENT_REQUESTS_PER_IP_PER_HOUR) return "rate_limited";
   if (input.batchId && firstTime !== "OK") return "duplicate";
 
   const now = input.now ?? new Date();
   const day = cairoDay(now);
-  const productsKey = key(`products:${day}`);
+  const productsKey = key(storeId, `products:${day}`);
   const commands: Command[] = [];
   const steps = new Set<string>();
   const addedProducts = new Set<string>();
@@ -221,14 +220,14 @@ export async function recordEvents(input: { sessionId: string; visitorId: string
   }
   if (commands.length > 0) commands.push(["EXPIRE", productsKey, VISIT_TTL_SECONDS]);
   for (const productId of addedProducts) {
-    const addersKey = key(`adders:${day}:${productId}`);
+    const addersKey = key(storeId, `adders:${day}:${productId}`);
     commands.push(["PFADD", addersKey, input.visitorId], ["EXPIRE", addersKey, VISIT_TTL_SECONDS]);
   }
   for (const step of steps) {
-    const funnelKey = key(`funnel:${day}:${step}`);
+    const funnelKey = key(storeId, `funnel:${day}:${step}`);
     commands.push(["PFADD", funnelKey, input.sessionId], ["EXPIRE", funnelKey, VISIT_TTL_SECONDS]);
   }
-  commands.push(...journeyPush(input.visitorId, entries));
+  commands.push(...journeyPush(storeId, input.visitorId, entries));
 
   await redisPipeline(commands, "write");
   return "recorded";
@@ -273,7 +272,7 @@ export type OrderVisitIds = { sessionId: string | null; visitorId: string | null
  * Idempotent: a retried submission with the same order ID is stored once.
  * `sealedDetails` is the encrypted customer copy (null when ORDER_DATA_KEY is not set).
  */
-export async function saveOrder(order: AnalyticsOrder, extra: { sealedDetails?: string | null; visit?: OrderVisitIds } = {}) {
+export async function saveOrder(storeId: StoreId, order: AnalyticsOrder, extra: { sealedDetails?: string | null; visit?: OrderVisitIds } = {}) {
   const createdMs = Date.parse(order.createdAt);
   const visitorId = extra.visit?.visitorId ?? null;
   const sessionId = extra.visit?.sessionId ?? null;
@@ -282,20 +281,20 @@ export async function saveOrder(order: AnalyticsOrder, extra: { sealedDetails?: 
   // Snapshot of the steps that led to this order (the live list expires after 30 days).
   let journey: JourneyEntry[] = [];
   if (visitorId) {
-    const [list] = await redisPipeline([["LRANGE", key(`journey:${visitorId}`), -JOURNEY_MAX_ENTRIES, -1]], "write");
+    const [list] = await redisPipeline([["LRANGE", key(storeId, `journey:${visitorId}`), -JOURNEY_MAX_ENTRIES, -1]], "write");
     journey = parseJourney(list);
   }
 
-  const funnelKey = key(`funnel:${order.day}:order`);
+  const funnelKey = key(storeId, `funnel:${order.day}:order`);
   const [stored] = await redisPipeline([
-    ["SET", key(`order:${order.orderId}`), JSON.stringify(order), "NX", "EX", ORDER_TTL_SECONDS],
-    ["ZADD", key("orders"), "NX", createdMs, order.orderId],
-    ["ZREMRANGEBYSCORE", key("orders"), "-inf", createdMs - ORDER_TTL_SECONDS * 1000],
-    ...(extra.sealedDetails ? [["SET", key(`orderdetails:${order.orderId}`), extra.sealedDetails, "NX", "EX", ORDER_DETAILS_TTL_SECONDS]] : []),
-    ["SET", key(`orderjourney:${order.orderId}`), JSON.stringify([...journey, orderEntry]), "NX", "EX", ORDER_DETAILS_TTL_SECONDS],
+    ["SET", key(storeId, `order:${order.orderId}`), JSON.stringify(order), "NX", "EX", ORDER_TTL_SECONDS],
+    ["ZADD", key(storeId, "orders"), "NX", createdMs, order.orderId],
+    ["ZREMRANGEBYSCORE", key(storeId, "orders"), "-inf", createdMs - ORDER_TTL_SECONDS * 1000],
+    ...(extra.sealedDetails ? [["SET", key(storeId, `orderdetails:${order.orderId}`), extra.sealedDetails, "NX", "EX", ORDER_DETAILS_TTL_SECONDS]] : []),
+    ["SET", key(storeId, `orderjourney:${order.orderId}`), JSON.stringify([...journey, orderEntry]), "NX", "EX", ORDER_DETAILS_TTL_SECONDS],
     ...(sessionId ? [["PFADD", funnelKey, sessionId], ["EXPIRE", funnelKey, VISIT_TTL_SECONDS]] : []),
   ], "write");
-  if (stored === "OK" && visitorId) await redisPipeline(journeyPush(visitorId, [orderEntry]), "write");
+  if (stored === "OK" && visitorId) await redisPipeline(journeyPush(storeId, visitorId, [orderEntry]), "write");
   return stored === "OK" ? "saved" : "duplicate";
 }
 
@@ -310,28 +309,28 @@ export type OrderDetailsView = {
 export const MAX_DETAILS_PER_REQUEST = 100;
 
 /** Decrypted customer details for several orders at once (orders list). Read-only token. */
-export async function loadOrdersDetails(orderIds: string[]): Promise<Record<string, OrderDetails | null>> {
+export async function loadOrdersDetails(storeId: StoreId, orderIds: string[]): Promise<Record<string, OrderDetails | null>> {
   const ids = orderIds.slice(0, MAX_DETAILS_PER_REQUEST);
   if (ids.length === 0) return {};
-  const [values] = await redisPipeline([["MGET", ...ids.map((id) => key(`orderdetails:${id}`))]], "read", 5000);
+  const [values] = await redisPipeline([["MGET", ...ids.map((id) => key(storeId, `orderdetails:${id}`))]], "read", 5000);
   const result: Record<string, OrderDetails | null> = {};
   ids.forEach((id, index) => {
     const sealed = (values as (string | null)[] | null)?.[index];
-    result[id] = typeof sealed === "string" ? openOrderDetails(id, sealed) : null;
+    result[id] = typeof sealed === "string" ? openOrderDetails(storeId, id, sealed) : null;
   });
   return result;
 }
 
 /** Full order for the admin: stats record, decrypted customer details and the journey. Read-only token. */
-export async function loadOrderDetails(orderId: string): Promise<OrderDetailsView | null> {
+export async function loadOrderDetails(storeId: StoreId, orderId: string): Promise<OrderDetailsView | null> {
   const [rawOrder, sealed, rawJourney] = await redisPipeline([
-    ["GET", key(`order:${orderId}`)],
-    ["GET", key(`orderdetails:${orderId}`)],
-    ["GET", key(`orderjourney:${orderId}`)],
+    ["GET", key(storeId, `order:${orderId}`)],
+    ["GET", key(storeId, `orderdetails:${orderId}`)],
+    ["GET", key(storeId, `orderjourney:${orderId}`)],
   ], "read");
   if (typeof rawOrder !== "string") return null;
   const order = JSON.parse(rawOrder) as AnalyticsOrder;
-  const details = typeof sealed === "string" ? openOrderDetails(orderId, sealed) : null;
+  const details = typeof sealed === "string" ? openOrderDetails(storeId, orderId, sealed) : null;
   let journey: JourneyEntry[] = [];
   if (typeof rawJourney === "string") {
     try {
@@ -344,10 +343,10 @@ export async function loadOrderDetails(orderId: string): Promise<OrderDetailsVie
 }
 
 /** Which of these IDs are dashboard orders, and whether their customer details are stored. */
-export async function liveOrderStates(orderIds: string[]): Promise<Record<string, "details" | "no_details">> {
+export async function liveOrderStates(storeId: StoreId, orderIds: string[]): Promise<Record<string, "details" | "no_details">> {
   if (orderIds.length === 0) return {};
   const results = await redisPipeline(
-    orderIds.flatMap((id) => [["EXISTS", key(`order:${id}`)], ["EXISTS", key(`orderdetails:${id}`)]]),
+    orderIds.flatMap((id) => [["EXISTS", key(storeId, `order:${id}`)], ["EXISTS", key(storeId, `orderdetails:${id}`)]]),
     "read",
     5000,
   );
@@ -362,26 +361,26 @@ export async function liveOrderStates(orderIds: string[]): Promise<Record<string
  * Fills in encrypted customer details for dashboard orders that have none (orders placed before
  * details were stored). Never overwrites details that exist, and skips IDs that are not orders.
  */
-export async function backfillOrderDetails(entries: { orderId: string; sealed: string }[]) {
-  const states = await liveOrderStates(entries.map((entry) => entry.orderId));
+export async function backfillOrderDetails(storeId: StoreId, entries: { orderId: string; sealed: string }[]) {
+  const states = await liveOrderStates(storeId, entries.map((entry) => entry.orderId));
   const missing = entries.filter((entry) => states[entry.orderId] === "no_details");
   if (missing.length === 0) return [];
   const results = await redisPipeline(
-    missing.map((entry) => ["SET", key(`orderdetails:${entry.orderId}`), entry.sealed, "NX", "EX", ORDER_DETAILS_TTL_SECONDS]),
+    missing.map((entry) => ["SET", key(storeId, `orderdetails:${entry.orderId}`), entry.sealed, "NX", "EX", ORDER_DETAILS_TTL_SECONDS]),
     "write",
     5000,
   );
   return missing.filter((_, index) => results[index] === "OK").map((entry) => entry.orderId);
 }
 
-export async function setOrderStatus(orderId: string, status: OrderStatus, confirmedValue: number | null) {
-  const [raw] = await redisPipeline([["GET", key(`order:${orderId}`)]], "write");
+export async function setOrderStatus(storeId: StoreId, orderId: string, status: OrderStatus, confirmedValue: number | null) {
+  const [raw] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)]], "write");
   if (typeof raw !== "string") return null;
   const order = JSON.parse(raw) as AnalyticsOrder;
   // The factory cost of each piece is kept from the first confirmation on, so later price changes
   // never change the profit of an order that was already confirmed.
   const costSnapshot = order.costSnapshot ?? (isSaleStatus(status)
-    ? snapshotCosts(order.products.map((product) => product.modelId), await productCostsFor(order.products.map((product) => product.modelId)))
+    ? snapshotCosts(order.products.map((product) => product.modelId), await productCostsFor(storeId, order.products.map((product) => product.modelId)))
     : undefined);
   const now = new Date().toISOString();
   const { soldAt: _soldAt, cancelReason: _reason, ...withoutSoldAt } = order;
@@ -400,45 +399,45 @@ export async function setOrderStatus(orderId: string, status: OrderStatus, confi
     confirmedValue: status === "confirmed" ? confirmedValue : status === "delivered" ? confirmedValue ?? order.confirmedValue : null,
     ...(costSnapshot ? { costSnapshot } : {}),
   };
-  const [result] = await redisPipeline([["SET", key(`order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
+  const [result] = await redisPipeline([["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
   return result === "OK" ? updated : null;
 }
 
 /** Sets (or clears, with null) why a cancelled order was cancelled. "not_cancelled" for any other order. */
-export async function setOrderCancelReason(orderId: string, reason: CancelReason | null): Promise<AnalyticsOrder | null | "not_cancelled"> {
-  const [raw] = await redisPipeline([["GET", key(`order:${orderId}`)]], "write");
+export async function setOrderCancelReason(storeId: StoreId, orderId: string, reason: CancelReason | null): Promise<AnalyticsOrder | null | "not_cancelled"> {
+  const [raw] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)]], "write");
   if (typeof raw !== "string") return null;
   const order = JSON.parse(raw) as AnalyticsOrder;
   if (order.status !== "cancelled") return "not_cancelled";
   const { cancelReason: _previous, ...rest } = order;
   void _previous;
   const updated: AnalyticsOrder = reason ? { ...rest, cancelReason: reason } : rest;
-  const [result] = await redisPipeline([["SET", key(`order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
+  const [result] = await redisPipeline([["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
   return result === "OK" ? updated : null;
 }
 
 /** Marks or unmarks a shipping company step (told / handed over). Keeps everything else as is. */
-export async function setOrderCourier(orderId: string, step: CourierStep, done: boolean) {
-  const [raw] = await redisPipeline([["GET", key(`order:${orderId}`)]], "write");
+export async function setOrderCourier(storeId: StoreId, orderId: string, step: CourierStep, done: boolean) {
+  const [raw] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)]], "write");
   if (typeof raw !== "string") return null;
   const order = JSON.parse(raw) as AnalyticsOrder;
   const { courier: _previous, ...rest } = order;
   void _previous;
   const courier = applyCourierStep(order.courier, step, done);
   const updated: AnalyticsOrder = courier ? { ...rest, courier } : rest;
-  const [result] = await redisPipeline([["SET", key(`order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
+  const [result] = await redisPipeline([["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
   return result === "OK" ? updated : null;
 }
 
 /** Records (or removes, with null) the deposit that confirmed a booking. Keeps everything else as is. */
-export async function setOrderDeposit(orderId: string, amount: number | null) {
-  const [raw] = await redisPipeline([["GET", key(`order:${orderId}`)]], "write");
+export async function setOrderDeposit(storeId: StoreId, orderId: string, amount: number | null) {
+  const [raw] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)]], "write");
   if (typeof raw !== "string") return null;
   const order = JSON.parse(raw) as AnalyticsOrder;
   const { deposit: _previous, ...rest } = order;
   void _previous;
   const updated: AnalyticsOrder = amount === null ? rest : { ...rest, deposit: { amount, at: new Date().toISOString() } };
-  const [result] = await redisPipeline([["SET", key(`order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
+  const [result] = await redisPipeline([["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
   return result === "OK" ? updated : null;
 }
 
@@ -446,8 +445,8 @@ export async function setOrderDeposit(orderId: string, amount: number | null) {
  * Saves the pieces she gave back (the full list; [] removes them all). Only for a confirmed or received order.
  * "not_sold" for any other order; { error } when the list does not fit the order's pieces.
  */
-export async function setOrderReturns(orderId: string, raw: unknown): Promise<AnalyticsOrder | null | "not_sold" | { error: string }> {
-  const [stored] = await redisPipeline([["GET", key(`order:${orderId}`)]], "write");
+export async function setOrderReturns(storeId: StoreId, orderId: string, raw: unknown): Promise<AnalyticsOrder | null | "not_sold" | { error: string }> {
+  const [stored] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)]], "write");
   if (typeof stored !== "string") return null;
   const order = JSON.parse(stored) as AnalyticsOrder;
   if (!isSaleStatus(order.status)) return "not_sold";
@@ -456,13 +455,13 @@ export async function setOrderReturns(orderId: string, raw: unknown): Promise<An
   const { returns: _previous, ...rest } = order;
   void _previous;
   const updated: AnalyticsOrder = checked.returns.length ? { ...rest, returns: checked.returns } : rest;
-  const [result] = await redisPipeline([["SET", key(`order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
+  const [result] = await redisPipeline([["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
   return result === "OK" ? updated : null;
 }
 
 /** Saves the shipping box (company, tracking, extra charges, collected). { error } when it is not valid. */
-export async function setOrderShipment(orderId: string, raw: unknown): Promise<AnalyticsOrder | null | { error: string }> {
-  const [stored] = await redisPipeline([["GET", key(`order:${orderId}`)]], "write");
+export async function setOrderShipment(storeId: StoreId, orderId: string, raw: unknown): Promise<AnalyticsOrder | null | { error: string }> {
+  const [stored] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)]], "write");
   if (typeof stored !== "string") return null;
   const order = JSON.parse(stored) as AnalyticsOrder;
   const checked = sanitizeShipment(raw, order.shipment);
@@ -470,7 +469,7 @@ export async function setOrderShipment(orderId: string, raw: unknown): Promise<A
   const { shipment: _previous, ...rest } = order;
   void _previous;
   const updated: AnalyticsOrder = checked.shipment ? { ...rest, shipment: checked.shipment } : rest;
-  const [result] = await redisPipeline([["SET", key(`order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
+  const [result] = await redisPipeline([["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
   return result === "OK" ? updated : null;
 }
 
@@ -478,23 +477,23 @@ export async function setOrderShipment(orderId: string, raw: unknown): Promise<A
  * Saves an admin edit of a site order: the stats record and its encrypted customer details together.
  * "no_key" when ORDER_DATA_KEY is missing (customer details could not be stored encrypted).
  */
-export async function editSiteOrder(orderId: string, edit: OrderEdit): Promise<AnalyticsOrder | null | "no_key"> {
-  const [raw, sealed] = await redisPipeline([["GET", key(`order:${orderId}`)], ["GET", key(`orderdetails:${orderId}`)]], "write");
+export async function editSiteOrder(storeId: StoreId, orderId: string, edit: OrderEdit): Promise<AnalyticsOrder | null | "no_key"> {
+  const [raw, sealed] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)], ["GET", key(storeId, `orderdetails:${orderId}`)]], "write");
   if (typeof raw !== "string") return null;
   const order = JSON.parse(raw) as AnalyticsOrder;
-  const details = typeof sealed === "string" ? openOrderDetails(orderId, sealed) : null;
+  const details = typeof sealed === "string" ? openOrderDetails(storeId, orderId, sealed) : null;
   const result = applyEditToSiteOrder(order, details, edit);
   let updated: AnalyticsOrder = result.order;
   // New pieces on a sold order: their factory cost is taken now.
   if (result.linesChanged && isSaleStatus(updated.status)) {
     const ids = updated.products.map((product) => product.modelId);
-    updated = { ...updated, costSnapshot: snapshotCosts(ids, await productCostsFor(ids)) };
+    updated = { ...updated, costSnapshot: snapshotCosts(ids, await productCostsFor(storeId, ids)) };
   }
-  const newSealed = sealOrderDetails(result.details);
+  const newSealed = sealOrderDetails(storeId, result.details);
   if (!newSealed) return "no_key";
   const [stored] = await redisPipeline([
-    ["SET", key(`order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"],
-    ["SET", key(`orderdetails:${orderId}`), newSealed, "EX", ORDER_DETAILS_TTL_SECONDS],
+    ["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"],
+    ["SET", key(storeId, `orderdetails:${orderId}`), newSealed, "EX", ORDER_DETAILS_TTL_SECONDS],
   ], "write");
   return stored === "OK" ? updated : null;
 }
@@ -513,20 +512,20 @@ function parseHash(result: unknown): DayVisits {
   return fields;
 }
 
-export async function loadReport(days: string[]) {
+export async function loadReport(storeId: StoreId, days: string[]) {
   const fromMs = Date.parse(`${days[0]}T00:00:00Z`) - DAY_MS;
   const toMs = Date.parse(`${days.at(-1)}T00:00:00Z`) + 2 * DAY_MS;
   const [results, counts] = await Promise.all([
     redisPipeline([
-      ...days.map((day) => ["HGETALL", key(`visits:${day}`)]),
-      ...days.map((day) => ["HGETALL", key(`products:${day}`)]),
-      ["ZRANGE", key("orders"), fromMs, toMs, "BYSCORE"],
+      ...days.map((day) => ["HGETALL", key(storeId, `visits:${day}`)]),
+      ...days.map((day) => ["HGETALL", key(storeId, `products:${day}`)]),
+      ["ZRANGE", key(storeId, "orders"), fromMs, toMs, "BYSCORE"],
     ], "read", 5000),
     // Redis classifies PFCOUNT as a write (it may refresh the HyperLogLog's cached count), so the
     // read-only token is refused. They only read data here; these are the reads that need the write token.
     redisPipeline([
-      ["PFCOUNT", ...days.map((day) => key(`visitors:${day}`))],
-      ...FUNNEL_STEPS.map((step) => ["PFCOUNT", ...days.map((day) => key(`funnel:${day}:${step}`))]),
+      ["PFCOUNT", ...days.map((day) => key(storeId, `visitors:${day}`))],
+      ...FUNNEL_STEPS.map((step) => ["PFCOUNT", ...days.map((day) => key(storeId, `funnel:${day}:${step}`))]),
     ], "write", 5000),
   ]);
 
@@ -549,7 +548,7 @@ export async function loadReport(days: string[]) {
   if (adderDays.size > 0) {
     const entries = [...adderDays];
     const adderCounts = await redisPipeline(
-      entries.map(([productId, productDays]) => ["PFCOUNT", ...productDays.map((day) => key(`adders:${day}:${productId}`))]),
+      entries.map(([productId, productDays]) => ["PFCOUNT", ...productDays.map((day) => key(storeId, `adders:${day}:${productId}`))]),
       "write",
       5000,
     );
@@ -559,7 +558,7 @@ export async function loadReport(days: string[]) {
   const orders: AnalyticsOrder[] = [];
   for (let start = 0; start < orderIds.length; start += 200) {
     const chunk = orderIds.slice(start, start + 200);
-    const [values] = await redisPipeline([["MGET", ...chunk.map((id) => key(`order:${id}`))]], "read", 5000);
+    const [values] = await redisPipeline([["MGET", ...chunk.map((id) => key(storeId, `order:${id}`))]], "read", 5000);
     for (const value of (values as (string | null)[]) ?? []) {
       if (typeof value !== "string") continue;
       try {
@@ -580,15 +579,15 @@ export async function loadReport(days: string[]) {
  * quantity-summary version on) or, for older orders, from its encrypted details. Only the fit note
  * is taken from the details; no customer data leaves this function.
  */
-export async function loadAllOrdersForSummary() {
-  const [ids] = await redisPipeline([["ZRANGE", key("orders"), "-inf", "+inf", "BYSCORE"]], "read", 5000);
+export async function loadAllOrdersForSummary(storeId: StoreId) {
+  const [ids] = await redisPipeline([["ZRANGE", key(storeId, "orders"), "-inf", "+inf", "BYSCORE"]], "read", 5000);
   const orderIds = (ids as string[] | null) ?? [];
   const result: { order: AnalyticsOrder; fits: (string | null)[] }[] = [];
   for (let start = 0; start < orderIds.length; start += 200) {
     const chunk = orderIds.slice(start, start + 200);
     const [orders, sealed] = await redisPipeline([
-      ["MGET", ...chunk.map((id) => key(`order:${id}`))],
-      ["MGET", ...chunk.map((id) => key(`orderdetails:${id}`))],
+      ["MGET", ...chunk.map((id) => key(storeId, `order:${id}`))],
+      ["MGET", ...chunk.map((id) => key(storeId, `orderdetails:${id}`))],
     ], "read", 8000);
     chunk.forEach((id, index) => {
       const raw = (orders as (string | null)[] | null)?.[index];
@@ -601,7 +600,7 @@ export async function loadAllOrdersForSummary() {
       }
       const blob = (sealed as (string | null)[] | null)?.[index];
       const detailProducts = typeof blob === "string" && order.products.some((product) => product.fit === undefined)
-        ? openOrderDetails(id, blob)?.products ?? null
+        ? openOrderDetails(storeId, id, blob)?.products ?? null
         : null;
       const fits = order.products.map((product, position) => {
         if (product.fit !== undefined) return product.fit;
@@ -616,18 +615,18 @@ export async function loadAllOrdersForSummary() {
 
 // ── Login throttling ──────────────────────────────────────────────────────
 
-export async function isLoginLocked(ipHash: string) {
-  const [count] = await redisPipeline([["GET", key(`rl:login:${ipHash}`)]], "write");
+export async function isLoginLocked(storeId: StoreId, ipHash: string) {
+  const [count] = await redisPipeline([["GET", key(storeId, `rl:login:${ipHash}`)]], "write");
   return Number(count) >= MAX_LOGIN_FAILURES;
 }
 
-export async function recordLoginFailure(ipHash: string) {
+export async function recordLoginFailure(storeId: StoreId, ipHash: string) {
   await redisPipeline([
-    ["INCR", key(`rl:login:${ipHash}`)],
-    ["EXPIRE", key(`rl:login:${ipHash}`), LOGIN_LOCK_SECONDS, "NX"],
+    ["INCR", key(storeId, `rl:login:${ipHash}`)],
+    ["EXPIRE", key(storeId, `rl:login:${ipHash}`), LOGIN_LOCK_SECONDS, "NX"],
   ], "write");
 }
 
-export async function clearLoginFailures(ipHash: string) {
-  await redisPipeline([["DEL", key(`rl:login:${ipHash}`)]], "write");
+export async function clearLoginFailures(storeId: StoreId, ipHash: string) {
+  await redisPipeline([["DEL", key(storeId, `rl:login:${ipHash}`)]], "write");
 }

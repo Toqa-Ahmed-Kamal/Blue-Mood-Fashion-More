@@ -4,15 +4,16 @@
 //   inventory:moves   HASH  moveId → JSON StockMove (counts, arrivals, adjustments). No customer data.
 //   inventory:target  STR   JSON StockTarget ("عندي كذا قطعة" and when it was set)
 import type { StockMove, StockTarget } from "./inventory.ts";
-import { keyPrefix, redisPipeline } from "./redis.ts";
+import { redisPipeline } from "./redis.ts";
+import { key, type StoreId } from "./store-keys.ts";
 
-const MOVES = () => `${keyPrefix()}inventory:moves`;
-const TARGET = () => `${keyPrefix()}inventory:target`;
+const MOVES = (storeId: StoreId) => key(storeId, "inventory:moves");
+const TARGET = (storeId: StoreId) => key(storeId, "inventory:target");
 /** HASH productId → pieces sold before the system (typed in by the owner; shown to customers only). */
-const SOLD_BEFORE = () => `${keyPrefix()}catalog:soldbefore`;
+const SOLD_BEFORE = (storeId: StoreId) => key(storeId, "catalog:soldbefore");
 
-export async function loadSoldBefore(): Promise<Record<string, number>> {
-  const [flat] = await redisPipeline([["HGETALL", SOLD_BEFORE()]], "read", 5000);
+export async function loadSoldBefore(storeId: StoreId): Promise<Record<string, number>> {
+  const [flat] = await redisPipeline([["HGETALL", SOLD_BEFORE(storeId)]], "read", 5000);
   const list = Array.isArray(flat) ? flat : [];
   const result: Record<string, number> = {};
   for (let index = 0; index + 1 < list.length; index += 2) {
@@ -23,13 +24,13 @@ export async function loadSoldBefore(): Promise<Record<string, number>> {
 }
 
 /** Saves the number (0 / null = remove it), then reads it back. */
-export async function saveSoldBefore(productId: string, count: number | null) {
-  const [, stored] = await redisPipeline([count ? ["HSET", SOLD_BEFORE(), productId, String(count)] : ["HDEL", SOLD_BEFORE(), productId], ["HGET", SOLD_BEFORE(), productId]], "write");
+export async function saveSoldBefore(storeId: StoreId, productId: string, count: number | null) {
+  const [, stored] = await redisPipeline([count ? ["HSET", SOLD_BEFORE(storeId), productId, String(count)] : ["HDEL", SOLD_BEFORE(storeId), productId], ["HGET", SOLD_BEFORE(storeId), productId]], "write");
   return stored === null || stored === undefined ? 0 : Number(stored);
 }
 
-export async function loadStockTarget(): Promise<StockTarget | null> {
-  const [raw] = await redisPipeline([["GET", TARGET()]], "read", 5000);
+export async function loadStockTarget(storeId: StoreId): Promise<StockTarget | null> {
+  const [raw] = await redisPipeline([["GET", TARGET(storeId)]], "read", 5000);
   if (typeof raw !== "string") return null;
   try {
     return JSON.parse(raw) as StockTarget;
@@ -39,13 +40,13 @@ export async function loadStockTarget(): Promise<StockTarget | null> {
 }
 
 /** Saves the total (null = remove it), then reads it back. */
-export async function saveStockTarget(target: StockTarget | null) {
-  const [, stored] = await redisPipeline([target ? ["SET", TARGET(), JSON.stringify(target)] : ["DEL", TARGET()], ["GET", TARGET()]], "write");
+export async function saveStockTarget(storeId: StoreId, target: StockTarget | null) {
+  const [, stored] = await redisPipeline([target ? ["SET", TARGET(storeId), JSON.stringify(target)] : ["DEL", TARGET(storeId)], ["GET", TARGET(storeId)]], "write");
   return typeof stored === "string" ? (JSON.parse(stored) as StockTarget) : null;
 }
 
-export async function loadStockMoves(): Promise<StockMove[]> {
-  const [flat] = await redisPipeline([["HGETALL", MOVES()]], "read", 5000);
+export async function loadStockMoves(storeId: StoreId): Promise<StockMove[]> {
+  const [flat] = await redisPipeline([["HGETALL", MOVES(storeId)]], "read", 5000);
   const list = Array.isArray(flat) ? flat : [];
   const moves: StockMove[] = [];
   for (let index = 1; index < list.length; index += 2) {
@@ -59,12 +60,12 @@ export async function loadStockMoves(): Promise<StockMove[]> {
 }
 
 /** Saves a move and reads it back before reporting success. */
-export async function saveStockMove(move: StockMove) {
-  const [, stored] = await redisPipeline([["HSET", MOVES(), move.id, JSON.stringify(move)], ["HGET", MOVES(), move.id]], "write");
+export async function saveStockMove(storeId: StoreId, move: StockMove) {
+  const [, stored] = await redisPipeline([["HSET", MOVES(storeId), move.id, JSON.stringify(move)], ["HGET", MOVES(storeId), move.id]], "write");
   return typeof stored === "string" ? (JSON.parse(stored) as StockMove) : null;
 }
 
-export async function deleteStockMove(id: string) {
-  const [removed] = await redisPipeline([["HDEL", MOVES(), id]], "write");
+export async function deleteStockMove(storeId: StoreId, id: string) {
+  const [removed] = await redisPipeline([["HDEL", MOVES(storeId), id]], "write");
   return Number(removed) === 1;
 }

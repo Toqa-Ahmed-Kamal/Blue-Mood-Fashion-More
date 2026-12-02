@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 test("orders on a preview deployment: Telegram is skipped before any config is read", () => {
   const route = readFileSync(new URL("../app/api/orders/route.ts", import.meta.url), "utf8");
   assert.match(route, /const isPreviewDeployment = \(\) => process\.env\.VERCEL_ENV === "preview";/);
-  assert.match(route, /const telegramConfig = preview \? null : getTelegramConfig\(\);/, "no Telegram config on preview");
+  assert.match(route, /const telegramConfig = preview \? null : getTelegramConfig\(storeId\);/, "no Telegram config on preview");
   assert.match(route, /if \(telegramConfig\) await sendTelegramMessage\(/, "the message is sent only with a config");
   assert.equal((route.match(/sendTelegramMessage\(/g) ?? []).length, 1, "no other send path");
 });

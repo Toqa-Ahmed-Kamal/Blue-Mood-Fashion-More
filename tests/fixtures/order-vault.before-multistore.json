@@ -1,0 +1,44 @@
+{
+ "note": "Sealed by the pre-multistore lib/order-vault.ts (master e1bf43f) with a TEST-ONLY key. Never a real key or real customer.",
+ "orderDataKey": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+ "orderDetails": {
+  "orderId": "BM-20261101-FIXTURE",
+  "sealed": "v1.kusjUq6l2AE5fH9_.9dfc3093Uh5MMvcA_0XNTg.hgFKLyOetMBDQFIXxrNRkZhTaHb-F_p63s5yQHtzGq9_-F3jcKNXShYcK-2qCoCZhXXB_vKmd3hdb-jvYJuIXrAnV9qFadGZ5IMwN0OKMDeJeNpnXCajXZHB2HNZlGl-grnAn8TC41_bFOoEjp9QqwKi3N9PlE8-Qlr-PxeiYXzccGpOzEJgmMbppeaHUmWyxJbUGBLQbuDuZEqjbEBldJh_6x6cTd4E3IP-5pPk2X2lqk7iXPu6VAN4sBJVKfzmkXykHiLeLEjxXxDzDuwtlnXjZ10DlBhtWPqZGbUg2Ju8YIKoPDnCbyNcVJq9ushbYleSArewOVq1aPtbW3ZcL7fgtKcZ8838EGKSW4POMxL8eAyLlOY6w-HmJmumVhLirNk7q3kset9lIH5InpchCCn7lzJZz20hOV_sgk4DNglEOABf2JwXvPjPKrddD41FSY7AOPDfP0wMtJw_xW7QiarSGVTX",
+  "plain": {
+   "orderId": "BM-20261101-FIXTURE",
+   "createdAt": "2026-11-01T10:00:00.000Z",
+   "customer": {
+    "name": "Test Customer",
+    "phone": "01000000000",
+    "alternatePhone": "",
+    "governorate": "cairo",
+    "area": "Nasr City",
+    "address": "Street 1",
+    "notes": ""
+   },
+   "products": [
+    {
+     "modelId": "p1",
+     "category": "pajama",
+     "quantity": 1,
+     "fit": null
+    }
+   ],
+   "subtotal": 500,
+   "shippingCost": 60,
+   "total": 560,
+   "offerName": ""
+  }
+ },
+ "oldOrder": {
+  "aad": "old:OLD-FIXTURE-1",
+  "sealed": "v1.QqDPu_ielvo8_Ip3.7Dy2iJ-ickOUsXfh5MFqwA.-YBYogZACfXMwbrUKLpW0m90ScyHU-CjM1DSmgpC-gNcy_IKrNiYdgyS8EIPBD65x_OYjtwNU8g7GZ9YVkvkdRqFd_Z9M0dFJLOadd1MQmQ-l7tBhrkt7qmdYM9kvpvSjy_KWbZ_BDqPqORMy_vsQD5BNySH2zeZiysNuzDpc3ctsZQLkCD1RuFhYw",
+  "plain": {
+   "orderId": "OLD-FIXTURE-1",
+   "createdAt": "2026-01-01T00:00:00.000Z",
+   "status": "delivered",
+   "customerName": "Old Customer",
+   "phone": "01111111111"
+  }
+ }
+}

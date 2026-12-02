@@ -1,4 +1,4 @@
-import { can, requireAccess } from "@/lib/admin-users";
+import { can, requireDashboardAccess } from "@/lib/admin-users";
 import { mergeAllOrders } from "@/lib/all-orders";
 import { MAX_DETAILS_PER_REQUEST, loadAllOrdersForSummary, loadOrdersDetails } from "@/lib/analytics-store";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
@@ -7,6 +7,7 @@ import { loadExpenses, loadProductCosts } from "@/lib/finance-store";
 import { loadOldOrders } from "@/lib/old-orders-store";
 import { isOrderVaultConfigured, type OrderDetails } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
+import { storeOf } from "@/lib/platform/store-header";
 import { loadCourierLedger } from "@/lib/couriers-store";
 import { transferredByOrder } from "@/lib/shipment";
 
@@ -16,25 +17,25 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
 
 /** Every order — site and imported Telegram — in one list, with customer details (admin only, decrypted on the server). */
 export async function GET(request: Request) {
-  const access = await requireAccess(request, ["orders", "money"]);
+  const access = await requireDashboardAccess(request, ["orders", "money"]);
   if (access instanceof Response) return access;
   // Profit per order only for who may see the money.
   const showMoney = can(access, "money");
   try {
-    await ensureCustomProducts();
+    await ensureCustomProducts(storeOf(request));
     const vault = isOrderVaultConfigured();
     const [live, old, costs, expenses, ledger] = await Promise.all([
-      loadAllOrdersForSummary(),
-      vault ? loadOldOrders() : Promise.resolve({ orders: [], unreadable: 0 }),
-      loadProductCosts(),
-      loadExpenses(),
-      loadCourierLedger(),
+      loadAllOrdersForSummary(storeOf(request)),
+      vault ? loadOldOrders(storeOf(request)) : Promise.resolve({ orders: [], unreadable: 0 }),
+      loadProductCosts(storeOf(request)),
+      loadExpenses(storeOf(request)),
+      loadCourierLedger(storeOf(request)),
     ]);
     const transferred = transferredByOrder(ledger.transfers);
     const ids = live.map(({ order }) => order.orderId);
     const details: Record<string, OrderDetails | null> = {};
     for (let start = 0; start < ids.length; start += MAX_DETAILS_PER_REQUEST) {
-      Object.assign(details, await loadOrdersDetails(ids.slice(start, start + MAX_DETAILS_PER_REQUEST)));
+      Object.assign(details, await loadOrdersDetails(storeOf(request), ids.slice(start, start + MAX_DETAILS_PER_REQUEST)));
     }
     // Each order's cost, margin, share of its month's expenses and net profit (same rules as الإدارة المالية).
     const money = orderFinance({ live: live.map(({ order }) => order), old: old.orders, costs, expenses, transferred });

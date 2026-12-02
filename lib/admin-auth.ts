@@ -68,7 +68,9 @@ export function isSameOrigin(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin) return false;
   try {
-    return new URL(origin).host === new URL(request.url).host;
+    // Compared with the Host the browser actually sent (each store has its own host); request.url as fallback.
+    const host = (request.headers.get("host") ?? new URL(request.url).host).toLowerCase();
+    return new URL(origin).host.toLowerCase() === host;
   } catch {
     return false;
   }

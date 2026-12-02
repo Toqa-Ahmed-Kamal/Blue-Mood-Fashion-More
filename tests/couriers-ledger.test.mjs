@@ -38,7 +38,10 @@ globalThis.fetch = async (url, init) => {
 const { mergeAllOrders } = await import("../lib/all-orders.ts");
 const { buildFinanceReport, orderFinance } = await import("../lib/finance.ts");
 const { companyTotals, sanitizeCompanyCharge, sanitizeTransfer, shipmentMoney, transferredByOrder } = await import("../lib/shipment.ts");
-const store = await import("../lib/couriers-store.ts");
+const couriers = await import("../lib/couriers-store.ts");
+const { BM_STORE_ID } = await import("../lib/store-keys.ts");
+// Every store function takes the store first; these tests run on Blue Mood.
+const store = Object.fromEntries(Object.entries(couriers).map(([name, fn]) => [name, (...args) => fn(BM_STORE_ID, ...args)]));
 
 const ABAYA = "bm-abaya-002";
 const products = [{ modelId: ABAYA, category: "abayas", quantity: 2, fit: "" }];
@@ -132,7 +135,7 @@ test("a double click (or a retry) on save makes ONE transfer: one ID per window,
   // The route takes the ID from the window and uses the save-once call; the window locks on the first click.
   const route = readFileSync(new URL("../app/api/admin/couriers/transfers/route.ts", import.meta.url), "utf8");
   assert.match(route, /sanitizeTransfer\(body, body\.id\.toLowerCase\(\), new Date\(\)\)/);
-  assert.match(route, /saveCourierTransferOnce\(transfer\)/);
+  assert.match(route, /saveCourierTransferOnce\(storeOf\(request\), transfer\)/);
   const ui = readFileSync(new URL("../components/admin/order-shipment.tsx", import.meta.url), "utf8");
   assert.match(ui, /const transferId = useRef\(crypto\.randomUUID\(\)\);/);
   assert.match(ui, /if \(busy\.current\) return;\s*busy\.current = true;/);
@@ -186,12 +189,12 @@ test("a company charge comes off the net profit once (not per order, not twice)"
 test("transfers and company charges: every API is behind the money permission", () => {
   for (const path of ["ledger/route.ts", "transfers/route.ts", "transfers/[transferId]/route.ts", "charges/route.ts", "charges/[chargeId]/route.ts"]) {
     const text = readFileSync(new URL(`../app/api/admin/couriers/${path}`, import.meta.url), "utf8");
-    assert.match(text, /accessDenied\(request, \["money"\]\)/, path);
+    assert.match(text, /dashboardDenied\(request, \["money"\]\)/, path);
     assert.ok(!/\["orders"\]/.test(text), `${path} has no orders-only gate`);
   }
   // Shipment tracking (the companies table) stays with "orders".
   const companies = readFileSync(new URL("../app/api/admin/couriers/route.ts", import.meta.url), "utf8");
-  assert.match(companies, /accessDenied\(request, \["orders"\]\)/);
+  assert.match(companies, /dashboardDenied\(request, \["orders"\]\)/);
   // The orders list sends each order's transfers only with "money".
   const allOrders = readFileSync(new URL("../app/api/admin/all-orders/route.ts", import.meta.url), "utf8");
   assert.match(allOrders, /showMoney && transferred\[order\.orderId\]/);

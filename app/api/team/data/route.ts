@@ -2,6 +2,7 @@ import { loadBundles } from "@/lib/bundles-store";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { catalog, priceOf, visibleCatalog, type CatalogProduct } from "@/lib/site-data";
 import { json, requireTeam, storageError } from "@/lib/team-api";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -22,8 +23,8 @@ export async function GET(request: Request) {
   const auth = await requireTeam(request);
   if ("response" in auth) return auth.response;
   try {
-    await ensureCustomProducts(true);
-    const bundles = await loadBundles();
+    await ensureCustomProducts(storeOf(request), true);
+    const bundles = await loadBundles(storeOf(request));
     const own = catalog.filter((product) => product.addedBy === "team" && !product.removed);
     // Store products (public anyway) plus the team's own ones waiting for approval, to build bundles from.
     const pickable = [...visibleCatalog, ...own.filter((product) => product.hidden)];

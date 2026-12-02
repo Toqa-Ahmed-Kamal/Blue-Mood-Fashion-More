@@ -7,9 +7,10 @@
 import { backfillOrderDetails } from "./analytics-store.ts";
 import { oldOrderToDetails, type OldOrder } from "./old-orders.ts";
 import { openRecord, sealOrderDetails, sealRecord } from "./order-vault.ts";
-import { keyPrefix, redisPipeline } from "./redis.ts";
+import { redisPipeline } from "./redis.ts";
+import { key, type StoreId } from "./store-keys.ts";
 
-const HASH = () => `${keyPrefix()}oldorders`;
+const HASH = (storeId: StoreId) => key(storeId, "oldorders");
 const aad = (orderId: string) => `old:${orderId}`;
 
 /** Redis accepted the write but the orders are not there when read back. */
@@ -29,35 +30,35 @@ export class VaultNotConfiguredError extends Error {
   }
 }
 
-function seal(order: OldOrder) {
-  const sealed = sealRecord(aad(order.orderId), order);
+function seal(storeId: StoreId, order: OldOrder) {
+  const sealed = sealRecord(storeId, aad(order.orderId), order);
   if (!sealed) throw new VaultNotConfiguredError();
   return sealed;
 }
 
-function open(orderId: string, sealed: unknown) {
+function open(storeId: StoreId, orderId: string, sealed: unknown) {
   if (typeof sealed !== "string") return null;
-  const order = openRecord<OldOrder>(aad(orderId), sealed);
+  const order = openRecord<OldOrder>(storeId, aad(orderId), sealed);
   return order && order.orderId === orderId ? order : null;
 }
 
 /** Every saved old order (decrypted). `unreadable` counts entries the current key cannot open. */
-export async function loadOldOrders(): Promise<{ orders: OldOrder[]; unreadable: number }> {
-  const [flat] = await redisPipeline([["HGETALL", HASH()]], "read", 8000);
+export async function loadOldOrders(storeId: StoreId): Promise<{ orders: OldOrder[]; unreadable: number }> {
+  const [flat] = await redisPipeline([["HGETALL", HASH(storeId)]], "read", 8000);
   const orders: OldOrder[] = [];
   let unreadable = 0;
   const list = Array.isArray(flat) ? flat : [];
   for (let index = 0; index + 1 < list.length; index += 2) {
-    const order = open(String(list[index]), list[index + 1]);
+    const order = open(storeId, String(list[index]), list[index + 1]);
     if (order) orders.push(order);
     else unreadable += 1;
   }
   return { orders: orders.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)), unreadable };
 }
 
-export async function loadOldOrder(orderId: string) {
-  const [sealed] = await redisPipeline([["HGET", HASH(), orderId]], "read");
-  return open(orderId, sealed);
+export async function loadOldOrder(storeId: StoreId, orderId: string) {
+  const [sealed] = await redisPipeline([["HGET", HASH(storeId), orderId]], "read");
+  return open(storeId, orderId, sealed);
 }
 
 /**
@@ -65,37 +66,37 @@ export async function loadOldOrder(orderId: string) {
  * same export twice never duplicates anything. Dashboard orders with the same ID that have no
  * customer details get them filled in from the message.
  */
-export async function importOldOrders(orders: OldOrder[]) {
+export async function importOldOrders(storeId: StoreId, orders: OldOrder[]) {
   if (orders.length === 0) return { imported: [] as string[], duplicates: [] as string[], backfilled: [] as string[], stored: 0, totalSaved: 0 };
-  const sealed = orders.map(seal);
-  const results = await redisPipeline(orders.map((order, index) => ["HSETNX", HASH(), order.orderId, sealed[index]]), "write", 8000);
+  const sealed = orders.map((order) => seal(storeId, order));
+  const results = await redisPipeline(orders.map((order, index) => ["HSETNX", HASH(storeId), order.orderId, sealed[index]]), "write", 8000);
   const imported = orders.filter((_, index) => Number(results[index]) === 1).map((order) => order.orderId);
   const duplicates = orders.filter((_, index) => Number(results[index]) !== 1).map((order) => order.orderId);
 
   // Read back: success is reported only when every order of the batch is really in storage.
-  const present = await redisPipeline(orders.map((order) => ["HEXISTS", HASH(), order.orderId]), "write", 8000);
+  const present = await redisPipeline(orders.map((order) => ["HEXISTS", HASH(storeId), order.orderId]), "write", 8000);
   const missing = orders.filter((_, index) => Number(present[index]) !== 1).map((order) => order.orderId);
   if (missing.length > 0) throw new OldOrdersNotPersistedError(missing);
 
   const details = orders.flatMap((order) => {
     const view = oldOrderToDetails(order);
-    const sealedDetails = view ? sealOrderDetails(view) : null;
+    const sealedDetails = view ? sealOrderDetails(storeId, view) : null;
     return sealedDetails ? [{ orderId: order.orderId, sealed: sealedDetails }] : [];
   });
-  const backfilled = await backfillOrderDetails(details);
-  const [total] = await redisPipeline([["HLEN", HASH()]], "write");
+  const backfilled = await backfillOrderDetails(storeId, details);
+  const [total] = await redisPipeline([["HLEN", HASH(storeId)]], "write");
   return { imported, duplicates, backfilled, stored: orders.length, totalSaved: Number(total) || 0 };
 }
 
 /** Replaces a saved order (edit, status, archive). null when it does not exist. */
-export async function updateOldOrder(order: OldOrder) {
-  const [exists] = await redisPipeline([["HEXISTS", HASH(), order.orderId]], "write");
+export async function updateOldOrder(storeId: StoreId, order: OldOrder) {
+  const [exists] = await redisPipeline([["HEXISTS", HASH(storeId), order.orderId]], "write");
   if (Number(exists) !== 1) return null;
-  await redisPipeline([["HSET", HASH(), order.orderId, seal(order)]], "write");
+  await redisPipeline([["HSET", HASH(storeId), order.orderId, seal(storeId, order)]], "write");
   return order;
 }
 
-export async function deleteOldOrder(orderId: string) {
-  const [removed] = await redisPipeline([["HDEL", HASH(), orderId]], "write");
+export async function deleteOldOrder(storeId: StoreId, orderId: string) {
+  const [removed] = await redisPipeline([["HDEL", HASH(storeId), orderId]], "write");
   return Number(removed) === 1;
 }

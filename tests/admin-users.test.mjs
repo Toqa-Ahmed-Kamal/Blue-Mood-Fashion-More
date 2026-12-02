@@ -5,7 +5,6 @@ process.env.ADMIN_SESSION_SECRET = "u".repeat(40);
 
 import { createAdminSessionToken } from "../lib/admin-auth.ts";
 import {
-  OWNER_ACCESS,
   accessFromTokens,
   can,
   checkPassword,
@@ -66,11 +65,16 @@ test("user sessions: signed, expire, and stop working after a new password or tu
 });
 
 test("the owner's session is everything; no session is nothing; sections are checked one by one", async () => {
-  assert.deepEqual(await accessFromTokens(createAdminSessionToken(), null), OWNER_ACCESS);
-  assert.equal(await accessFromTokens("v1.1.bad", null), null);
-  assert.equal(await accessFromTokens(null, "u1.bad"), null);
+  const owner = await accessFromTokens("bm", { admin: createAdminSessionToken() });
+  assert.equal(owner.owner, true);
+  assert.equal(owner.storeId, "bm");
+  assert.equal(owner.via, "legacy");
+  assert.deepEqual(owner.permissions, ["orders", "stock", "products", "money", "marketing"]);
+  assert.equal(await accessFromTokens("bm", { admin: "v1.1.bad" }), null);
+  assert.equal(await accessFromTokens("bm", { user: "u1.bad" }), null);
+  assert.equal(await accessFromTokens("teststore00001", { admin: createAdminSessionToken() }), null, "Blue Mood's shared password is not a login anywhere else");
   const staff = { owner: false, name: "منى", username: "mona", userId: "0123456789abcdef", permissions: ["orders"] };
   assert.equal(can(staff, "orders"), true);
   assert.equal(can(staff, "money"), false);
-  assert.equal(can(OWNER_ACCESS, "money"), true);
+  assert.equal(can(owner, "money"), true);
 });

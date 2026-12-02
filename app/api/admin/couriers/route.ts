@@ -1,8 +1,9 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { loadCourierCompanies, saveCourierCompany } from "@/lib/couriers-store";
 import { RedisUnavailableError } from "@/lib/redis";
 import { sameCompany, sanitizeCourierCompany } from "@/lib/shipment";
+import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
 
@@ -15,10 +16,10 @@ function storageError(error: unknown, action: string) {
 
 /** The shipping companies table. */
 export async function GET(request: Request) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await dashboardDenied(request, ["orders"]);
   if (denied) return denied;
   try {
-    return json(200, { success: true, companies: await loadCourierCompanies() });
+    return json(200, { success: true, companies: await loadCourierCompanies(storeOf(request)) });
   } catch (error) {
     return storageError(error, "load");
   }
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
 
 /** Adds a company. Body: { name, phone?, note?, self? }. */
 export async function POST(request: Request) {
-  const denied = await accessDenied(request, ["orders"]);
+  const denied = await dashboardDenied(request, ["orders"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   let body: unknown;
@@ -38,9 +39,9 @@ export async function POST(request: Request) {
   const company = sanitizeCourierCompany(body, crypto.randomUUID(), new Date());
   if ("error" in company) return json(400, { success: false, error: { code: "INVALID_COMPANY", message: company.error } });
   try {
-    const existing = await loadCourierCompanies();
+    const existing = await loadCourierCompanies(storeOf(request));
     if (existing.some((item) => sameCompany(item.name, company.name))) return json(409, { success: false, error: { code: "DUPLICATE", message: "الشركة دي موجودة في الجدول." } });
-    const saved = await saveCourierCompany(company);
+    const saved = await saveCourierCompany(storeOf(request), company);
     return saved ? json(200, { success: true, company: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });
   } catch (error) {
     return storageError(error, "add");

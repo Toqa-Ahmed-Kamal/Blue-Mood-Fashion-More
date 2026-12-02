@@ -3,9 +3,10 @@
 // AES-256-GCM with ORDER_DATA_KEY (32 random bytes, base64url — `npm run admin:order-key`).
 // The order ID is bound as additional authenticated data, so a sealed blob cannot be
 // moved onto another order. Without the key nothing personal is stored (fails closed).
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 import type { OrderRecord } from "./order-record.ts";
+import { isBm, STORE_ID_PATTERN, type StoreId } from "./store-keys.ts";
 
 const VERSION = "v1";
 
@@ -15,7 +16,7 @@ export type OrderDetails = Omit<OrderRecord, "attribution"> & {
   importedFrom?: "telegram";
 };
 
-function vaultKey() {
+function masterKey() {
   const raw = process.env.ORDER_DATA_KEY?.trim();
   if (!raw) return null;
   try {
@@ -26,8 +27,22 @@ function vaultKey() {
   }
 }
 
+const STORE_KEY_SALT = Buffer.from("platform:order-vault:v1");
+
+/**
+ * The key one store's customer data is sealed with. Blue Mood keeps ORDER_DATA_KEY itself (everything it
+ * already stored stays readable); every other store gets its own key, derived with HKDF-SHA256 from
+ * ORDER_DATA_KEY and the store ID, so one store's blobs can never be opened with another store's key.
+ */
+export function storeVaultKey(storeId: StoreId): Buffer | null {
+  const master = masterKey();
+  if (!master || !STORE_ID_PATTERN.test(storeId)) return null;
+  if (isBm(storeId)) return master;
+  return Buffer.from(hkdfSync("sha256", master, STORE_KEY_SALT, Buffer.from(`store:${storeId}`), 32));
+}
+
 export function isOrderVaultConfigured() {
-  return vaultKey() !== null;
+  return masterKey() !== null;
 }
 
 export function orderDetailsOf(order: OrderRecord): OrderDetails {
@@ -37,8 +52,8 @@ export function orderDetailsOf(order: OrderRecord): OrderDetails {
 }
 
 /** Encrypts any JSON value bound to `aad` → `v1.<iv>.<tag>.<ciphertext>`, or null without a valid key. */
-export function sealRecord(aad: string, value: unknown): string | null {
-  const key = vaultKey();
+export function sealRecord(storeId: StoreId, aad: string, value: unknown): string | null {
+  const key = storeVaultKey(storeId);
   if (!key) return null;
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
@@ -48,8 +63,8 @@ export function sealRecord(aad: string, value: unknown): string | null {
 }
 
 /** Decrypts a blob sealed for `aad`. Returns null for a wrong key, tampering or a blob sealed for another record. */
-export function openRecord<T>(aad: string, sealed: string): T | null {
-  const key = vaultKey();
+export function openRecord<T>(storeId: StoreId, aad: string, sealed: string): T | null {
+  const key = storeVaultKey(storeId);
   if (!key) return null;
   const [version, iv, tag, ciphertext] = sealed.split(".");
   if (version !== VERSION || !iv || !tag || !ciphertext) return null;
@@ -65,12 +80,12 @@ export function openRecord<T>(aad: string, sealed: string): T | null {
 }
 
 /** Encrypted `v1.<iv>.<tag>.<ciphertext>`, or null when ORDER_DATA_KEY is missing or invalid. The order ID is the AAD. */
-export function sealOrderDetails(details: OrderDetails): string | null {
-  return sealRecord(details.orderId, details);
+export function sealOrderDetails(storeId: StoreId, details: OrderDetails): string | null {
+  return sealRecord(storeId, details.orderId, details);
 }
 
 /** Decrypts a sealed blob for `orderId`. Returns null for a wrong key, tampering or another order's blob. */
-export function openOrderDetails(orderId: string, sealed: string): OrderDetails | null {
-  const details = openRecord<OrderDetails>(orderId, sealed);
+export function openOrderDetails(storeId: StoreId, orderId: string, sealed: string): OrderDetails | null {
+  const details = openRecord<OrderDetails>(storeId, orderId, sealed);
   return details && details.orderId === orderId ? details : null;
 }

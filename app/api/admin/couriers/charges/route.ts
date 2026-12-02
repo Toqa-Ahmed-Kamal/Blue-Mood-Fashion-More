@@ -1,7 +1,8 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { accessDenied } from "@/lib/admin-users";
+import { dashboardDenied } from "@/lib/admin-users";
 import { saveCompanyCharge } from "@/lib/couriers-store";
 import { RedisUnavailableError } from "@/lib/redis";
+import { storeOf } from "@/lib/platform/store-header";
 import { sanitizeCompanyCharge } from "@/lib/shipment";
 
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
  * Body: { company, kind, amount, date: YYYY-MM-DD, note? }. Comes off what the company owes and off the net profit.
  */
 export async function POST(request: Request) {
-  const denied = await accessDenied(request, ["money"]);
+  const denied = await dashboardDenied(request, ["money"]);
   if (denied) return denied;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
   let body: unknown;
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
   const charge = sanitizeCompanyCharge(body, crypto.randomUUID(), new Date());
   if ("error" in charge) return json(400, { success: false, error: { code: "INVALID_CHARGE", message: charge.error } });
   try {
-    const saved = await saveCompanyCharge(charge);
+    const saved = await saveCompanyCharge(storeOf(request), charge);
     return saved ? json(200, { success: true, charge: saved }) : json(502, { success: false, error: { code: "NOT_PERSISTED", message: "تعذر تأكيد الحفظ. يرجى المحاولة مرة أخرى." } });
   } catch (error) {
     console.error("[admin] company charge save failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
