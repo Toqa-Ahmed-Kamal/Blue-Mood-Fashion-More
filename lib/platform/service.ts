@@ -15,6 +15,9 @@ export function useServiceRepos(repos: Repos | null) {
   reposProvider = repos ? () => repos : () => getRepos();
 }
 
+/** Reads for the platform screens (same repositories as the writes below). */
+export const platformRepos = () => reposProvider();
+
 export async function createStore(input: CreateStoreInput, actor: Actor) {
   const result = await reposProvider().stores.create(input, actor);
   // A host that was looked up before it existed is cached as "unknown" for a minute: drop that.

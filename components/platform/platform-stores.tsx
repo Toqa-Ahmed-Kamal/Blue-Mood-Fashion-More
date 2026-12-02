@@ -1,0 +1,324 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import type { StoreRow } from "@/lib/platform/admin-api";
+import { fillText, platformTexts as t, storeTexts } from "@/messages/ar";
+
+type Plan = { id: string; name: string };
+type Props = { adminName: string; initialStores: StoreRow[]; plans: Plan[]; loadError: string | null };
+type ApiBody = { success?: boolean; error?: { message?: string } } & Record<string, unknown>;
+
+const STATUSES = ["trial", "active", "suspended", "expired"] as const;
+const dateFormat = new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Cairo" });
+const showDate = (iso: string | null) => (iso ? dateFormat.format(new Date(iso)) : null);
+/** yyyy-mm-dd in Cairo, for <input type="date">. */
+const inputDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) : "");
+
+async function call(url: string, method: string, body?: object): Promise<{ ok: boolean; body: ApiBody }> {
+  try {
+    const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const parsed = ((await response.json().catch(() => null)) ?? {}) as ApiBody;
+    return { ok: response.ok && parsed.success === true, body: parsed };
+  } catch {
+    return { ok: false, body: { error: { message: storeTexts.serviceUnavailable } } };
+  }
+}
+const errorOf = (body: ApiBody) => body.error?.message ?? storeTexts.serviceUnavailable;
+
+/** The super admin's screen: the stores list, "new store", and a panel per store. */
+export function PlatformStores({ adminName, initialStores, plans, loadError }: Props) {
+  const router = useRouter();
+  const [stores, setStores] = useState(initialStores);
+  const [search, setSearch] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; link: string | null } | null>(null);
+
+  const replace = (store: StoreRow) => setStores((list) => list.map((item) => (item.id === store.id ? store : item)));
+  const term = search.trim().toLowerCase();
+  const shown = term ? stores.filter((store) => store.name.toLowerCase().includes(term) || store.slug.includes(term) || store.hosts.some((host) => host.includes(term))) : stores;
+
+  async function signOut() {
+    await fetch("/api/platform/logout", { method: "POST" }).catch(() => undefined);
+    router.replace("/platform/login");
+    router.refresh();
+  }
+
+  return (
+    <main className="platform-page">
+      <header className="platform-header">
+        <div>
+          <h1>{t.title}</h1>
+          <p className="neutral-muted">{fillText(t.signedInAs, { name: adminName })}</p>
+        </div>
+        <button type="button" className="neutral-link" onClick={signOut}>{t.signOut}</button>
+      </header>
+
+      {loadError && <p className="neutral-error" role="alert">{loadError}</p>}
+
+      {notice && (
+        <section className="platform-notice" role="status">
+          <p>{notice.text}</p>
+          {notice.link && <OneTimeLink url={notice.link} />}
+          <button type="button" className="neutral-button" onClick={() => setNotice(null)}>{t.done}</button>
+        </section>
+      )}
+
+      <div className="platform-toolbar">
+        <input type="search" placeholder={t.search} value={search} onChange={(event) => setSearch(event.target.value)} aria-label={t.search} />
+        {!creating && <button type="button" className="neutral-button" onClick={() => setCreating(true)}>{t.newStore}</button>}
+      </div>
+
+      {creating && (
+        <CreateStoreForm
+          plans={plans}
+          onCancel={() => setCreating(false)}
+          onCreated={(store, link, ownerExisted) => {
+            setStores((list) => [store, ...list]);
+            setCreating(false);
+            setNotice({ text: `${fillText(t.created, { name: store.name })}${ownerExisted ? ` ${t.ownerExisted}` : ""}`, link });
+          }}
+        />
+      )}
+
+      <p className="neutral-muted">{fillText(t.storesCount, { count: stores.length })}</p>
+      {stores.length === 0 && !loadError && <p className="platform-empty">{t.noStores}</p>}
+
+      <ul className="platform-list">
+        {shown.map((store) => (
+          <li key={store.id} className="platform-store">
+            <StoreSummary store={store} open={openId === store.id} onToggle={() => setOpenId(openId === store.id ? null : store.id)} />
+            {openId === store.id && <StorePanel store={store} plans={plans} onChange={replace} />}
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
+function StatusBadge({ store }: { store: StoreRow }) {
+  return <span className={`platform-badge platform-badge-${store.effectiveStatus}`}>{t.status[store.effectiveStatus]}</span>;
+}
+
+function periodText(store: StoreRow) {
+  // A suspended store keeps showing the date it had (trial end, or paid-until).
+  if (store.status === "trial" || (!store.currentPeriodEnd && store.trialEndsAt)) return store.trialEndsAt ? fillText(t.trialEndsOn, { date: showDate(store.trialEndsAt)! }) : t.noEnd;
+  return store.currentPeriodEnd ? fillText(t.paidUntilOn, { date: showDate(store.currentPeriodEnd)! }) : t.noEnd;
+}
+
+function StoreSummary({ store, open, onToggle }: { store: StoreRow; open: boolean; onToggle: () => void }) {
+  return (
+    <div className="platform-summary">
+      <span className="platform-dot" style={{ background: store.accentColor ?? "var(--brand)" }} aria-hidden="true" />
+      <div className="platform-summary-main">
+        <strong>{store.name}</strong>
+        <span className="neutral-muted" dir="ltr">{store.hosts[0] ?? store.slug}</span>
+        <span className="neutral-muted">{periodText(store)}</span>
+      </div>
+      <StatusBadge store={store} />
+      <button type="button" className="platform-secondary" aria-expanded={open} onClick={onToggle}>{open ? t.close : t.manage}</button>
+    </div>
+  );
+}
+
+function OneTimeLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="platform-link-box">
+      <strong>{t.linkTitle}</strong>
+      <p className="neutral-muted">{t.linkHint}</p>
+      <input readOnly dir="ltr" value={url} onFocus={(event) => event.currentTarget.select()} aria-label={t.linkTitle} />
+      <button
+        type="button"
+        className="platform-secondary"
+        onClick={() => navigator.clipboard?.writeText(url).then(() => setCopied(true)).catch(() => undefined)}
+      >
+        {copied ? t.copied : t.copy}
+      </button>
+    </div>
+  );
+}
+
+function CreateStoreForm({ plans, onCancel, onCreated }: { plans: Plan[]; onCancel: () => void; onCreated: (store: StoreRow, link: string | null, ownerExisted: boolean) => void }) {
+  const [form, setForm] = useState({ name: "", slug: "", host: "", planId: plans[0]?.id ?? "", start: "trial", trialDays: "14", currentPeriodEnd: "", accentColor: "#1f6feb", ownerName: "", ownerEmail: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (field: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [field]: event.target.value });
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    const trial = form.start === "trial";
+    const { ok, body } = await call("/api/platform/stores", "POST", {
+      name: form.name,
+      slug: form.slug,
+      host: form.host,
+      planId: form.planId,
+      trialDays: trial ? Number(form.trialDays) : null,
+      currentPeriodEnd: trial ? null : form.currentPeriodEnd || null,
+      accentColor: form.accentColor,
+      ownerName: form.ownerName,
+      ownerEmail: form.ownerEmail,
+    });
+    setBusy(false);
+    if (ok) onCreated(body.store as StoreRow, (body.setPasswordUrl as string | null) ?? null, body.ownerExisted === true);
+    else setError(errorOf(body));
+  }
+
+  return (
+    <form className="platform-card neutral-form" onSubmit={submit}>
+      <h2>{t.newStore}</h2>
+      <div className="platform-grid">
+        <label>{t.storeName}<input required value={form.name} onChange={set("name")} /></label>
+        <label>
+          {t.slug}
+          <input required dir="ltr" pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={3} maxLength={40} value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value.toLowerCase() })} />
+          <small className="neutral-muted">{t.slugHint}</small>
+        </label>
+        <label className="platform-wide">
+          {t.host}
+          <input required dir="ltr" placeholder="rose-shop.vercel.app" value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") })} />
+          <small className="neutral-muted">{t.hostHint}</small>
+        </label>
+        <label>
+          {t.plan}
+          <select required value={form.planId} onChange={set("planId")}>
+            {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+          </select>
+        </label>
+        <label>{t.accentColor}<input type="color" value={form.accentColor} onChange={set("accentColor")} /></label>
+        <label>
+          {t.start}
+          <select value={form.start} onChange={set("start")}>
+            <option value="trial">{t.startTrial}</option>
+            <option value="paid">{t.startPaid}</option>
+          </select>
+        </label>
+        {form.start === "trial" ? (
+          <label>{t.trialDays}<input type="number" min={1} max={365} required value={form.trialDays} onChange={set("trialDays")} /></label>
+        ) : (
+          <label>{t.paidUntil}<input type="date" required value={form.currentPeriodEnd} onChange={set("currentPeriodEnd")} /></label>
+        )}
+        <label>{t.ownerName}<input required value={form.ownerName} onChange={set("ownerName")} /></label>
+        <label>
+          {t.ownerEmail}
+          <input type="email" required dir="ltr" value={form.ownerEmail} onChange={set("ownerEmail")} />
+          <small className="neutral-muted">{t.ownerHint}</small>
+        </label>
+      </div>
+      {error && <p className="neutral-error" role="alert">{error}</p>}
+      <div className="platform-actions">
+        <button type="submit" className="neutral-button" disabled={busy}>{busy ? t.creating : t.create}</button>
+        <button type="button" className="platform-secondary" onClick={onCancel} disabled={busy}>{t.cancel}</button>
+      </div>
+    </form>
+  );
+}
+
+function StorePanel({ store, plans, onChange }: { store: StoreRow; plans: Plan[]; onChange: (store: StoreRow) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [details, setDetails] = useState({ name: store.name, planId: store.planId, status: store.status, trialEndsAt: inputDate(store.trialEndsAt), currentPeriodEnd: inputDate(store.currentPeriodEnd), accentColor: store.accentColor ?? "#1f6feb" });
+  const [days, setDays] = useState("30");
+  const [newHost, setNewHost] = useState("");
+
+  async function act(url: string, method: string, body: object) {
+    setBusy(true);
+    setError(null);
+    const result = await call(url, method, body);
+    setBusy(false);
+    if (!result.ok) {
+      setError(errorOf(result.body));
+      return false;
+    }
+    const updated = result.body.store as StoreRow;
+    onChange(updated);
+    setDetails({ name: updated.name, planId: updated.planId, status: updated.status, trialEndsAt: inputDate(updated.trialEndsAt), currentPeriodEnd: inputDate(updated.currentPeriodEnd), accentColor: updated.accentColor ?? "#1f6feb" });
+    return true;
+  }
+  const storeUrl = `/api/platform/stores/${encodeURIComponent(store.id)}`;
+  const set = (field: keyof typeof details) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setDetails({ ...details, [field]: event.target.value });
+
+  async function enterAsOwner() {
+    setBusy(true);
+    setError(null);
+    const result = await call(`${storeUrl}/impersonate`, "POST");
+    setBusy(false);
+    if (result.ok && typeof result.body.url === "string") window.open(result.body.url, "_blank", "noopener");
+    else setError(result.body.error && (result.body.error as { code?: string }).code === "NO_HOST" ? t.noHost : errorOf(result.body));
+  }
+
+  return (
+    <div className="platform-panel">
+      <p className="neutral-muted">
+        {t.owners}: {store.owners.map((owner) => `${owner.name} (${owner.email})`).join("، ") || "—"}
+      </p>
+
+      <div className="platform-actions">
+        {store.hosts[0] && <a className="platform-secondary" href={`https://${store.hosts[0]}`} target="_blank" rel="noopener noreferrer">{t.open}</a>}
+        <button type="button" className="platform-secondary" onClick={enterAsOwner} disabled={busy}>{t.enterAsOwner}</button>
+        {store.status === "suspended" ? (
+          <button type="button" className="platform-secondary" disabled={busy} onClick={() => act(storeUrl, "PATCH", { status: store.currentPeriodEnd || !store.trialEndsAt ? "active" : "trial" })}>{t.activate}</button>
+        ) : (
+          <button type="button" className="platform-danger" disabled={busy} onClick={() => window.confirm(fillText(t.confirmSuspend, { name: store.name })) && act(storeUrl, "PATCH", { status: "suspended" })}>{t.suspend}</button>
+        )}
+      </div>
+
+      <form className="platform-inline" onSubmit={(event) => { event.preventDefault(); act(storeUrl, "PATCH", { extendDays: Number(days) }); }}>
+        <label>{t.renewDays}<input type="number" min={1} max={3650} required value={days} onChange={(event) => setDays(event.target.value)} /></label>
+        <button type="submit" className="neutral-button" disabled={busy}>{t.renew}</button>
+        <small className="neutral-muted">{t.renewHint}</small>
+      </form>
+
+      <form
+        className="neutral-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          act(storeUrl, "PATCH", { name: details.name, planId: details.planId, status: details.status, trialEndsAt: details.trialEndsAt || null, currentPeriodEnd: details.currentPeriodEnd || null, accentColor: details.accentColor });
+        }}
+      >
+        <h3>{t.details}</h3>
+        <div className="platform-grid">
+          <label>{t.storeName}<input required value={details.name} onChange={set("name")} /></label>
+          <label>
+            {t.plan}
+            <select value={details.planId} onChange={set("planId")}>
+              {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+            </select>
+          </label>
+          <label>
+            {t.statusLabel}
+            <select value={details.status} onChange={set("status")}>
+              {STATUSES.map((status) => <option key={status} value={status}>{t.status[status]}</option>)}
+            </select>
+          </label>
+          <label>{t.accentColor}<input type="color" value={details.accentColor} onChange={set("accentColor")} /></label>
+          <label>{t.trialEnds}<input type="date" value={details.trialEndsAt} onChange={set("trialEndsAt")} /></label>
+          <label>{t.paidUntil}<input type="date" value={details.currentPeriodEnd} onChange={set("currentPeriodEnd")} /></label>
+        </div>
+        <button type="submit" className="neutral-button" disabled={busy}>{busy ? t.saving : t.save}</button>
+      </form>
+
+      <div>
+        <h3>{t.hosts}</h3>
+        <ul className="platform-hosts">
+          {store.hosts.map((host) => (
+            <li key={host}>
+              <span dir="ltr">{host}</span>
+              <button type="button" className="neutral-link" disabled={busy} onClick={() => window.confirm(fillText(t.confirmRemoveHost, { host })) && act(`${storeUrl}/hosts`, "DELETE", { host })}>{t.removeHost}</button>
+            </li>
+          ))}
+        </ul>
+        <form className="platform-inline" onSubmit={async (event) => { event.preventDefault(); if (await act(`${storeUrl}/hosts`, "POST", { host: newHost })) setNewHost(""); }}>
+          <input dir="ltr" required placeholder="shop.example.com" value={newHost} onChange={(event) => setNewHost(event.target.value.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""))} aria-label={t.addHost} />
+          <button type="submit" className="platform-secondary" disabled={busy}>{t.addHost}</button>
+        </form>
+      </div>
+
+      {error && <p className="neutral-error" role="alert">{error}</p>}
+    </div>
+  );
+}
