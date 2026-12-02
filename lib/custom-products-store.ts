@@ -195,9 +195,10 @@ export async function ensureCustomProducts(storeId: StoreId, force = false) {
     setProductEdits(edits);
     setOfferLimited(offerLimitedFromCosts(Object.values(costs)));
     setChristmasLimited(christmasLimitedFromCosts(Object.values(costs)));
-    setOfferExcluded(offerExcludedFromCosts(Object.values(costs)));
     setBundles(bundles);
     setCustomProducts(products);
+    // After the added products are in the catalog, so an added pajama gets the pajama limit.
+    setOfferExcluded(offerExcludedFromCosts(Object.values(costs)));
     setSoldOut(soldOut, autoSoldOut);
     setBigSize(bigSize);
     setPriceOverrides(prices);
@@ -253,7 +254,10 @@ export async function loadCustomProductsForPage(storeId: StoreId): Promise<{ pro
   ]);
   // The store does not need to know why a product is out: the admin's switch and the inventory both count.
   const out = [...new Set([...(Array.isArray(soldOut) ? soldOut : []), ...(Array.isArray(autoSoldOut) ? autoSoldOut : [])].map(String))];
-  return { products: parseList(products), soldOut: out, prices: parsePrices(prices), wasPrices: parseWasPrices(wasPrices), stats: parseStats(stats), bigSize: Array.isArray(bigSize) ? bigSize.map(String) : [], edits: parseEdits(edits), offerLimited: offerLimitedFromCosts(parseCosts(costs)), christmasLimited: christmasLimitedFromCosts(parseCosts(costs)), offerExcluded: offerExcludedFromCosts(parseCosts(costs)), bundles: parseBundles(bundles).filter((bundle) => bundle.status === "live") };
+  const list = parseList(products);
+  const addedCategory = new Map(list.map((product) => [product.id, product.category]));
+  const categoryOf = (id: string) => addedCategory.get(id) ?? findProduct(id)?.category;
+  return { products: list, soldOut: out, prices: parsePrices(prices), wasPrices: parseWasPrices(wasPrices), stats: parseStats(stats), bigSize: Array.isArray(bigSize) ? bigSize.map(String) : [], edits: parseEdits(edits), offerLimited: offerLimitedFromCosts(parseCosts(costs)), christmasLimited: christmasLimitedFromCosts(parseCosts(costs)), offerExcluded: offerExcludedFromCosts(parseCosts(costs), categoryOf), bundles: parseBundles(bundles).filter((bundle) => bundle.status === "live") };
 }
 
 /** Saves a product (and its photo when given), then reads it back before reporting success. */

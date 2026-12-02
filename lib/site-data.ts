@@ -28,7 +28,7 @@ export type CatalogProduct = {
   pending?: true;
   /** The owner approved it at least once (it may be in orders: never deleted, only hidden). */
   approved?: true;
-  /** Removed by the team account after it was approved: hidden, kept for past orders. */
+  /** Deleted (by the owner from the dashboard, or by the team after approval): hidden, kept for past orders. */
   removed?: true;
 };
 
@@ -261,7 +261,8 @@ export function setCustomProducts(products: readonly CatalogProduct[]) {
 
 // ── Edits of built-in products from the admin (stored in Redis): name, description, size, hidden ──
 // The code's version is kept, so an edit can be undone and a removed edit brings the original back.
-export type ProductEdit = { name?: string; imageAlt?: string; maxWeightKg?: number | null; hidden?: boolean };
+/** `deleted`: removed from the dashboard by the owner — off the store and the products table, kept for past orders. */
+export type ProductEdit = { name?: string; imageAlt?: string; maxWeightKg?: number | null; hidden?: boolean; deleted?: true };
 const originals = catalog.slice(0, BUILT_IN_COUNT).map((product) => ({ ...product }));
 const editedIds = new Set<string>();
 
@@ -283,6 +284,10 @@ export function applyProductEdit(product: CatalogProduct, edit: ProductEdit | un
   else if (typeof edit.maxWeightKg === "number") next.maxWeightKg = edit.maxWeightKg;
   if (edit.hidden === true) next.hidden = true;
   else if (edit.hidden === false) delete next.hidden;
+  if (edit.deleted) {
+    next.hidden = true;
+    next.removed = true;
+  }
   return next;
 }
 
@@ -527,9 +532,11 @@ export function offerLimitedFromCosts(costs: readonly { productId?: unknown; cos
   return costs.filter((item) => typeof item.productId === "string" && item.cost === OFFER_LIMITED_COST).map((item) => item.productId as string).toSorted();
 }
 
-// ── Offer rule (never shown to customers): a piece whose factory price is 270 or more is not offered in the
-// winter offer at all (sold singly only). IDs from the factory prices, like the rule above. ──
+// ── Offer rule (never shown to customers): a pajama whose factory price is 250 or more, or any other piece
+// whose factory price is 270 or more, is not offered in any offer at all (sold singly only). IDs from the
+// factory prices, like the rule above. ──
 export const OFFER_EXCLUDED_MIN_COST = 270;
+export const PAJAMA_OFFER_EXCLUDED_MIN_COST = 250;
 const offerExcludedIds = new Set<string>();
 
 export function setOfferExcluded(ids: readonly string[]) {
@@ -537,14 +544,27 @@ export function setOfferExcluded(ids: readonly string[]) {
   for (const id of ids) offerExcludedIds.add(id);
 }
 
-/** A piece that can't be picked in the winter offer. */
+/** A piece that can't be picked in an offer. */
 export function isOfferExcluded(product: CatalogProduct | undefined) {
   return product !== undefined && offerExcludedIds.has(product.id);
 }
 
-/** Product IDs whose factory price is 270 or more. */
-export function offerExcludedFromCosts(costs: readonly { productId?: unknown; cost?: unknown }[]) {
-  return costs.filter((item) => typeof item.productId === "string" && typeof item.cost === "number" && item.cost >= OFFER_EXCLUDED_MIN_COST).map((item) => item.productId as string).toSorted();
+/**
+ * Product IDs kept out of the offers: pajamas from 250, anything else from 270. `categoryOf` tells a pajama
+ * (the built-in catalog and the added products); an ID it does not know uses the general 270 limit.
+ */
+export function offerExcludedFromCosts(
+  costs: readonly { productId?: unknown; cost?: unknown }[],
+  categoryOf: (id: string) => CatalogCategory | undefined = (id) => findProduct(id)?.category,
+) {
+  return costs
+    .filter((item) => {
+      if (typeof item.productId !== "string" || typeof item.cost !== "number") return false;
+      const min = categoryOf(item.productId) === "winter-pajamas" ? PAJAMA_OFFER_EXCLUDED_MIN_COST : OFFER_EXCLUDED_MIN_COST;
+      return item.cost >= min;
+    })
+    .map((item) => item.productId as string)
+    .toSorted();
 }
 
 // ── Offer rule for عرض الكريسماس (never shown to customers): at most one pajama whose factory price is above

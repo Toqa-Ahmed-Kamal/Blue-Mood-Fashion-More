@@ -152,12 +152,28 @@ test("an offer holds only one pajama with a factory price of 220 (the others are
   assert.ok("cart" in offer(pajamas.slice(0, 4)));
 });
 
+test("a pajama with a factory price of 250 or more is kept out of every offer; other pieces from 270", async () => {
+  const { offerExcludedFromCosts, setOfferExcluded } = await import("../lib/site-data.ts");
+  const ids = offerExcludedFromCosts([
+    { productId: pajamas[0], cost: 250 },
+    { productId: pajamas[1], cost: 249 },
+    { productId: blankets[0], cost: 260 },
+    { productId: blankets[1], cost: 270 },
+  ]);
+  assert.deepEqual(ids, [pajamas[0], blankets[1]].toSorted());
+  setOfferExcluded(ids);
+  assert.equal(resolveCart({ offer: { offerId: "four-pajamas", productIds: [pajamas[0], ...pajamas.slice(2, 5)] } }).error, "INVALID_BUNDLE", "winter offer");
+  assert.equal(resolveCart({ offer: { offerId: "christmas-three-pajamas", productIds: [pajamas[0], ...pajamas.slice(2, 4)] } }).error, "INVALID_BUNDLE", "christmas offer");
+  assert.ok("cart" in resolveCart({ items: [{ productId: pajamas[0], quantity: 1 }] }), "still sold singly");
+  setOfferExcluded([]);
+});
+
 test("a piece with a factory price of 270 or more is kept out of the offer, but still sold singly", async () => {
   const { offerExcludedFromCosts, setOfferExcluded } = await import("../lib/site-data.ts");
   const ids = offerExcludedFromCosts([
     { productId: pajamas[0], cost: 270 },
     { productId: pajamas[1], cost: 300 },
-    { productId: pajamas[2], cost: 269 },
+    { productId: blankets[2], cost: 269 },
     { productId: pajamas[3], cost: null },
   ]);
   assert.deepEqual(ids, [pajamas[0], pajamas[1]].toSorted());
