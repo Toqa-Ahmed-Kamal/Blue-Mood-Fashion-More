@@ -22,6 +22,22 @@
 
 مفاتيح Redis بتاعة المنصة متقسمة لوحدها حسب البيئة تحت `bm:{prod|preview|dev}:v1:platform:`.
 
+## 1.2) الإعداد من المتصفح (من غير أوامر على الجهاز)
+
+بديل لـ `migrate` + `seed` على prod، لو مش عايزة تشغّلي أوامر:
+
+1. في Vercel: Storage ← Create ← Neon (Free) ← Connect للمشروع، والبيئة **Production**. ده بيضيف `DATABASE_URL`.
+2. في Vercel ← Settings ← Environment Variables، على **Production**:
+   - `PLATFORM_HOSTS` = العنوان اللي هتفتحي منه اللوحة. ممكن يكون نفس عنوان البلو مود (`blue-mood-fashion-more.vercel.app`): المسارات اللي بتبدأ بـ `/platform` بس هي اللي بتروح للوحة.
+   - `PLATFORM_SETUP_KEY` = كلمة سر طويلة (16 حرف على الأقل) تكتبيها في صفحة الإعداد.
+3. Deployments ← آخر deploy ← Redeploy.
+4. افتحي `https://<PLATFORM_HOSTS>/platform/setup`، واكتبي المفتاح واسمك وبريدك وباسورد (10 حروف على الأقل).
+   الصفحة بتطبّق المايجريشنز، وبتسجّل البلو مود وعناوين `BM_HOSTS`، وبتعمل حساب مسؤول المنصة.
+5. بعد ما الإعداد يخلص، الصفحة بتقفل لوحدها، وبعدها الدخول بيكون من `/platform/login`. ممكن تمسحي `PLATFORM_SETUP_KEY` بعدها.
+
+- المفتاح الغلط بيتحسب زي الدخول الغلط: 5 مرات في 15 دقيقة وبعدها بيتقفل.
+- الصفحة بتشتغل بس على `PLATFORM_HOSTS`، وبترد 404 على أي عنوان تاني.
+
 ## 1.5) شاشة إدارة المتاجر (`/platform`)
 
 - `PLATFORM_HOSTS` في Vercel: العنوان اللي هتفتحي منه الشاشة (مثلًا `platform-xyz.vercel.app`). الشاشة بترد 404 على أي عنوان تاني، ومنها على عنوان البلو مود.

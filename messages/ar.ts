@@ -136,6 +136,25 @@ export const platformTexts = {
   activate: "تفعيل",
   details: "البيانات",
   noHost: "المتجر ليس له عنوان. يلزم إضافة عنوان أولًا.",
+  setup: {
+    title: "الإعداد الأول للمنصة",
+    intro: "هذه الخطوة تتم مرة واحدة: تجهيز قاعدة البيانات وإنشاء حساب مسؤول المنصة. بعدها تُغلق هذه الصفحة.",
+    noDatabase: "قاعدة البيانات غير مربوطة بعد. يلزم ربط قاعدة Neon من Vercel (Storage) ثم إعادة النشر (Redeploy).",
+    noKey: "مفتاح الإعداد غير موجود. يلزم إضافة متغير PLATFORM_SETUP_KEY في إعدادات Vercel (16 حرفًا على الأقل) ثم إعادة النشر (Redeploy).",
+    done: "تم الإعداد من قبل. يمكن الدخول من صفحة الدخول.",
+    goToLogin: "الذهاب لصفحة الدخول",
+    key: "مفتاح الإعداد",
+    keyHint: "نفس القيمة المحفوظة في Vercel باسم",
+    name: "اسم المسؤول",
+    passwordHint: "10 أحرف على الأقل.",
+    confirmPassword: "تأكيد كلمة المرور",
+    passwordMismatch: "كلمتا المرور غير متطابقتين.",
+    submit: "بدء الإعداد",
+    working: "جارٍ الإعداد… قد يستغرق دقيقة",
+    success: "تم الإعداد بنجاح. يمكن الدخول الآن بالبريد وكلمة المرور.",
+    wrongKey: "مفتاح الإعداد غير صحيح.",
+    failed: "تعذر إكمال الإعداد. لم يتغير شيء، ويمكن المحاولة مرة أخرى.",
+  },
 } as const;
 
 export const fillText = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));

@@ -7,6 +7,10 @@ if (process.env.VERCEL_ENV === "production" && !(process.env.BM_HOSTS ?? "").spl
 }
 
 const nextConfig: NextConfig = {
+  // The one-time setup (/platform/setup) applies the SQL migrations at runtime: ship the drizzle/ folder with it.
+  outputFileTracingIncludes: {
+    "/api/platform/setup": ["./drizzle/**/*"],
+  },
   experimental: {
     // Two root layouts (Blue Mood's and the neutral one): unmatched URLs use app/global-not-found.tsx.
     globalNotFound: true,
