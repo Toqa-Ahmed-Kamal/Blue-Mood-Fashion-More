@@ -5,7 +5,7 @@ import { setPriceClock } from "../lib/site-data.ts";
 // Prices go up after the offer countdown: tests use a fixed time before it.
 setPriceClock(() => Date.parse("2026-11-20T12:00:00+02:00"));
 
-import { areaOptions, courierCollection, courierText, filterCounts, governorateOptions, matchesFilter, matchesPlace, matchesSearch, mergeAllOrders, placeKey } from "../lib/all-orders.ts";
+import { areaOptions, courierCollection, courierText, filterCounts, governorateOptions, matchesCompany, matchesFilter, matchesPlace, matchesSearch, mergeAllOrders, placeKey } from "../lib/all-orders.ts";
 import { applyCourierStep, isSaleStatus, parseCourierChange } from "../lib/analytics-report.ts";
 import { buildFinanceReport } from "../lib/finance.ts";
 import { sanitizeOldOrder } from "../lib/old-orders.ts";
@@ -261,4 +261,12 @@ test("filters together: several statuses, each step has / has not, dates and off
   assert.equal(offerKindOf({ offerName: "عرض الشتاء: ٤ بيجامات شتوية" }), "winter");
   assert.equal(offerKindOf({ offerName: "بدون عرض — قطع منفردة" }), "none");
   assert.deepEqual(countValues(["a", "", "b", "a"]), [{ value: "a", count: 2 }, { value: "b", count: 1 }]);
+});
+
+test("shipping company filter: any, one company (spaces and letter case aside), or orders with no company yet", () => {
+  const box = (company) => ({ shipment: company === null ? null : { company, tracking: "", charges: [], collected: null, collectedAt: null } });
+  const bosta = box("Bosta  Express"), jt = box("J&T"), blank = box(""), none = box(null);
+  assert.deepEqual([bosta, jt, blank, none].map((order) => matchesCompany(order, "")), [true, true, true, true]);
+  assert.deepEqual([bosta, jt, blank, none].map((order) => matchesCompany(order, "bosta express")), [true, false, false, false]);
+  assert.deepEqual([bosta, jt, blank, none].map((order) => matchesCompany(order, "none")), [false, false, true, true]);
 });

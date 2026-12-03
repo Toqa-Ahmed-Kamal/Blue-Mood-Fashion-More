@@ -329,7 +329,7 @@ test("without the money permission the APIs hide the order's money (gain include
 
 test("without the money permission the screens show tracking only: no balances, gain, transfers or company charges", () => {
   const dashboard = readFileSync(new URL("../components/admin/analytics-dashboard.tsx", import.meta.url), "utf8");
-  assert.match(dashboard, /<CouriersTab showMoney=\{has\("money"\)\} \/>/);
+  assert.match(dashboard, /<CouriersTab showMoney=\{has\("money"\)\} OrderWindow=\{OrderWindow\} \/>/);
   const ui = readFileSync(new URL("../components/admin/order-shipment.tsx", import.meta.url), "utf8");
   const tab = ui.slice(ui.indexOf("export function CouriersTab"));
   for (const gated of [

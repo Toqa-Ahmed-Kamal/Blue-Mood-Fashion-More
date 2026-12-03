@@ -19,7 +19,7 @@ import {
   YAxis,
 } from "recharts";
 
-import { AllOrdersTab } from "@/components/admin/all-orders";
+import { AllOrdersTab, OrderWindow } from "@/components/admin/all-orders";
 import { CouriersTab } from "@/components/admin/order-shipment";
 import { ContactsTab } from "@/components/admin/contacts";
 import { ChartsTab } from "@/components/admin/charts";
@@ -445,7 +445,7 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
             {tab === "charts" && has("money") && <ChartsTab />}
             {navItems.length === 0 && <p className="admin-note">مفيش أقسام مفتوحالك لسه. اطلبي من صاحبة المتجر تختارلك الأقسام.</p>}
             {tab === "all" && has("orders") && <AllOrdersTab showMoney={has("money")} />}
-            {tab === "couriers" && has("orders") && <CouriersTab showMoney={has("money")} />}
+            {tab === "couriers" && has("orders") && <CouriersTab showMoney={has("money")} OrderWindow={OrderWindow} />}
       {tab === "contacts" && has("orders") && <ContactsTab />}
             {tab === "traffic" && report && <TrafficTab report={report} />}
             {tab === "journey" && report && <JourneyTab report={report} />}

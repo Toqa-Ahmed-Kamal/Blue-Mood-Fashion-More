@@ -370,6 +370,14 @@ export function areaOptions(orders: Pick<UnifiedOrder, "governorate" | "area">[]
   });
 }
 
+/** Shipping company filter: "" = any, "none" = no company chosen yet, else that company (same name, spaces and case aside). */
+export function matchesCompany(order: Pick<UnifiedOrder, "shipment">, company: string) {
+  if (!company) return true;
+  const name = order.shipment?.company ?? "";
+  if (company === "none") return name === "";
+  return name.replace(/\s+/g, " ").trim().toLowerCase() === company.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 /** "" = any. "none" for the area = orders of that governorate without an area. */
 export function matchesPlace(order: Pick<UnifiedOrder, "governorate" | "area">, governorate: string, area: string) {
   if (governorate && placeKey(order.governorate) !== governorate) return false;

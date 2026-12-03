@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { ArrowDownToLine, Check, Plus, Receipt, RefreshCw, Trash2, Truck, X } from "lucide-react";
 
 import type { UnifiedOrder } from "@/lib/all-orders";
@@ -885,70 +885,18 @@ function LedgerLists({ company, ledger, onChanged, onError }: { company: string;
   );
 }
 
-/** One order's details in a window in the middle of the screen (from the company's orders list): read only. */
-function OrderDetailsDialog({ order, showMoney, onClose }: { order: UnifiedOrder; showMoney: boolean; onClose: () => void }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
-  const value = shipmentMoney(order);
-  const place = [order.governorate, order.area, order.address].filter(Boolean).join(" — ");
-  // Pieces given back, per product (a return names the product, not the size).
-  const returned = new Map<string, number>();
-  for (const item of order.returns) returned.set(item.modelId, (returned.get(item.modelId) ?? 0) + item.quantity);
-  return (
-    <dialog ref={dialogRef} className="admin-dialog order-shipment-dialog couriers-order-dialog" dir="rtl" aria-labelledby="couriers-order-title" onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className="admin-dialog-inner">
-        <header className="admin-dialog-head">
-          <div>
-            <h2 id="couriers-order-title"><span className="mono" dir="ltr">{order.orderId}</span></h2>
-            <p className="admin-muted"><span className={`ship-stage ${value.stage}`}>{stageLabel(value.stage)}</span> · {cairoTime(order.createdAt)}{order.source === "telegram" ? " · أوردر قديم (تليجرام)" : ""}</p>
-          </div>
-          <button type="button" className="admin-icon-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button>
-        </header>
-        <div className="admin-dialog-body">
-          <section className="admin-detail">
-            <h3>العميلة</h3>
-            {!order.hasCustomer ? <p className="admin-muted">بيانات العميلة مش متسجلة للأوردر ده.</p> : (
-              <dl className="couriers-order-facts">
-                <div><dt>الاسم</dt><dd>{order.customerName || "—"}</dd></div>
-                <div><dt>الرقم</dt><dd>{order.phone ? <a href={`tel:${order.phone.replace(/\D/g, "")}`} dir="ltr">{order.phone}</a> : "—"}</dd></div>
-                {order.alternatePhone && <div><dt>رقم تاني</dt><dd><a href={`tel:${order.alternatePhone.replace(/\D/g, "")}`} dir="ltr">{order.alternatePhone}</a></dd></div>}
-                <div><dt>العنوان</dt><dd>{place || "—"}</dd></div>
-                {order.notes && <div><dt>ملاحظات</dt><dd className="wrap">{order.notes}</dd></div>}
-              </dl>
-            )}
-          </section>
-          <section className="admin-detail">
-            <h3>المنتجات{order.offerName ? <small className="admin-muted"> · {order.offerName}</small> : null}</h3>
-            {order.products.length === 0 ? <p className="admin-muted">مفيش منتجات متسجلة.</p> : (
-              <ul className="couriers-order-products">
-                {order.products.map((product, index) => {
-                  const back = order.products.findIndex((other) => other.modelId === product.modelId) === index ? returned.get(product.modelId) ?? 0 : 0;
-                  return <li key={`${product.modelId}-${product.size}-${index}`}><span>{product.name}{product.size ? ` · مقاس ${product.size}` : ""} × {product.quantity}{back > 0 && <small className="admin-negative"> (رجع {back})</small>}</span>{product.unitPrice !== null && <span>{formatEGP(product.unitPrice * product.quantity)}</span>}</li>;
-                })}
-              </ul>
-            )}
-            <dl className="couriers-order-facts">
-              <div><dt>الشحن</dt><dd>{order.shippingCost === null ? "—" : formatEGP(order.shippingCost)}</dd></div>
-              <div><dt>الإجمالي</dt><dd><strong>{order.total === null ? formatEGP(order.value) : formatEGP(order.total)}</strong></dd></div>
-              {order.deposit && <div><dt>عربون</dt><dd>{formatEGP(order.deposit.amount)}</dd></div>}
-              <div><dt>بتحصّله الشركة</dt><dd>{value.stage === "returned" || value.stage === "cancelled" ? "—" : formatEGP(value.collection)}</dd></div>
-            </dl>
-          </section>
-          <section className="admin-detail">
-            <h3>الشحن</h3>
-            <ShipmentBox order={order} showMoney={showMoney} />
-          </section>
-        </div>
-        <footer className="admin-dialog-actions actions">
-          <button type="button" onClick={onClose}>إغلاق</button>
-        </footer>
-      </div>
-    </dialog>
-  );
-}
+/**
+ * The window that opens on an order of the company's list: the full card of "كل الأوردرات" (every button, the money
+ * box). It lives in all-orders.tsx and is handed in by the dashboard, so this file does not import that one back.
+ */
+export type OrderWindowProps = {
+  orderId: string;
+  orders: UnifiedOrder[];
+  showMoney: boolean;
+  onClose: () => void;
+  onOrdersChange: (update: (current: UnifiedOrder[] | null) => UnifiedOrder[] | null) => void;
+  onReload: () => void;
+};
 
 /** "شركات الشحن": per company, orders by stage, what it kept, owes, paid and what is left; the orders still open. */
 /**
@@ -956,7 +904,7 @@ function OrderDetailsDialog({ order, showMoney, onClose }: { order: UnifiedOrder
  * the company. Without it the page is shipment tracking only (companies, stages, orders) and the typed "collected"
  * field, as before.
  */
-export function CouriersTab({ showMoney = true }: { showMoney?: boolean }) {
+export function CouriersTab({ showMoney = true, OrderWindow }: { showMoney?: boolean; OrderWindow?: ComponentType<OrderWindowProps> }) {
   const router = useRouter();
   const [orders, setOrders] = useState<UnifiedOrder[] | null>(null);
   const [error, setError] = useState("");
@@ -964,7 +912,7 @@ export function CouriersTab({ showMoney = true }: { showMoney?: boolean }) {
   const [company, setCompany] = useState<string | null>(null);
   const [busyId, setBusyId] = useState("");
   const [editing, setEditing] = useState<UnifiedOrder | null>(null);
-  const [viewing, setViewing] = useState<UnifiedOrder | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const [ledger, setLedger] = useState<Ledger>({ transfers: [], charges: [] });
   const [transferOpen, setTransferOpen] = useState(false);
   const [companyChargeOpen, setCompanyChargeOpen] = useState(false);
@@ -1095,7 +1043,7 @@ export function CouriersTab({ showMoney = true }: { showMoney?: boolean }) {
                       return (
                       <Fragment key={order.orderId}>
                       <tr>
-                        <td><button type="button" className="link mono couriers-order-link" dir="ltr" aria-label={`تفاصيل الأوردر ${order.orderId}`} onClick={() => setViewing(order)}>{order.orderId}</button>{order.shipment?.tracking && <small className="admin-muted"> #{order.shipment.tracking}</small>}</td>
+                        <td><button type="button" className="link mono couriers-order-link" dir="ltr" aria-label={`تفاصيل الأوردر ${order.orderId}`} onClick={() => setViewing(order.orderId)}>{order.orderId}</button>{order.shipment?.tracking && <small className="admin-muted"> #{order.shipment.tracking}</small>}</td>
                         <td>{order.customerName || "—"}</td>
                         <td><span className={`ship-stage ${value.stage}`}>{stageLabel(value.stage)}</span></td>
                         {showMoney && <><td>{value.stage === "returned" || value.stage === "cancelled" ? "—" : formatEGP(value.collection)}</td>
@@ -1121,7 +1069,7 @@ export function CouriersTab({ showMoney = true }: { showMoney?: boolean }) {
         </>
       )}
       {showMoney && transferOpen && selected !== null && <TransferDialog company={selected} rows={rows} openCharges={ledger.charges.filter((charge) => charge.company === selected && !effects.closed.has(charge.id))} onClose={() => setTransferOpen(false)} onSaved={() => { setTransferOpen(false); void load(); }} />}
-      {viewing && <OrderDetailsDialog order={viewing} showMoney={showMoney} onClose={() => setViewing(null)} />}
+      {viewing && orders && OrderWindow && <OrderWindow orderId={viewing} orders={orders} showMoney={showMoney} onClose={() => setViewing(null)} onOrdersChange={setOrders} onReload={() => void load()} />}
       {editing && (
         <ShipmentDialog
           order={editing}

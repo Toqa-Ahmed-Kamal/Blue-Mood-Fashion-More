@@ -1,14 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BadgeCheck, Check, CheckCircle2, Copy, Package, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
 
 import { OrderEditDialog } from "@/components/admin/order-edit-dialog";
 import { ReturnsBox, ReturnsDialog } from "@/components/admin/order-returns";
-import { ShipmentBox, ShipmentDialog } from "@/components/admin/order-shipment";
+import { ShipmentBox, ShipmentDialog, type OrderWindowProps } from "@/components/admin/order-shipment";
 import { WhatsAppLink, WhatsAppMenu } from "@/components/admin/whatsapp-link";
-import { MARGIN_PRESETS, NET_PROFIT_PRESETS, ORDER_FACTS, ORDER_SHORTCUTS, STATUS_CHOICES, areaOptions, countValues, courierCollection, courierText, governorateOptions, matchesChoice, matchesHours, matchesMargin, matchesNetProfit, matchesPlace, matchesReason, matchesSearch, matchesTime, offerKindOf, withEdit, type FactChoice, type MarginRange, type OrderFact, type ReasonFilter, type UnifiedOrder } from "@/lib/all-orders";
+import { MARGIN_PRESETS, NET_PROFIT_PRESETS, ORDER_FACTS, ORDER_SHORTCUTS, STATUS_CHOICES, areaOptions, countValues, courierCollection, courierText, governorateOptions, matchesChoice, matchesHours, matchesMargin, matchesNetProfit, matchesPlace, matchesReason, matchesSearch, matchesTime, matchesCompany, offerKindOf, withEdit, type FactChoice, type MarginRange, type OrderFact, type ReasonFilter, type UnifiedOrder } from "@/lib/all-orders";
 import { CANCEL_REASONS, isCancelReason, type CancelReason, type CourierStep, type OrderStatus } from "@/lib/analytics-report";
 import { confirmationMessage, orderMessage, unavailableMessage, weightMessage, whatsappChatUrl } from "@/lib/customer-whatsapp";
 import { formatEGP } from "@/lib/format";
@@ -65,11 +65,9 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
   const [netMin, setNetMin] = useState("");
   const [netMax, setNetMax] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  // Shipping company: its name, "none" (no company yet) or "" (any).
+  const [courierCompany, setCourierCompany] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [busyId, setBusyId] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [returningId, setReturningId] = useState<string | null>(null);
-  const [shippingId, setShippingId] = useState<string | null>(null);
   const resetPage = () => setLimit(PAGE_SIZE);
 
   const load = useCallback(async () => {
@@ -118,9 +116,12 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
   const areaMissing = base.filter((order) => matchesPlace(order, governorate, "none")).length;
   const trafficSources = useMemo(() => countValues(base.map((order) => order.trafficSource)), [base]);
   const campaigns = useMemo(() => countValues(base.map((order) => order.campaign)), [base]);
+  const companies = useMemo(() => countValues(base.map((order) => order.shipment?.company ?? "")), [base]);
+  const noCompany = base.filter((order) => !order.shipment?.company).length;
   // Every filter except status and steps (those show their own counts on the chips).
   const scoped = useMemo(() => base.filter((order) =>
-    matchesPlace(order, governorate, area)
+    matchesCompany(order, courierCompany)
+    && matchesPlace(order, governorate, area)
     && matchesTime(order, dateFrom, dateTo)
     && matchesHours(order, hourFrom, hourTo)
     && (!trafficSource || order.trafficSource === trafficSource)
@@ -128,18 +129,17 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
     && (!offerKind || offerKindOf(order) === offerKind)
     && matchesSearch(order, query)
     && matchesMargin(order, marginRange)
-    && matchesNetProfit(order, netRange)), [base, governorate, area, dateFrom, dateTo, hourFrom, hourTo, trafficSource, campaign, offerKind, query, marginRange, netRange]);
+    && matchesNetProfit(order, netRange)), [base, courierCompany, governorate, area, dateFrom, dateTo, hourFrom, hourTo, trafficSource, campaign, offerKind, query, marginRange, netRange]);
   const netActive = netRange.min !== null || netRange.max !== null;
   const marginActive = marginRange.min !== null || marginRange.max !== null || netActive;
   const cancelledOnly = statuses.length > 0 && statuses.every((status) => status === "cancelled");
   const rows = scoped.filter((order) => matchesChoice(order, statuses, facts) && (!cancelledOnly || matchesReason(order, reason)));
   const shown = rows.slice(0, limit);
-  const editing = editingId ? orders?.find((order) => order.orderId === editingId) ?? null : null;
-  const returning = returningId ? orders?.find((order) => order.orderId === returningId) ?? null : null;
+  const actions = useOrderActions({ orders, setOrders, reload: () => void load(), setError, showMoney });
   const statusCount = (status: OrderStatus) => scoped.filter((order) => order.status === status && matchesChoice(order, [], facts)).length;
   const factCount = (fact: OrderFact, wanted: boolean) => scoped.filter((order) => matchesChoice(order, statuses, { ...facts, [fact]: wanted })).length;
   const activeCount = statuses.length + Object.values(facts).filter((value) => value !== undefined).length
-    + [query.trim(), dateFrom || dateTo, hourFrom || hourTo, trafficSource, campaign, offerKind, governorate, area, source, marginPreset, netPreset, cancelledOnly ? reason : ""].filter(Boolean).length;
+    + [query.trim(), dateFrom || dateTo, hourFrom || hourTo, trafficSource, campaign, offerKind, courierCompany, governorate, area, source, marginPreset, netPreset, cancelledOnly ? reason : ""].filter(Boolean).length;
 
   function toggleStatus(status: OrderStatus) {
     setStatuses((current) => (current.includes(status) ? current.filter((item) => item !== status) : [...current, status]));
@@ -165,58 +165,9 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
   }
   function clearAll() {
     setStatuses([]); setFacts({}); setReason(""); setSource(""); setQuery("");
-    setDateFrom(""); setDateTo(""); setHourFrom(""); setHourTo(""); setTrafficSource(""); setCampaign(""); setOfferKind("");
+    setDateFrom(""); setDateTo(""); setHourFrom(""); setHourTo(""); setTrafficSource(""); setCampaign(""); setOfferKind(""); setCourierCompany("");
     setGovernorate(""); setArea(""); setMarginPreset(""); setMarginMin(""); setMarginMax(""); setNetPreset(""); setNetMin(""); setNetMax("");
     resetPage();
-  }
-
-  /** Sends a status or deposit change to the right API (site order or imported Telegram order), then updates the row. */
-  async function change(order: UnifiedOrder, body: { status?: OrderStatus; deposit?: number | null; courier?: { step: CourierStep; done: boolean }; cancelReason?: CancelReason | null }) {
-    setBusyId(order.orderId);
-    setError("");
-    try {
-      const url = order.source === "site" ? `/api/admin/orders/${order.orderId}` : `/api/admin/old-orders/${order.orderId}`;
-      const payload = order.source === "site" && body.status ? { status: body.status, confirmedValue: null } : body;
-      const response = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      if (response.status === 401) {
-        router.replace("/admin/login");
-        return;
-      }
-      const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.success) {
-        setError(result?.error?.message ?? "مقدرناش نحفظ.");
-        return;
-      }
-      const saved = result.order as { status?: OrderStatus; deposit?: UnifiedOrder["deposit"]; courier?: UnifiedOrder["courier"]; cancelReason?: CancelReason | null };
-      // A new status changes the order's profit and its month's expense share: fetch the numbers again.
-      if (body.status) void load();
-      setOrders((current) => current?.map((item) => item.orderId === order.orderId
-        ? {
-          ...item,
-          ...(saved.status ? { status: saved.status } : body.status ? { status: body.status } : {}),
-          ...("deposit" in body ? { deposit: saved.deposit ?? null } : {}),
-          ...("courier" in body ? { courier: saved.courier ?? null } : {}),
-          ...("cancelReason" in body ? { cancelReason: saved.cancelReason ?? null } : {}),
-        }
-        : item) ?? null);
-    } catch {
-      setError("مفيش اتصال. جربي تاني.");
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  function askDeposit(order: UnifiedOrder) {
-    const answer = window.prompt(`مبلغ الديبوزيت لتأكيد حجز ${order.orderId} (ج.م) — سيبيها فاضية لإلغاء الديبوزيت:`, order.deposit ? String(order.deposit.amount) : "");
-    if (answer === null) return;
-    const digits = answer.replace(/[^\d.]/g, "");
-    void change(order, { deposit: digits ? Number(digits) : null });
-  }
-
-  function removeDeposit(order: UnifiedOrder) {
-    if (!order.deposit) return;
-    if (!window.confirm(`تشيلي الديبوزيت (${formatEGP(order.deposit.amount)}) من ${order.orderId}؟`)) return;
-    void change(order, { deposit: null });
   }
 
   return (
@@ -308,6 +259,13 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
               {OFFER_KINDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </label>
+          <label className="orders-field"><span>شركة الشحن</span>
+            <select value={courierCompany} onChange={(event) => { setCourierCompany(event.target.value); resetPage(); }} aria-label="شركة الشحن">
+              <option value="">كل الشركات</option>
+              {companies.map((item) => <option key={item.value} value={item.value}>{item.value} ({item.count})</option>)}
+              {noCompany > 0 && <option value="none">من غير شركة ({noCompany})</option>}
+            </select>
+          </label>
           <label className="orders-field"><span>مصدر الزيارة</span>
             <select value={trafficSource} onChange={(event) => { setTrafficSource(event.target.value); resetPage(); }} aria-label="مصدر الزيارة">
               <option value="">كل المصادر</option>
@@ -382,11 +340,84 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
       {orders && rows.length === 0 && <p className="admin-muted empty">مفيش أوردرات بالاختيار ده.</p>}
 
       <div className="admin-orders">
-        {shown.map((order) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} />)}
+        {shown.map((order) => actions.card(order))}
       </div>
       {rows.length > shown.length && (
         <button type="button" className="admin-more" onClick={() => setLimit((current) => current + PAGE_SIZE)}>اعرضي {Math.min(PAGE_SIZE, rows.length - shown.length)} أوردر كمان ({rows.length - shown.length} باقيين)</button>
       )}
+      {actions.dialogs}
+      <p className="admin-muted small">أوردرات الموقع والأوردرات القديمة من تيليجرام في مكان واحد، وكل أوردر مرة واحدة. أي تغيير هنا (الحالة أو الديبوزيت أو تعديل المنتجات) بيتحفظ في نفس الأوردر وبيظهر في باقي الأقسام والحسابات.</p>
+    </section>
+  );
+}
+
+type OrdersUpdate = (update: (current: UnifiedOrder[] | null) => UnifiedOrder[] | null) => void;
+
+/**
+ * Everything an order card can do (status, deposit, steps, cancel reason, edit, returns, shipping) and the windows
+ * it opens, for any list of orders: "كل الأوردرات" and the order window of "شركات الشحن" share it.
+ */
+function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { orders: UnifiedOrder[] | null; setOrders: OrdersUpdate; reload: () => void; setError: (message: string) => void; showMoney: boolean }) {
+  const router = useRouter();
+  const [busyId, setBusyId] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [returningId, setReturningId] = useState<string | null>(null);
+  const [shippingId, setShippingId] = useState<string | null>(null);
+  const editing = editingId ? orders?.find((order) => order.orderId === editingId) ?? null : null;
+  const returning = returningId ? orders?.find((order) => order.orderId === returningId) ?? null : null;
+
+  /** Sends a status or deposit change to the right API (site order or imported Telegram order), then updates the row. */
+  async function change(order: UnifiedOrder, body: { status?: OrderStatus; deposit?: number | null; courier?: { step: CourierStep; done: boolean }; cancelReason?: CancelReason | null }) {
+    setBusyId(order.orderId);
+    setError("");
+    try {
+      const url = order.source === "site" ? `/api/admin/orders/${order.orderId}` : `/api/admin/old-orders/${order.orderId}`;
+      const payload = order.source === "site" && body.status ? { status: body.status, confirmedValue: null } : body;
+      const response = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      if (response.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        setError(result?.error?.message ?? "مقدرناش نحفظ.");
+        return;
+      }
+      const saved = result.order as { status?: OrderStatus; deposit?: UnifiedOrder["deposit"]; courier?: UnifiedOrder["courier"]; cancelReason?: CancelReason | null };
+      // A new status changes the order's profit and its month's expense share: fetch the numbers again.
+      if (body.status) void reload();
+      setOrders((current) => current?.map((item) => item.orderId === order.orderId
+        ? {
+          ...item,
+          ...(saved.status ? { status: saved.status } : body.status ? { status: body.status } : {}),
+          ...("deposit" in body ? { deposit: saved.deposit ?? null } : {}),
+          ...("courier" in body ? { courier: saved.courier ?? null } : {}),
+          ...("cancelReason" in body ? { cancelReason: saved.cancelReason ?? null } : {}),
+        }
+        : item) ?? null);
+    } catch {
+      setError("مفيش اتصال. جربي تاني.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  function askDeposit(order: UnifiedOrder) {
+    const answer = window.prompt(`مبلغ الديبوزيت لتأكيد حجز ${order.orderId} (ج.م) — سيبيها فاضية لإلغاء الديبوزيت:`, order.deposit ? String(order.deposit.amount) : "");
+    if (answer === null) return;
+    const digits = answer.replace(/[^\d.]/g, "");
+    void change(order, { deposit: digits ? Number(digits) : null });
+  }
+
+  function removeDeposit(order: UnifiedOrder) {
+    if (!order.deposit) return;
+    if (!window.confirm(`تشيلي الديبوزيت (${formatEGP(order.deposit.amount)}) من ${order.orderId}؟`)) return;
+    void change(order, { deposit: null });
+  }
+
+  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} />;
+  const dialogs = (
+    <>
       {shippingId && orders?.some((order) => order.orderId === shippingId) && (
         <ShipmentDialog
           order={orders.find((order) => order.orderId === shippingId)!}
@@ -398,7 +429,7 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
             setShippingId(null);
             // Shown at once; the reload brings the order's new net profit.
             setOrders((current) => current?.map((item) => (item.orderId === id ? { ...item, shipment } : item)) ?? null);
-            void load();
+            reload();
           }}
         />
       )}
@@ -410,7 +441,7 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
             setReturningId(null);
             // Shown at once; the reload brings the order's new value and profit.
             setOrders((current) => current?.map((item) => (item.orderId === returning.orderId ? { ...item, value: Math.max(0, item.value + returnedAmount(item.returns) - returnedAmount(returns)), returns } : item)) ?? null);
-            void load();
+            reload();
           }}
         />
       )}
@@ -422,12 +453,42 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
             setEditingId(null);
             // Shown at once; the reload then brings the stored copy (and keeps every total in step).
             setOrders((current) => current?.map((item) => (item.orderId === editing.orderId ? withEdit(item, edit) : item)) ?? null);
-            void load();
+            reload();
           }}
         />
       )}
-      <p className="admin-muted small">أوردرات الموقع والأوردرات القديمة من تيليجرام في مكان واحد، وكل أوردر مرة واحدة. أي تغيير هنا (الحالة أو الديبوزيت أو تعديل المنتجات) بيتحفظ في نفس الأوردر وبيظهر في باقي الأقسام والحسابات.</p>
-    </section>
+    </>
+  );
+  return { card, dialogs };
+}
+
+/** "شركات الشحن": one order in a window in the middle of the screen, the same card as "كل الأوردرات" (every button). */
+export function OrderWindow({ orderId, orders, showMoney, onClose, onOrdersChange, onReload }: OrderWindowProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState("");
+  const actions = useOrderActions({ orders, setOrders: onOrdersChange, reload: onReload, setError, showMoney });
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+  const order = orders.find((item) => item.orderId === orderId);
+  return (
+    <>
+    {/* Only its own close: the edit / returns / shipping windows opened from it close on their own. */}
+    <dialog ref={dialogRef} className="admin-dialog couriers-order-dialog order-window" dir="rtl" aria-label={`الأوردر ${orderId}`} onClose={(event) => { if (event.target === event.currentTarget) onClose(); }} onCancel={(event) => { if (event.target !== event.currentTarget) event.stopPropagation(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="admin-dialog-inner">
+        <header className="admin-dialog-head">
+          <h2><span className="mono" dir="ltr">{orderId}</span></h2>
+          <button type="button" className="admin-icon-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button>
+        </header>
+        <div className="admin-dialog-body">
+          {error && <p className="admin-error" role="alert">{error}</p>}
+          {order ? <div className="admin-orders">{actions.card(order)}</div> : <p className="admin-muted">الأوردر ده مش موجود.</p>}
+        </div>
+      </div>
+    </dialog>
+    {actions.dialogs}
+    </>
   );
 }
 
