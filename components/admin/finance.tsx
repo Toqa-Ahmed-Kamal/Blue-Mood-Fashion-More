@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Calculator, CircleSlash, ImageOff, ImagePlus, PackageCheck, Pencil, Plus, RefreshCw, RotateCcw, Save, Trash2, X } from "lucide-react";
 
 import { directSaleMoney, isPersonalTake, type DirectSale } from "@/lib/direct-sales";
-import { EXPENSE_CATEGORIES, offerPiecePrice, pricingRows, type Expense, type ExpenseCategory, type FinanceReport } from "@/lib/finance";
+import { EXPENSE_CATEGORIES, NOT_DEDUCTED_CATEGORIES, expenseSpreadOf, monthBounds, offerPiecePrice, pricingRows, type Expense, type ExpenseCategory, type FinanceReport } from "@/lib/finance";
 import { formatEGP } from "@/lib/format";
 import { photoToBase64 } from "@/lib/photo-resize";
 import { categoryInfo, categoryOrder, categoryPrices, type CatalogCategory, hasWeightFit } from "@/lib/site-data";
@@ -45,7 +45,6 @@ type ProductRow = {
 type Data = { report: FinanceReport | null; products: ProductRow[]; expenses: Expense[]; directSales: DirectSale[]; factories: string[]; vaultConfigured: boolean; unreadableOldOrders: number };
 
 /** "2026-11-03" or "2026-11" → "نوفمبر ٢٠٢٦". */
-const monthName = (day: string) => new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${day.slice(0, 7)}-15T00:00:00Z`));
 const cairoDay = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(date);
 const today = () => cairoDay(new Date());
 const daysAgo = (days: number) => cairoDay(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
@@ -474,8 +473,18 @@ function ProductsPricing({ products, factories, onSaved }: { products: ProductRo
 
 // ── Expenses ──────────────────────────────────────────────────────────────
 
-type ExpenseForm = { name: string; category: ExpenseCategory; amount: string; date: string; notes: string };
-const emptyForm = (): ExpenseForm => ({ name: "", category: "ads", amount: "", date: today(), notes: "" });
+type ExpenseForm = { name: string; category: ExpenseCategory; amount: string; date: string; spreadFrom: string; spreadTo: string; notes: string };
+const emptyForm = (): ExpenseForm => {
+  const date = today();
+  const month = monthBounds(date);
+  return { name: "", category: "ads", amount: "", date, spreadFrom: month.from, spreadTo: month.to, notes: "" };
+};
+/** "1 نوفمبر" / "15 نوفمبر 2026". */
+const dayLabel = (day: string, withYear = false) => new Intl.DateTimeFormat("ar-EG-u-nu-latn", { day: "numeric", month: "long", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+const spreadLabel = (expense: Pick<Expense, "date" | "spreadFrom" | "spreadTo">) => {
+  const { from, to } = expenseSpreadOf(expense);
+  return `من ${dayLabel(from)} لحد ${dayLabel(to, true)}`;
+};
 
 function Expenses({ expenses, range, onChanged }: { expenses: Expense[]; range: { from: string; to: string }; onChanged: () => Promise<void> }) {
   const api = useFinanceApi();
@@ -491,6 +500,14 @@ function Expenses({ expenses, range, onChanged }: { expenses: Expense[]; range: 
     const amount = Number(form.amount);
     if (!form.name.trim() || !Number.isFinite(amount) || amount <= 0 || !form.date) {
       setError("اكتبي اسم المصروف ومبلغ أكبر من صفر والتاريخ.");
+      return;
+    }
+    if (!form.spreadFrom || !form.spreadTo) {
+      setError("حددي الأوردرات اللي المصروف يتوزع عليها: من يوم كام لحد يوم كام.");
+      return;
+    }
+    if (form.spreadTo < form.spreadFrom) {
+      setError("يوم البداية لازم يكون قبل يوم النهاية.");
       return;
     }
     setBusy(true);
@@ -541,6 +558,8 @@ function Expenses({ expenses, range, onChanged }: { expenses: Expense[]; range: 
         </label>
         <label className="admin-field"><span>المبلغ (ج.م)</span><input type="number" min={0} inputMode="decimal" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></label>
         <label className="admin-field"><span>التاريخ</span><input type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></label>
+        <label className="admin-field"><span>يتوزع على أوردرات من يوم</span><input type="date" value={form.spreadFrom} max={form.spreadTo || undefined} onChange={(event) => setForm({ ...form, spreadFrom: event.target.value })} /></label>
+        <label className="admin-field"><span>لحد يوم</span><input type="date" value={form.spreadTo} min={form.spreadFrom || undefined} onChange={(event) => setForm({ ...form, spreadTo: event.target.value })} /></label>
         <label className="admin-field wide"><span>ملاحظات</span><input value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></label>
         <div className="admin-fin-form-actions">
           <button type="button" className="admin-primary" disabled={busy} onClick={() => void submit()}>{editingId ? <><Save size={15} /> حفظ التعديل</> : <><Plus size={15} /> إضافة مصروف</>}</button>
@@ -558,7 +577,7 @@ function Expenses({ expenses, range, onChanged }: { expenses: Expense[]; range: 
       {shown.length === 0 ? <p className="admin-muted empty">مفيش مصروفات في الفترة دي.</p> : (
         <div className="admin-table-wrap">
           <table className="admin-table">
-            <thead><tr><th>التاريخ</th><th>المصروف</th><th>التصنيف</th><th>المبلغ</th><th>ملاحظات</th><th>إجراء</th></tr></thead>
+            <thead><tr><th>التاريخ</th><th>المصروف</th><th>التصنيف</th><th>المبلغ</th><th>متوزع على أوردرات</th><th>ملاحظات</th><th>إجراء</th></tr></thead>
             <tbody>
               {shown.map((expense) => (
                 <tr key={expense.id}>
@@ -566,9 +585,10 @@ function Expenses({ expenses, range, onChanged }: { expenses: Expense[]; range: 
                   <td>{expense.name}</td>
                   <td>{CATEGORY_LABEL[expense.category] ?? expense.category}</td>
                   <td>{money(expense.amount)}</td>
+                  <td>{NOT_DEDUCTED_CATEGORIES.includes(expense.category) ? <span className="admin-muted">مش بيتخصم</span> : <>{spreadLabel(expense)}{!expense.spreadFrom && <small className="admin-muted"> (شهر المصروف)</small>}</>}</td>
                   <td className="wrap">{expense.notes || "—"}</td>
                   <td className="actions">
-                    <button type="button" disabled={busy} onClick={() => { setEditingId(expense.id); setForm({ name: expense.name, category: expense.category, amount: String(expense.amount), date: expense.date, notes: expense.notes }); }}><Pencil size={14} /> تعديل</button>
+                    <button type="button" disabled={busy} onClick={() => { setEditingId(expense.id); const spread = expenseSpreadOf(expense); setForm({ name: expense.name, category: expense.category, amount: String(expense.amount), date: expense.date, spreadFrom: spread.from, spreadTo: spread.to, notes: expense.notes }); }}><Pencil size={14} /> تعديل</button>
                     <button type="button" disabled={busy} className="danger" onClick={() => void remove(expense)} aria-label="حذف"><Trash2 size={14} /></button>
                   </td>
                 </tr>
@@ -984,7 +1004,7 @@ function OrdersProfit({ report }: { report: FinanceReport }) {
                   <td>
                     {row.status === "returned" ? "—" : money(row.expenseShare)}
                     {row.status !== "returned" && row.expenseShare === 0 && (
-                      <span className="admin-flag warn" title="نصيب الأوردر بيتحسب من مصروفات شهر الأوردر نفسه">{row.pieces === 0 ? "كل قطعه رجعت" : `مفيش مصروفات متسجلة في ${monthName(row.day)}`}</span>
+                      <span className="admin-flag warn" title="نصيب الأوردر بيتحسب من المصروفات اللي متوزعة على يوم الأوردر">{row.pieces === 0 ? "كل قطعه رجعت" : `مفيش مصروفات متوزعة على يوم ${dayLabel(row.day, true)}`}</span>
                     )}
                   </td>
                   <td>{row.status === "returned" && !row.courierCharges && !row.shippingGain ? "—" : <strong className={row.netProfit < 0 ? "admin-negative" : ""}>{money(row.netProfit)}</strong>}{row.courierCharges > 0 && <small className="admin-muted"> (منها − {money(row.courierCharges)} شركة الشحن)</small>}{row.shippingGain > 0 && <small className="admin-positive"> (+ {money(row.shippingGain)} فرق الشحن)</small>}</td>

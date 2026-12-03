@@ -2280,6 +2280,18 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .couriers-transfer-sum.ok { background: var(--brand-soft); color: var(--brand-dark); }
 .couriers-deduction-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 10px; align-items: end; margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 @media (max-width: 760px) { .couriers-deduction-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.couriers-order-link { font: inherit; padding: 0; text-align: start; }
+.couriers-order-dialog { width: min(640px, calc(100vw - 24px)); margin: auto; inset: 0; }
+.couriers-order-facts { display: grid; gap: 6px; margin: 8px 0 0; }
+.couriers-order-facts > div { display: grid; grid-template-columns: 9em 1fr; gap: 10px; }
+.couriers-order-facts dt { color: var(--muted); }
+.couriers-order-facts dd { margin: 0; overflow-wrap: anywhere; }
+.couriers-order-products { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.couriers-order-products li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.contacts-search { display: flex; align-items: center; gap: 6px; flex: 1 1 220px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.contacts-search input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; padding: 9px 0; color: inherit; }
+.contacts-search input:focus { outline: none; }
+.contacts-search:focus-within { outline: 2px solid var(--brand); outline-offset: 1px; }
 
 /* ── Neutral pages (stores other than Blue Mood, platform): existing variables only; --accent = the store's colour ── */
 .neutral-body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--navy); font-family: var(--font-body); }

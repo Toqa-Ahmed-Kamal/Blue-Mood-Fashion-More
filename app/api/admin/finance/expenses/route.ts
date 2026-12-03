@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     return json(400, { success: false, error: { code: "INVALID_JSON" } });
   }
   const expense = sanitizeExpense(body, randomUUID());
-  if (!expense) return json(400, { success: false, error: { code: "INVALID_EXPENSE", message: "اكتبي اسم المصروف والتصنيف ومبلغ أكبر من صفر والتاريخ." } });
+  if (!expense) return json(400, { success: false, error: { code: "INVALID_EXPENSE", message: "اكتبي اسم المصروف والتصنيف ومبلغ أكبر من صفر والتاريخ، والأيام اللي يتوزع عليها (البداية قبل النهاية، وسنة بالكتير)." } });
   try {
     const saved = await saveExpense(storeOf(request), expense);
     if (!saved) return json(502, { success: false, error: { code: "NOT_PERSISTED", message: "الحفظ ما اتأكدش. جربي تاني." } });

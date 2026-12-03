@@ -62,10 +62,31 @@ export type Expense = {
   amount: number;
   /** YYYY-MM-DD (Cairo). */
   date: string;
+  /**
+   * The orders this expense is spread over: those whose day falls from `spreadFrom` to `spreadTo` (inclusive), chosen
+   * by the owner. Absent on expenses saved before this existed: they keep their own month (see expenseSpreadOf).
+   */
+  spreadFrom?: string;
+  spreadTo?: string;
   notes: string;
   createdAt: string;
   updatedAt: string;
 };
+
+/** Longest spread allowed for one expense (days). */
+export const MAX_SPREAD_DAYS = 366;
+const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+
+/** First and last day of a day's month. */
+export function monthBounds(day: string): { from: string; to: string } {
+  const [year, month] = day.split("-").map(Number);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { from: `${day.slice(0, 7)}-01`, to: `${day.slice(0, 7)}-${String(last).padStart(2, "0")}` };
+}
+
+/** The days of orders an expense is spread over: its own range, or (older expenses) its month. */
+export const expenseSpreadOf = (expense: Pick<Expense, "date" | "spreadFrom" | "spreadTo">) =>
+  expense.spreadFrom && expense.spreadTo ? { from: expense.spreadFrom, to: expense.spreadTo } : monthBounds(expense.date);
 
 const MAX_AMOUNT = 10_000_000;
 const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
@@ -100,12 +121,18 @@ export function sanitizeExpense(raw: unknown, id: string, now = new Date(), crea
   const name = text(value.name, 120);
   const amount = money(value.amount);
   if (!name || !isExpenseCategory(value.category) || !amount || !isDay(value.date)) return null;
+  // The spread: both days or none (none = the expense's month, as before).
+  const from = value.spreadFrom === "" || value.spreadFrom === undefined || value.spreadFrom === null ? null : value.spreadFrom;
+  const to = value.spreadTo === "" || value.spreadTo === undefined || value.spreadTo === null ? null : value.spreadTo;
+  if ((from === null) !== (to === null)) return null;
+  if (from !== null && (!isDay(from) || !isDay(to) || to! < from || dayNumber(to as string) - dayNumber(from) + 1 > MAX_SPREAD_DAYS)) return null;
   return {
     id,
     name,
     category: value.category,
     amount,
     date: value.date,
+    ...(from !== null ? { spreadFrom: from, spreadTo: to as string } : {}),
     notes: typeof value.notes === "string" ? value.notes.replace(/\r\n?/g, "\n").trim().slice(0, 500) : "",
     createdAt: createdAt ?? now.toISOString(),
     updatedAt: now.toISOString(),
@@ -257,21 +284,30 @@ function productsCostOf(order: Normalized, costs: Record<string, ProductCost | u
   return { cost: round(cost), costState, missingLines };
 }
 
-type MonthTotals = Map<string, { expenses: number; pieces: number; pendingPieces: number }>;
+/** Deducted expenses grouped by the days of orders they are spread over, with the pieces of those days. */
+type Spread = { from: string; to: string; expenses: number; pieces: number; pendingPieces: number };
 
-/** Per month: deducted expenses, pieces sold (confirmed + delivered) and pieces still waiting for confirmation. */
-function monthlyExpenses(orders: Normalized[], expenses: Expense[]): MonthTotals {
-  const months: MonthTotals = new Map();
-  const month = (key: string) => {
-    if (!months.has(key)) months.set(key, { expenses: 0, pieces: 0, pendingPieces: 0 });
-    return months.get(key)!;
-  };
-  for (const expense of expenses) if (!NOT_DEDUCTED_CATEGORIES.includes(expense.category)) month(monthOf(expense.date)).expenses += expense.amount;
-  for (const order of orders) {
-    if (isSaleStatus(order.status)) month(monthOf(order.day)).pieces += piecesOf(order);
-    else if (order.status === "submitted") month(monthOf(order.day)).pendingPieces += piecesOf(order);
+/** Per spread: deducted expenses, pieces sold (confirmed + delivered) and pieces still waiting, on its days. */
+function expenseSpreads(orders: Normalized[], expenses: Expense[]): Spread[] {
+  const spreads = new Map<string, Spread>();
+  for (const expense of expenses) {
+    if (NOT_DEDUCTED_CATEGORIES.includes(expense.category)) continue;
+    const { from, to } = expenseSpreadOf(expense);
+    const key = `${from}|${to}`;
+    if (!spreads.has(key)) spreads.set(key, { from, to, expenses: 0, pieces: 0, pendingPieces: 0 });
+    spreads.get(key)!.expenses += expense.amount;
   }
-  return months;
+  const list = [...spreads.values()];
+  for (const order of orders) {
+    const sold = isSaleStatus(order.status);
+    if (!sold && order.status !== "submitted") continue;
+    for (const spread of list) {
+      if (order.day < spread.from || order.day > spread.to) continue;
+      if (sold) spread.pieces += piecesOf(order);
+      else spread.pendingPieces += piecesOf(order);
+    }
+  }
+  return list;
 }
 
 /** What one order brings: sale, factory cost, margin, its share of the month's expenses and the net profit. */
@@ -280,7 +316,7 @@ export type OrderMoney = {
   productsCost: number;
   /** Sale − factory cost of the pieces. */
   margin: number;
-  /** Share of the month's expenses: (month's deducted expenses ÷ pieces sold that month) × this order's pieces. */
+  /** Share of the expenses spread over this order's day: per expense (its amount ÷ pieces sold on its days) × this order's pieces. */
   expenseShare: number;
   /** Extra money the shipping company kept (overweight, return shipping…). */
   courierCharges: number;
@@ -288,35 +324,42 @@ export type OrderMoney = {
   shippingGain: number;
   /** Margin − expense share − courier charges + shipping gain: what the order really earned. */
   netProfit: number;
-  /** Expense share of one piece in the order's month. */
+  /** Expense share of one piece of this order. */
   perPiece: number;
   month: string;
+  /** How many expense spreads cover this order's day (0 = no expense is spread over it). */
+  spreads: number;
   costState: CostState;
   missingLines: number;
   /** Order still waiting for confirmation: what it would bring once confirmed. */
   expected: boolean;
 };
 
-function moneyOf(order: Normalized, costs: Record<string, ProductCost | undefined>, months: MonthTotals): OrderMoney {
+function moneyOf(order: Normalized, costs: Record<string, ProductCost | undefined>, spreads: Spread[]): OrderMoney {
   const pieces = piecesOf(order);
   const month = monthOf(order.day);
-  const totals = months.get(month) ?? { expenses: 0, pieces: 0, pendingPieces: 0 };
   const expected = !isSaleStatus(order.status);
-  // A pending order is counted as if all the month's pending orders were confirmed together:
-  // the expenses spread over the sold pieces and every waiting piece, not over this order alone.
-  const base = totals.pieces + (expected ? totals.pendingPieces : 0);
-  const perPiece = base > 0 ? totals.expenses / base : 0;
+  // Every expense spread over this order's day: its amount ÷ the pieces sold on its days. A pending order is counted
+  // as if all the pending orders of those days were confirmed together, not as if it were alone.
+  let perPiece = 0;
+  let covering = 0;
+  for (const spread of spreads) {
+    if (order.day < spread.from || order.day > spread.to) continue;
+    covering += 1;
+    const base = spread.pieces + (expected ? spread.pendingPieces : 0);
+    if (base > 0) perPiece += spread.expenses / base;
+  }
   const { cost, costState, missingLines } = productsCostOf(order, costs);
   const margin = round(order.value - cost);
   const expenseShare = round(perPiece * pieces);
-  return { sales: order.value, productsCost: cost, margin, expenseShare, courierCharges: order.charges, shippingGain: order.gain, netProfit: round(margin - expenseShare - order.charges + order.gain), perPiece: round(perPiece), month, costState, missingLines, expected };
+  return { sales: order.value, productsCost: cost, margin, expenseShare, courierCharges: order.charges, shippingGain: order.gain, netProfit: round(margin - expenseShare - order.charges + order.gain), perPiece: round(perPiece), month, spreads: covering, costState, missingLines, expected };
 }
 
 /** Money of every order that is sold or still waiting (cancelled and returned orders bring nothing). Keyed by order ID. */
 export function orderFinance(input: { live: AnalyticsOrder[]; old: OldOrder[]; costs: Record<string, ProductCost | undefined>; expenses: Expense[]; transferred?: Record<string, number>; ledgerCharges?: Record<string, number> }): Record<string, OrderMoney> {
   const orders = normalizeOrders(input.live, input.old, input.transferred, input.ledgerCharges);
-  const months = monthlyExpenses(orders, input.expenses);
-  return Object.fromEntries(orders.filter((order) => isSaleStatus(order.status) || order.status === "submitted").map((order) => [order.orderId, moneyOf(order, input.costs, months)]));
+  const spreads = expenseSpreads(orders, input.expenses);
+  return Object.fromEntries(orders.filter((order) => isSaleStatus(order.status) || order.status === "submitted").map((order) => [order.orderId, moneyOf(order, input.costs, spreads)]));
 }
 
 export function buildFinanceReport(input: {
@@ -339,7 +382,7 @@ export function buildFinanceReport(input: {
   const inRange = (day: string) => (!from || day >= from) && (!to || day <= to);
 
   const orders = normalizeOrders(input.live, input.old, input.transferred, input.ledgerCharges);
-  const months = monthlyExpenses(orders, input.expenses);
+  const spreads = expenseSpreads(orders, input.expenses);
   const rows: FinanceOrderRow[] = [];
   let sales = 0;
   let productsCost = 0;
@@ -362,7 +405,7 @@ export function buildFinanceReport(input: {
       courierCharges += order.charges;
       shippingGain += order.gain;
     }
-    if (order.status === "submitted") addTo(stages.pending, piecesOf(order), moneyOf(order, input.costs, months));
+    if (order.status === "submitted") addTo(stages.pending, piecesOf(order), moneyOf(order, input.costs, spreads));
     if (!isSaleStatus(order.status) && order.status !== "returned") continue;
     const pieces = piecesOf(order);
     if (order.status === "returned") {
@@ -370,7 +413,7 @@ export function buildFinanceReport(input: {
       rows.push({ orderId: order.orderId, source: order.source, day: order.day, status: order.status, pieces, sales: 0, productsCost: 0, profit: 0, margin: 0, expenseShare: 0, courierCharges: order.charges, shippingGain: order.gain, netProfit: round(order.gain - order.charges), costState: "exact", missingLines: 0 });
       continue;
     }
-    const money = moneyOf(order, input.costs, months);
+    const money = moneyOf(order, input.costs, spreads);
     addTo(order.status === "delivered" ? stages.delivered : stages.confirmed, pieces, money);
     sales += order.value;
     productsCost += money.productsCost;
