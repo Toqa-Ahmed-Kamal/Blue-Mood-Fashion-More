@@ -18,13 +18,36 @@ export const SETUP_KEY_MIN_LENGTH = 16;
 
 export type SetupState = "no_database" | "no_key" | "ready" | "done";
 
+const KEY_NAME = "PLATFORM_SETUP_KEY";
+const normalName = (name: string) => name.trim().toUpperCase().replace(/[-\s]+/g, "_");
+
+/**
+ * The setup key, also when the variable name was typed with small letters, dashes or spaces around it
+ * (platform-setup-key, " PLATFORM_SETUP_KEY") — a typo there should not block a non-technical owner.
+ */
+function setupKeyValue(): string {
+  const exact = process.env[KEY_NAME];
+  if (exact !== undefined) return exact.trim();
+  const near = Object.keys(process.env).find((name) => normalName(name) === KEY_NAME);
+  return near ? (process.env[near] ?? "").trim() : "";
+}
+
 export function setupKeyConfigured() {
-  return (process.env.PLATFORM_SETUP_KEY?.trim().length ?? 0) >= SETUP_KEY_MIN_LENGTH;
+  return setupKeyValue().length >= SETUP_KEY_MIN_LENGTH;
+}
+
+export type SetupKeyProblem = { problem: "missing" | "too_short"; environment: string; similarNames: string[] };
+
+/** Why the key is not usable, for the setup page. Names only: no value (or its length) ever leaves the server. */
+export function setupKeyProblem(): SetupKeyProblem | null {
+  if (setupKeyConfigured()) return null;
+  const similarNames = Object.keys(process.env).filter((name) => /SET_?UP.*KEY|KEY.*SET_?UP|PLATFORM.*SET_?UP/i.test(name) && normalName(name) !== KEY_NAME).slice(0, 5);
+  return { problem: setupKeyValue() ? "too_short" : "missing", environment: process.env.VERCEL_ENV ?? "local", similarNames };
 }
 
 /** Timing-safe: compares hashes, so neither the length nor the content of the key leaks. */
 export function setupKeyMatches(given: unknown) {
-  const expected = process.env.PLATFORM_SETUP_KEY?.trim() ?? "";
+  const expected = setupKeyValue();
   if (expected.length < SETUP_KEY_MIN_LENGTH || typeof given !== "string") return false;
   const digest = (value: string) => createHash("sha256").update(value).digest();
   return timingSafeEqual(digest(given.trim()), digest(expected));

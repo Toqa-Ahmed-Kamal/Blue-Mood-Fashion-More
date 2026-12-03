@@ -31,6 +31,23 @@ test("setup key: required, at least 16 characters, compared exactly", () => {
   assert.equal(setup.setupKeyMatches(undefined), false);
 });
 
+test("setup key: a near-miss variable name still works; the page is told why a key is unusable", () => {
+  delete process.env.PLATFORM_SETUP_KEY;
+  assert.equal(setup.setupKeyProblem().problem, "missing");
+  process.env["platform-setup-key "] = "m".repeat(20);
+  assert.equal(setup.setupKeyConfigured(), true, "small letters / dashes / spaces in the name are accepted");
+  assert.equal(setup.setupKeyMatches("m".repeat(20)), true);
+  assert.equal(setup.setupKeyProblem(), null);
+  delete process.env["platform-setup-key "];
+  process.env.SETUP_KEY = "x".repeat(20);
+  assert.deepEqual(setup.setupKeyProblem().similarNames, ["SETUP_KEY"], "a different name is pointed out (name only)");
+  delete process.env.SETUP_KEY;
+  process.env.PLATFORM_SETUP_KEY = "zq7wx";
+  assert.equal(setup.setupKeyProblem().problem, "too_short");
+  assert.ok(!JSON.stringify(setup.setupKeyProblem()).includes("zq7wx"), "the value never appears");
+  process.env.PLATFORM_SETUP_KEY = "k".repeat(20);
+});
+
 test("a bad form writes nothing (no tables are created)", async () => {
   const bad = await setup.runPlatformSetup(db, { ...admin, password: "short" }, options);
   assert.deepEqual(bad, { ok: false, status: 400, code: "INVALID_INPUT", detail: "PASSWORD_TOO_SHORT" });
