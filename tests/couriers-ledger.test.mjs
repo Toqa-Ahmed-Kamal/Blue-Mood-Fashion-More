@@ -282,7 +282,7 @@ test("a recorded company charge closes once: the server refuses closing it again
   assert.match(route, /CHARGE_AMOUNT/);
   assert.match(route, /strange = deductions\.find/, "a deduction's order must be this company's");
   const remove = readFileSync(new URL("../app/api/admin/couriers/charges/[chargeId]/route.ts", import.meta.url), "utf8");
-  assert.match(remove, /closedChargeIds\(\(await loadCourierLedger\(\)\)\.transfers\)\.has\(chargeId\)\) return json\(409/);
+  assert.match(remove, /closedChargeIds\(\(await loadCourierLedger\(storeOf\(request\)\)\)\.transfers\)\.has\(chargeId\)\) return json\(409/);
 });
 
 test("deleting a transfer that paid more than owed takes its gain away (there is no edit: delete and record again)", async () => {
