@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Calculator, CircleSlash, ImageOff, ImagePlus, PackageCheck, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
+import { Calculator, CircleSlash, ImageOff, ImagePlus, PackageCheck, Pencil, Plus, RefreshCw, RotateCcw, Save, Trash2, X } from "lucide-react";
 
 import { directSaleMoney, isPersonalTake, type DirectSale } from "@/lib/direct-sales";
 import { EXPENSE_CATEGORIES, offerPiecePrice, pricingRows, type Expense, type ExpenseCategory, type FinanceReport } from "@/lib/finance";
@@ -16,6 +16,8 @@ type ProductRow = {
   category: CatalogCategory;
   image: string;
   hidden: boolean;
+  /** Deleted from the dashboard: off the store and this table, kept for past orders (can be brought back). */
+  deleted?: boolean;
   salePrice: number | null;
   basePrice: number | null;
   wasPrice: number | null;
@@ -42,6 +44,8 @@ type ProductRow = {
 };
 type Data = { report: FinanceReport | null; products: ProductRow[]; expenses: Expense[]; directSales: DirectSale[]; factories: string[]; vaultConfigured: boolean; unreadableOldOrders: number };
 
+/** "2026-11-03" or "2026-11" → "نوفمبر ٢٠٢٦". */
+const monthName = (day: string) => new Intl.DateTimeFormat("ar-EG", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${day.slice(0, 7)}-15T00:00:00Z`));
 const cairoDay = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(date);
 const today = () => cairoDay(new Date());
 const daysAgo = (days: number) => cairoDay(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
@@ -229,6 +233,7 @@ function ProductsPricing({ products, factories, onSaved }: { products: ProductRo
   }
   const [query, setQuery] = useState("");
   const [showHidden, setShowHidden] = useState(false);
+  const [showDeleted, setShowDeleted] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, { factory: string; cost: string }>>({});
   // A saved factory price is locked; "تعديل" opens it again (e.g. the factory changed its price).
   const [unlocked, setUnlocked] = useState<Set<string>>(new Set());
@@ -302,8 +307,25 @@ function ProductsPricing({ products, factories, onSaved }: { products: ProductRo
     }
   }
   const words = query.trim().toLowerCase();
-  const rows = products.filter((product) => (showHidden || !product.hidden || product.cost !== null) && (!words || `${product.name} ${product.productId}`.toLowerCase().includes(words)));
-  const priced = products.filter((product) => product.cost !== null).length;
+  const deletedCount = products.filter((product) => product.deleted).length;
+  const listed = products.filter((product) => (showDeleted ? product.deleted : !product.deleted));
+  const rows = listed.filter((product) => (showDeleted || showHidden || !product.hidden || product.cost !== null) && (!words || `${product.name} ${product.productId}`.toLowerCase().includes(words)));
+  const active = products.filter((product) => !product.deleted);
+  const priced = active.filter((product) => product.cost !== null).length;
+
+  async function setDeleted(product: ProductRow, deleted: boolean) {
+    if (deleted && !window.confirm(`مسح "${product.name}"؟\nهيختفي من الموقع ومن الجدول ده. الأوردرات القديمة وحساباتها مش هتتأثر، وتقدري ترجعيه من "المنتجات الممسوحة".`)) return;
+    setBusy(product.productId);
+    setError("");
+    try {
+      await api(`/api/admin/products/${product.productId}/deleted`, { method: "PUT", body: JSON.stringify({ deleted }) });
+      await onSaved();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "مقدرناش نحفظ.");
+    } finally {
+      setBusy("");
+    }
+  }
 
   async function save(product: ProductRow) {
     const draft = drafts[product.productId];
@@ -329,12 +351,13 @@ function ProductsPricing({ products, factories, onSaved }: { products: ProductRo
   return (
     <section className="admin-panel" id="fin-products">
       <div className="admin-panel-head">
-        <h2>المنتجات والأسعار · Products &amp; Pricing ({priced} من {products.length} ليهم سعر مصنع)</h2>
+        <h2>المنتجات والأسعار · Products &amp; Pricing ({priced} من {active.length} ليهم سعر مصنع)</h2>
         <button type="button" className="admin-primary" onClick={() => setDialog({ mode: "add" })}><Plus size={15} /> إضافة منتج</button>
       </div>
       <div className="admin-filters">
         <input type="search" className="admin-search" placeholder="بحث باسم المنتج أو الكود" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="بحث" />
         <label className="admin-check"><input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} /> اعرضي المنتجات المخفية من الموقع</label>
+        {(deletedCount > 0 || showDeleted) && <label className="admin-check"><input type="checkbox" checked={showDeleted} onChange={(event) => setShowDeleted(event.target.checked)} /> المنتجات الممسوحة ({deletedCount})</label>}
       </div>
       {error && <p className="admin-error" role="alert">{error}</p>}
       <div className="admin-table-wrap">
@@ -420,7 +443,14 @@ function ProductsPricing({ products, factories, onSaved }: { products: ProductRo
                     {locked && <button type="button" onClick={() => setUnlocked((current) => new Set(current).add(product.productId))}><Pencil size={14} /> تعديل السعر</button>}
                     {!locked && draft && <button type="button" disabled={busy === product.productId} onClick={() => void save(product)}><Save size={14} /> حفظ</button>}
                     {!locked && product.cost !== null && <button type="button" onClick={() => relock(product.productId)} aria-label="إلغاء التعديل"><X size={14} /></button>}
-                    <button type="button" onClick={() => setDialog({ mode: "edit", product })}><Pencil size={14} /> تعديل المنتج</button>
+                    {product.deleted ? (
+                      <button type="button" disabled={busy === product.productId} onClick={() => void setDeleted(product, false)}><RotateCcw size={14} /> رجّعيه</button>
+                    ) : (
+                      <>
+                        <button type="button" onClick={() => setDialog({ mode: "edit", product })}><Pencil size={14} /> تعديل المنتج</button>
+                        <button type="button" className="danger" disabled={busy === product.productId} onClick={() => void setDeleted(product, true)} aria-label={`مسح ${product.name}`}><Trash2 size={14} /> مسح</button>
+                      </>
+                    )}
                   </td>
                 </tr>
               );
@@ -951,7 +981,12 @@ function OrdersProfit({ report }: { report: FinanceReport }) {
                     {row.costState === "missing" && <span className="admin-flag warn">ناقصة {row.missingLines} منتج</span>}
                   </td>
                   <td>{row.status === "returned" ? "—" : <span className={row.margin < 0 ? "admin-negative" : ""}>{money(row.margin)}</span>}</td>
-                  <td>{row.status === "returned" ? "—" : money(row.expenseShare)}</td>
+                  <td>
+                    {row.status === "returned" ? "—" : money(row.expenseShare)}
+                    {row.status !== "returned" && row.expenseShare === 0 && (
+                      <span className="admin-flag warn" title="نصيب الأوردر بيتحسب من مصروفات شهر الأوردر نفسه">{row.pieces === 0 ? "كل قطعه رجعت" : `مفيش مصروفات متسجلة في ${monthName(row.day)}`}</span>
+                    )}
+                  </td>
                   <td>{row.status === "returned" && !row.courierCharges && !row.shippingGain ? "—" : <strong className={row.netProfit < 0 ? "admin-negative" : ""}>{money(row.netProfit)}</strong>}{row.courierCharges > 0 && <small className="admin-muted"> (منها − {money(row.courierCharges)} شركة الشحن)</small>}{row.shippingGain > 0 && <small className="admin-positive"> (+ {money(row.shippingGain)} فرق الشحن)</small>}</td>
                 </tr>
               ))}
@@ -959,7 +994,7 @@ function OrdersProfit({ report }: { report: FinanceReport }) {
           </table>
         </div>
       )}
-      <p className="admin-muted small">التاريخ هو يوم الأوردر. الأوردر اللي موجود في الموقع وفي تيليجرام بيتحسب مرة واحدة من الموقع. &quot;تقديرية&quot; = اتأكد قبل تسجيل سعر المصنع، فمحسوب بالسعر الحالي. هامش الربح = المبيعات − تكلفة المنتجات. نصيب الأوردر من المصروفات = مصروفات شهره (من غير شراء البضاعة) ÷ القطع المتباعة في الشهر × قطع الأوردر. المكسب الصافي = هامش الربح − نصيبه من المصروفات، وبيتحدث لوحده مع كل مصروف أو أوردر جديد في نفس الشهر.</p>
+      <p className="admin-muted small">التاريخ هو يوم الأوردر. الأوردر اللي موجود في الموقع وفي تيليجرام بيتحسب مرة واحدة من الموقع. &quot;تقديرية&quot; = اتأكد قبل تسجيل سعر المصنع، فمحسوب بالسعر الحالي. هامش الربح = المبيعات − تكلفة المنتجات. نصيب الأوردر من المصروفات = مصروفات شهره (من غير شراء البضاعة) ÷ القطع المتباعة في الشهر × قطع الأوردر. لو الأوردر في شهر مفيهوش مصروفات متسجلة (مثلًا المصروفات متسجلة بتاريخ الشهر اللي بعده)، نصيبه بيبقى صفر. المكسب الصافي = هامش الربح − نصيبه من المصروفات، وبيتحدث لوحده مع كل مصروف أو أوردر جديد في نفس الشهر.</p>
     </section>
   );
 }

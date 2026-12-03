@@ -44,6 +44,8 @@ export async function GET(request: Request) {
       category: product.category,
       image: product.image,
       hidden: Boolean(product.hidden),
+      // Deleted from the dashboard (or by the team): only listed under "المنتجات الممسوحة".
+      deleted: Boolean(product.removed),
       salePrice: listPriceOf(product),
       // Original price (code, or saved with an added product); differs from salePrice after a change.
       basePrice: basePriceOf(product),

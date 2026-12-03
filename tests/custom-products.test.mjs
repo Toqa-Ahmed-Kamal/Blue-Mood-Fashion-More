@@ -194,3 +194,19 @@ test("built-in product edits: name, description, size, hidden — stored as the 
   assert.ok(visibleCatalog.some((product) => product.id === id));
   assert.ok(!isEditedProduct(id));
 });
+
+test("deleting a built-in product from the dashboard: off the store, kept for orders; the mark survives a read-back", async () => {
+  const { parseProductEdit } = await import("../lib/custom-products.ts");
+  const { applyProductEdit, catalog, findProduct, isOnStore, setProductEdits, visibleCatalog } = await import("../lib/site-data.ts");
+  assert.deepEqual(parseProductEdit({ deleted: true }), { deleted: true });
+  assert.deepEqual(parseProductEdit({ deleted: "yes" }), null);
+  const product = catalog.find((item) => item.category === "winter-pajamas" && !item.hidden);
+  const deleted = applyProductEdit(product, { deleted: true });
+  assert.equal(deleted.removed, true);
+  assert.equal(isOnStore(deleted), false);
+  setProductEdits({ [product.id]: { deleted: true } });
+  assert.ok(findProduct(product.id), "still found by past orders");
+  assert.ok(!visibleCatalog.some((item) => item.id === product.id), "not on the store");
+  setProductEdits({});
+  assert.ok(visibleCatalog.some((item) => item.id === product.id), "brought back");
+});

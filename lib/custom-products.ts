@@ -170,6 +170,7 @@ export function parseProductEdit(raw: unknown): ProductEdit | null {
   const weight = value.maxWeightKg;
   if (weight === null || (typeof weight === "number" && Number.isInteger(weight) && weight >= 30 && weight <= 200)) edit.maxWeightKg = weight;
   if (typeof value.hidden === "boolean") edit.hidden = value.hidden;
+  if (value.deleted === true) edit.deleted = true;
   return Object.keys(edit).length > 0 ? edit : null;
 }
 
