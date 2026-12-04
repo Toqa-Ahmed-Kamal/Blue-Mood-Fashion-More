@@ -495,6 +495,37 @@ function Expenses({ expenses, range, onChanged }: { expenses: Expense[]; range: 
   const [category, setCategory] = useState("");
   const shown = expenses.filter((expense) => (!range.from || expense.date >= range.from) && (!range.to || expense.date <= range.to) && (!category || expense.category === category));
   const total = shown.reduce((sum, expense) => sum + expense.amount, 0);
+  // Many at once: tick expenses, pick the days, apply. Only deducted expenses are spread over orders.
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulk, setBulk] = useState(() => monthBounds(today()));
+  const selectable = shown.filter((expense) => !NOT_DEDUCTED_CATEGORIES.includes(expense.category));
+  const picked = selectable.filter((expense) => selected.has(expense.id));
+  const allPicked = selectable.length > 0 && picked.length === selectable.length;
+  const toggle = (id: string) => setSelected((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+
+  async function applySpread() {
+    if (picked.length === 0) return setError("علّمي على المصروفات اللي عايزة تحددي أيامها الأول.");
+    if (!bulk.from || !bulk.to) return setError("حددي يوم البداية ويوم النهاية.");
+    if (bulk.to < bulk.from) return setError("يوم البداية لازم يكون قبل يوم النهاية.");
+    const label = spreadLabel({ date: bulk.from, spreadFrom: bulk.from, spreadTo: bulk.to });
+    if (!window.confirm(`${picked.length} مصروف (${money(picked.reduce((sum, expense) => sum + expense.amount, 0))}) هيتوزعوا على أوردرات ${label}. تأكيد؟`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/admin/finance/expenses/spread", { method: "POST", body: JSON.stringify({ ids: picked.map((expense) => expense.id), spreadFrom: bulk.from, spreadTo: bulk.to }) });
+      setSelected(new Set());
+      await onChanged();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "مقدرناش نحفظ.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit() {
     const amount = Number(form.amount);
@@ -574,13 +605,23 @@ function Expenses({ expenses, range, onChanged }: { expenses: Expense[]; range: 
         </select>
         <span className="admin-muted">{shown.length} مصروف في الفترة · الإجمالي <strong>{money(total)}</strong></span>
       </div>
+      {selectable.length > 0 && (
+        <div className="fin-spread-bar" role="group" aria-label="توزيع أكتر من مصروف مرة واحدة">
+          <label className="admin-check"><input type="checkbox" checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(selectable.map((expense) => expense.id)))} /> اختاري الكل ({selectable.length})</label>
+          <label className="admin-field"><span>يتوزعوا على أوردرات من يوم</span><input type="date" value={bulk.from} max={bulk.to || undefined} onChange={(event) => setBulk({ ...bulk, from: event.target.value })} /></label>
+          <label className="admin-field"><span>لحد يوم</span><input type="date" value={bulk.to} min={bulk.from || undefined} onChange={(event) => setBulk({ ...bulk, to: event.target.value })} /></label>
+          <button type="button" className="admin-primary" disabled={busy || picked.length === 0} onClick={() => void applySpread()}>حددي الأيام لـ {picked.length} مصروف</button>
+          <small className="admin-muted">بيتطبق على المصروفات اللي ظاهرة في الفترة والتصنيف المختارين. عشان تشوفي كل المصروفات، فضّي تاريخ الفترة اللي فوق.</small>
+        </div>
+      )}
       {shown.length === 0 ? <p className="admin-muted empty">مفيش مصروفات في الفترة دي.</p> : (
         <div className="admin-table-wrap">
           <table className="admin-table">
-            <thead><tr><th>التاريخ</th><th>المصروف</th><th>التصنيف</th><th>المبلغ</th><th>متوزع على أوردرات</th><th>ملاحظات</th><th>إجراء</th></tr></thead>
+            <thead><tr><th aria-label="اختيار" /><th>التاريخ</th><th>المصروف</th><th>التصنيف</th><th>المبلغ</th><th>متوزع على أوردرات</th><th>ملاحظات</th><th>إجراء</th></tr></thead>
             <tbody>
               {shown.map((expense) => (
-                <tr key={expense.id}>
+                <tr key={expense.id} className={selected.has(expense.id) ? "active" : undefined}>
+                  <td>{NOT_DEDUCTED_CATEGORIES.includes(expense.category) ? null : <input type="checkbox" checked={selected.has(expense.id)} onChange={() => toggle(expense.id)} aria-label={`اختيار ${expense.name}`} />}</td>
                   <td dir="ltr">{expense.date}</td>
                   <td>{expense.name}</td>
                   <td>{CATEGORY_LABEL[expense.category] ?? expense.category}</td>
