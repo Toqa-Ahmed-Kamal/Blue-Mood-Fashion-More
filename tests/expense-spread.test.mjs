@@ -66,3 +66,10 @@ test("the report still counts each expense once, on its own date; only the per-o
   const b = buildFinanceReport({ live, old: [], costs, expenses }).orders.find((row) => row.orderId === "BM-B");
   assert.equal(b.expenseShare, 400, "B is the only order in the days, so it carries the whole 400");
 });
+
+test("an order says which of its products have no factory price (to type it from the order card)", () => {
+  const live = [order("BM-A", "2026-11-10")];
+  assert.deepEqual(orderFinance({ live, old: [], costs: {}, expenses: [] })["BM-A"].missingProducts, [ABAYA]);
+  const priced = orderFinance({ live, old: [], costs, expenses: [] })["BM-A"];
+  assert.deepEqual([priced.missingProducts, priced.costState, priced.productsCost], [[], "estimated", 400]);
+});

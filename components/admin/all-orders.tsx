@@ -363,6 +363,8 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
   const [editingId, setEditingId] = useState<string | null>(null);
   const [returningId, setReturningId] = useState<string | null>(null);
   const [shippingId, setShippingId] = useState<string | null>(null);
+  const [costingId, setCostingId] = useState<string | null>(null);
+  const costing = costingId ? orders?.find((order) => order.orderId === costingId) ?? null : null;
   const editing = editingId ? orders?.find((order) => order.orderId === editingId) ?? null : null;
   const returning = returningId ? orders?.find((order) => order.orderId === returningId) ?? null : null;
 
@@ -415,9 +417,10 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
     void change(order, { deposit: null });
   }
 
-  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} />;
+  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onCosts={() => setCostingId(order.orderId)} />;
   const dialogs = (
     <>
+      {costing && <FactoryCostDialog order={costing} onClose={() => setCostingId(null)} onSaved={() => { setCostingId(null); reload(); }} />}
       {shippingId && orders?.some((order) => order.orderId === shippingId) && (
         <ShipmentDialog
           order={orders.find((order) => order.orderId === shippingId)!}
@@ -492,6 +495,76 @@ export function OrderWindow({ orderId, orders, showMoney, onClose, onOrdersChang
   );
 }
 
+/**
+ * "ناقص سعر مصنع": the order's products with no factory price, each with a box for its price per piece. The price is
+ * saved on the product (like in "المنتجات والأسعار"), so it counts for this order and every other order of it.
+ */
+function FactoryCostDialog({ order, onClose, onSaved }: { order: UnifiedOrder; onClose: () => void; onSaved: () => void }) {
+  const router = useRouter();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const missing = order.money?.missingProducts ?? [];
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+  const nameOf = (id: string) => {
+    const product = order.products.find((item) => item.modelId === id);
+    return product?.name ?? findProduct(id)?.name ?? id;
+  };
+
+  async function save() {
+    const filled = missing.filter((id) => (prices[id] ?? "").trim() !== "");
+    if (filled.length === 0) return setError("اكتبي سعر المصنع لمنتج واحد على الأقل.");
+    if (filled.some((id) => !(Number(prices[id]) >= 0) || !Number.isFinite(Number(prices[id])))) return setError("سعر المصنع لازم يبقى رقم صفر أو أكتر.");
+    setSaving(true);
+    setError("");
+    try {
+      for (const id of filled) {
+        const response = await fetch(`/api/admin/finance/costs/${encodeURIComponent(id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cost: Number(prices[id]) }) });
+        if (response.status === 401) return router.replace("/admin/login");
+        if (response.status === 403) return setError("حفظ سعر المصنع محتاج صلاحية \"المنتجات\".");
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.success) return setError(result?.error?.message ?? `مقدرناش نحفظ سعر ${nameOf(id)}.`);
+      }
+      onSaved();
+    } catch {
+      setError("مفيش اتصال. جربي تاني.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialogRef} className="admin-dialog order-cost-dialog" dir="rtl" aria-labelledby="order-cost-title" onClose={(event) => { if (event.target === event.currentTarget) onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="admin-dialog-inner">
+        <header className="admin-dialog-head">
+          <div>
+            <h2 id="order-cost-title">سعر المصنع</h2>
+            <p className="admin-muted">السعر بيتحفظ على المنتج نفسه، فبيتحسب في الأوردر ده وفي كل أوردرات المنتج اللي ملهاش سعر مصنع.</p>
+          </div>
+          <button type="button" className="admin-icon-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button>
+        </header>
+        <div className="admin-dialog-body">
+          {missing.length === 0 ? <p className="admin-muted">كل منتجات الأوردر ليها سعر مصنع.</p> : missing.map((id) => (
+            <label key={id} className="admin-field order-cost-row">
+              <span>{nameOf(id)} <small className="admin-muted" dir="ltr">{id}</small></span>
+              <input type="number" min={0} inputMode="decimal" placeholder="سعر القطعة من المصنع (ج.م)" value={prices[id] ?? ""} aria-label={`سعر المصنع لـ ${nameOf(id)}`} onChange={(event) => { setError(""); setPrices((current) => ({ ...current, [id]: event.target.value })); }} />
+            </label>
+          ))}
+        </div>
+        {error && <p className="admin-error" role="alert">{error}</p>}
+        <footer className="admin-dialog-actions actions">
+          <button type="button" onClick={onClose}>إلغاء</button>
+          <button type="button" className="admin-primary" disabled={saving || missing.length === 0} onClick={() => void save()}>{saving ? "جاري الحفظ…" : "حفظ سعر المصنع"}</button>
+        </footer>
+      </div>
+    </dialog>
+  );
+}
+
 /** Copies text; falls back to a hidden textarea where the clipboard API is not allowed. */
 async function copyText(text: string) {
   try {
@@ -529,7 +602,7 @@ function CourierCopyButton({ order }: { order: UnifiedOrder }) {
   );
 }
 
-function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onCancelReason }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
+function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onCancelReason, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onCosts?: () => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const chat = (text: string) => (order.phone ? whatsappChatUrl(order.phone, text) : null);
   const remaining = order.deposit && order.total !== null ? Math.max(0, order.total - returnedAmount(order.returns) - order.deposit.amount) : null;
@@ -641,7 +714,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
           </dl>
           <ReturnsBox order={order} />
           <ShipmentBox order={order} showMoney={showMoney} />
-          <OrderMoneyBox order={order} />
+          <OrderMoneyBox order={order} onCosts={onCosts} />
         </section>
       </div>
 
@@ -683,13 +756,16 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
 }
 
 /** "مكسب الأوردر": what the order brings after the factory cost and its share of the month's expenses. */
-function OrderMoneyBox({ order }: { order: UnifiedOrder }) {
+function OrderMoneyBox({ order, onCosts }: { order: UnifiedOrder; onCosts?: () => void }) {
   const charges = chargesTotal(order.shipment);
   if (order.status === "returned") return <p className="admin-order-money-note">{charges > 0 ? <>مرتجع: مالوش بيع، وخسارة شركة الشحن <strong className="admin-negative">− {formatEGP(charges)}</strong> اتخصمت من المكسب.</> : "مرتجع: مالوش مكسب (شحن المرتجع يتكتب من زرار شركة الشحن)."}</p>;
   if (order.status === "cancelled") return null;
   const money = order.money;
   if (!money) return null;
-  const cost = money.costState === "missing" ? <span className="admin-flag warn">ناقص سعر مصنع {money.missingLines} منتج</span> : money.costState === "estimated" ? <span className="admin-flag warn">بسعر المصنع الحالي</span> : null;
+  const cost = money.costState === "missing"
+    ? onCosts && money.missingProducts.length > 0
+      ? <button type="button" className="admin-flag warn order-cost-missing" onClick={onCosts} title="دوسي علشان تكتبي سعر المصنع">ناقص سعر مصنع {money.missingLines} منتج · ضيفيه</button>
+      : <span className="admin-flag warn">ناقص سعر مصنع {money.missingLines} منتج</span> : money.costState === "estimated" ? <span className="admin-flag warn">بسعر المصنع الحالي</span> : null;
   return (
     <section className={`admin-order-money${money.expected ? " expected" : ""}`} aria-label="مكسب الأوردر">
       <h4>{money.expected ? "مكسب الأوردر لو اتأكد (متوقع)" : "مكسب الأوردر"}</h4>

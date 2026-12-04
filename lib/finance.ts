@@ -266,6 +266,7 @@ function productsCostOf(order: Normalized, costs: Record<string, ProductCost | u
   let cost = 0;
   let estimated = false;
   let missingLines = 0;
+  const missingProducts: string[] = [];
   order.lines.forEach((line, index) => {
     const saved = order.snapshot?.unitCosts[index];
     if (typeof saved === "number") {
@@ -278,10 +279,11 @@ function productsCostOf(order: Normalized, costs: Record<string, ProductCost | u
       estimated = true;
     } else {
       missingLines += 1;
+      if (!missingProducts.includes(line.productId)) missingProducts.push(line.productId);
     }
   });
   const costState: CostState = missingLines > 0 ? "missing" : estimated ? "estimated" : "exact";
-  return { cost: round(cost), costState, missingLines };
+  return { cost: round(cost), costState, missingLines, missingProducts };
 }
 
 /** Deducted expenses grouped by the days of orders they are spread over, with the pieces of those days. */
@@ -331,6 +333,8 @@ export type OrderMoney = {
   spreads: number;
   costState: CostState;
   missingLines: number;
+  /** Products of the order with no factory price yet (catalog IDs, each once). */
+  missingProducts: string[];
   /** Order still waiting for confirmation: what it would bring once confirmed. */
   expected: boolean;
 };
@@ -349,10 +353,10 @@ function moneyOf(order: Normalized, costs: Record<string, ProductCost | undefine
     const base = spread.pieces + (expected ? spread.pendingPieces : 0);
     if (base > 0) perPiece += spread.expenses / base;
   }
-  const { cost, costState, missingLines } = productsCostOf(order, costs);
+  const { cost, costState, missingLines, missingProducts } = productsCostOf(order, costs);
   const margin = round(order.value - cost);
   const expenseShare = round(perPiece * pieces);
-  return { sales: order.value, productsCost: cost, margin, expenseShare, courierCharges: order.charges, shippingGain: order.gain, netProfit: round(margin - expenseShare - order.charges + order.gain), perPiece: round(perPiece), month, spreads: covering, costState, missingLines, expected };
+  return { missingProducts, sales: order.value, productsCost: cost, margin, expenseShare, courierCharges: order.charges, shippingGain: order.gain, netProfit: round(margin - expenseShare - order.charges + order.gain), perPiece: round(perPiece), month, spreads: covering, costState, missingLines, expected };
 }
 
 /** Money of every order that is sold or still waiting (cancelled and returned orders bring nothing). Keyed by order ID. */
