@@ -129,7 +129,22 @@ async function otherStore(request: NextRequest, headers: Headers, storeId: Store
     if (pathname === "/admin") return rewrite(request, headers, `${INTERNAL_PREFIX}/admin`);
     return notFound();
   }
-  return rewrite(request, headers, open ? `${INTERNAL_PREFIX}/preparing` : `${INTERNAL_PREFIX}/unavailable`);
+  if (!open) return rewrite(request, headers, `${INTERNAL_PREFIX}/unavailable`);
+  // The store's own shop (app/(neutral)/store-host/shop): home, one page per product, checkout. Anything else: 404.
+  if (pathname === "/") return publicRewrite(request, headers, `${INTERNAL_PREFIX}/shop`);
+  const product = /^\/p\/(p-[a-z\d]{8,32})$/.exec(pathname);
+  if (product) return publicRewrite(request, headers, `${INTERNAL_PREFIX}/shop/p/${product[1]}`);
+  if (pathname === "/checkout") return rewrite(request, headers, `${INTERNAL_PREFIX}/shop/checkout`);
+  return notFound();
+}
+
+/** A store's public shop page: may be indexed by search engines (still never cached across stores). */
+function publicRewrite(request: NextRequest, headers: Headers, path: string) {
+  const url = request.nextUrl.clone();
+  url.pathname = path;
+  const response = NextResponse.rewrite(url, { request: { headers } });
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
 }
 
 export const config = {

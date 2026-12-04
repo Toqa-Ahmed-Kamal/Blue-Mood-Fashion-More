@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { photoToBase64 } from "@/lib/photo-resize";
 import type { ShopCategory, ShopProduct, ShopSettings } from "@/lib/shop";
+import { ORDER_STATUSES, STATUS_LABELS, type OrderLine, type ShopCustomer, type ShopOrderStatus } from "@/lib/shop-orders";
 
 // Dashboard screens of a store other than Blue Mood: products, sections and the store's settings.
 // Texts are neutral (no store name, no gender).
 const T = {
-  tabs: { products: "المنتجات", categories: "الأقسام", settings: "إعدادات المتجر" },
+  tabs: { orders: "الطلبات", products: "المنتجات", categories: "الأقسام", settings: "إعدادات المتجر" },
   loading: "جارٍ التحميل…",
   loadFailed: "تعذر تحميل بيانات المتجر.",
   retry: "إعادة المحاولة",
@@ -92,7 +93,7 @@ const money = (value: number) => `${value.toLocaleString("en-US")} ج.م`;
 
 type Can = { catalog: boolean; settings: boolean };
 type ShopData = { settings: ShopSettings; categories: ShopCategory[]; products: ShopProduct[]; governorates: string[]; can: Can };
-type Tab = "products" | "categories" | "settings";
+type Tab = "orders" | "products" | "categories" | "settings";
 
 async function send<T>(url: string, method: string, body?: unknown): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
   try {
@@ -118,8 +119,9 @@ async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok:
   return result.ok ? { ok: true, id: result.data.imageId } : result;
 }
 
-export function ShopAdmin({ canCatalog, canSettings }: { canCatalog: boolean; canSettings: boolean }) {
-  const tabs = useMemo(() => [...(canCatalog ? (["products", "categories"] as const) : []), ...(canSettings ? (["settings"] as const) : [])] as Tab[], [canCatalog, canSettings]);
+export function ShopAdmin({ canOrders, canCatalog, canSettings }: { canOrders: boolean; canCatalog: boolean; canSettings: boolean }) {
+  const tabs = useMemo(() => [...(canOrders ? (["orders"] as const) : []), ...(canCatalog ? (["products", "categories"] as const) : []), ...(canSettings ? (["settings"] as const) : [])] as Tab[], [canOrders, canCatalog, canSettings]);
+  const needsShop = canCatalog || canSettings;
   const [tab, setTab] = useState<Tab>(tabs[0] ?? "products");
   const [data, setData] = useState<ShopData | null>(null);
   const [error, setError] = useState("");
@@ -132,11 +134,11 @@ export function ShopAdmin({ canCatalog, canSettings }: { canCatalog: boolean; ca
   }, []);
 
   useEffect(() => {
-    if (tabs.length === 0) return;
+    if (!needsShop) return;
     // Loads once when the screen opens.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
-  }, [load, tabs.length]);
+  }, [load, needsShop]);
 
   if (tabs.length === 0) return <p className="neutral-muted shop-empty">{T.staffOnly}</p>;
 
@@ -149,13 +151,14 @@ export function ShopAdmin({ canCatalog, canSettings }: { canCatalog: boolean; ca
           </button>
         ))}
       </nav>
-      {error && !data && (
+      {tab === "orders" && <OrdersTab />}
+      {tab !== "orders" && error && !data && (
         <div className="platform-notice">
           <p className="neutral-error">{error}</p>
           <button type="button" className="platform-secondary" onClick={() => void load()}>{T.retry}</button>
         </div>
       )}
-      {!data && !error && <p className="neutral-muted shop-empty">{T.loading}</p>}
+      {tab !== "orders" && !data && !error && <p className="neutral-muted shop-empty">{T.loading}</p>}
       {data && tab === "products" && <ProductsTab data={data} setData={setData} />}
       {data && tab === "categories" && <CategoriesTab data={data} setData={setData} />}
       {data && tab === "settings" && <SettingsTab data={data} setData={setData} />}
@@ -577,5 +580,119 @@ function SettingsTab({ data, setData }: TabProps) {
         <button type="submit" className="neutral-button" disabled={busy !== ""}>{busy === "save" ? T.saving : T.saveSettings}</button>
       </div>
     </form>
+  );
+}
+
+// ── Orders ───────────────────────────────────────────────────────────────────
+
+type AdminOrder = { number: number; createdAt: string; updatedAt: string; status: ShopOrderStatus; lines: OrderLine[]; subtotal: number; shippingFee: number | null; total: number; governorate: string; customer: ShopCustomer | null };
+const orderDate = (iso: string) => new Date(iso).toLocaleString("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+
+function OrdersTab() {
+  const [orders, setOrders] = useState<AdminOrder[] | null>(null);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState<ShopOrderStatus | "">("");
+  const [query, setQuery] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    const result = await send<{ orders: AdminOrder[] }>("/api/admin/shop/orders", "GET");
+    if (result.ok) setOrders(result.data.orders);
+    else setError(result.message);
+  }, []);
+
+  useEffect(() => {
+    // Loads once when the tab opens.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  async function change(order: AdminOrder, next: ShopOrderStatus) {
+    setError("");
+    const result = await send<{ status: ShopOrderStatus; updatedAt: string }>(`/api/admin/shop/orders/${order.number}`, "PATCH", { status: next });
+    if (!result.ok) return setError(result.message);
+    setOrders((current) => current && current.map((item) => (item.number === order.number ? { ...item, status: result.data.status, updatedAt: result.data.updatedAt } : item)));
+  }
+
+  if (!orders) {
+    return error ? (
+      <div className="platform-notice">
+        <p className="neutral-error">{error}</p>
+        <button type="button" className="platform-secondary" onClick={() => void load()}>{T.retry}</button>
+      </div>
+    ) : (
+      <p className="neutral-muted shop-empty">{T.loading}</p>
+    );
+  }
+
+  const counts = new Map<string, number>();
+  for (const order of orders) counts.set(order.status, (counts.get(order.status) ?? 0) + 1);
+  const needle = query.trim().toLowerCase();
+  const shown = orders.filter((order) => (!status || order.status === status) && (!needle || String(order.number).includes(needle) || order.customer?.name.toLowerCase().includes(needle) || order.customer?.phone.includes(needle)));
+
+  return (
+    <section className="shop-section">
+      <div className="platform-toolbar">
+        <input type="search" placeholder="بحث برقم الطلب أو الاسم أو الموبايل" aria-label="بحث في الطلبات" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <button type="button" className="platform-secondary" onClick={() => void load()}>تحديث</button>
+      </div>
+      <div className="shop-status-filter" role="group" aria-label="حالة الطلب">
+        <button type="button" aria-pressed={status === ""} onClick={() => setStatus("")}>الكل ({orders.length})</button>
+        {ORDER_STATUSES.map((item) => (
+          <button key={item} type="button" aria-pressed={status === item} onClick={() => setStatus(item)}>{STATUS_LABELS[item]} ({counts.get(item) ?? 0})</button>
+        ))}
+      </div>
+      {error && <p className="neutral-error" role="alert">{error}</p>}
+      {orders.length === 0 ? (
+        <p className="platform-empty">لا توجد طلبات بعد. تظهر هنا الطلبات التي يرسلها العملاء من صفحة المتجر.</p>
+      ) : shown.length === 0 ? (
+        <p className="platform-empty">لا توجد طلبات مطابقة.</p>
+      ) : (
+        <ul className="shop-orders">
+          {shown.map((order) => {
+            const customer = order.customer;
+            const wa = customer ? `https://wa.me/2${customer.phone}?text=${encodeURIComponent(`بخصوص الطلب رقم ${order.number}`)}` : null;
+            const options = (line: OrderLine) => [line.size, line.color].filter(Boolean).join(" · ");
+            return (
+              <li key={order.number} className={`shop-order shop-order-${order.status}`}>
+                <div className="shop-order-head">
+                  <strong>طلب رقم {order.number}</strong>
+                  <span className="neutral-muted">{orderDate(order.createdAt)}</span>
+                  <select aria-label={`حالة الطلب ${order.number}`} value={order.status} onChange={(event) => void change(order, event.target.value as ShopOrderStatus)}>
+                    {ORDER_STATUSES.map((item) => <option key={item} value={item}>{STATUS_LABELS[item]}</option>)}
+                  </select>
+                </div>
+                {customer ? (
+                  <div className="shop-order-customer">
+                    <strong>{customer.name}</strong>
+                    <span>
+                      <a href={`tel:${customer.phone}`} dir="ltr">{customer.phone}</a>
+                      {wa && <> · <a href={wa} target="_blank" rel="noopener noreferrer">واتساب</a></>}
+                    </span>
+                    <span>{customer.governorate} – {customer.area}</span>
+                    <span>{customer.address}</span>
+                    {customer.notes && <span className="neutral-muted">ملاحظات: {customer.notes}</span>}
+                  </div>
+                ) : (
+                  <p className="neutral-error">تعذر فتح بيانات العميل.</p>
+                )}
+                <ul className="shop-order-lines">
+                  {order.lines.map((line) => (
+                    <li key={`${line.productId}|${line.size}|${line.color}`}>
+                      <span>{line.name}{options(line) && ` (${options(line)})`}</span>
+                      <span>{line.quantity} × {money(line.price)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="shop-order-total">
+                  <span>التوصيل: {order.shippingFee === null ? "يُحدد مع العميل" : order.shippingFee === 0 ? "مجاني" : money(order.shippingFee)}</span>
+                  <strong>الإجمالي: {money(order.total)}</strong>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
