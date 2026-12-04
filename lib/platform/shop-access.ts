@@ -3,7 +3,9 @@
 // Blue Mood has its own catalog screens: here it gets 404, so nothing of this can touch its data.
 import { isSameOrigin } from "../admin-auth.ts";
 import { ADMIN_PERMISSIONS, requireAccess, type AdminAccess } from "../admin-users.ts";
+import { platformErrorText } from "../../messages/ar.ts";
 import { isBm, type StoreId } from "../store-keys.ts";
+import { PlatformError } from "./errors.ts";
 import { roleCan, type StorePermission } from "./permissions.ts";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -46,3 +48,9 @@ export async function readShopBody(request: Request, limit = 100_000): Promise<R
 }
 
 export const storageFailed = (what: string) => shopFail(502, "STORAGE_UNAVAILABLE", `تعذر ${what} الآن. يرجى المحاولة مرة أخرى.`);
+
+/** A platform error (plan's staff limit, last owner…) or an unreachable database, as the team screen shows it. */
+export function teamFailure(error: unknown) {
+  if (error instanceof PlatformError) return shopFail(error.code === "STAFF_LIMIT" || error.code === "LAST_OWNER" ? 409 : 400, error.code, platformErrorText(error.code, error.detail));
+  return shopFail(502, "DATABASE_UNAVAILABLE", platformErrorText("DATABASE_UNAVAILABLE"));
+}

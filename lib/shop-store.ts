@@ -4,6 +4,7 @@
 //   shop:settings        STR   JSON ShopSettings
 //   shop:categories      STR   JSON ShopCategory[] (in order)
 //   shop:products        HASH  productId → JSON ShopProduct
+//   shop:stock           HASH  productId → pieces left (only products whose stock is counted)
 //   shop:images          HASH  imageId → upload time (ms): the photos this store uploaded
 //   productimg:{imageId} STR   JSON { type, data (base64) } — served by /api/product-images/{imageId}
 import { redisPipeline, type RedisCommand } from "./redis.ts";
@@ -14,6 +15,7 @@ const SETTINGS = (storeId: StoreId) => key(storeId, "shop:settings");
 const CATEGORIES = (storeId: StoreId) => key(storeId, "shop:categories");
 const PRODUCTS = (storeId: StoreId) => key(storeId, "shop:products");
 const IMAGES = (storeId: StoreId) => key(storeId, "shop:images");
+const STOCK = (storeId: StoreId) => key(storeId, "shop:stock");
 const IMAGE = (storeId: StoreId, imageId: string) => key(storeId, `productimg:${imageId}`);
 /** An uploaded photo no product or logo uses is removed after this long (a form left without saving). */
 const UNUSED_IMAGE_MS = 24 * 60 * 60 * 1000;
@@ -33,12 +35,23 @@ const parseJson = (raw: unknown) => {
   }
 };
 
-function parseProducts(flat: unknown): ShopProduct[] {
+/** HGETALL of shop:stock → productId → pieces. */
+function parseStock(flat: unknown): Map<string, number> {
+  const list = Array.isArray(flat) ? flat : [];
+  const stock = new Map<string, number>();
+  for (let index = 0; index + 1 < list.length; index += 2) {
+    const value = Number(list[index + 1]);
+    if (Number.isInteger(value)) stock.set(String(list[index]), Math.max(0, value));
+  }
+  return stock;
+}
+
+function parseProducts(flat: unknown, stock: Map<string, number> = new Map()): ShopProduct[] {
   const list = Array.isArray(flat) ? flat : [];
   const products: ShopProduct[] = [];
   for (let index = 1; index < list.length; index += 2) {
     const product = parseShopProduct(parseJson(list[index]));
-    if (product) products.push(product);
+    if (product) products.push({ ...product, stock: stock.get(product.id) ?? null });
   }
   return sortProducts(products);
 }
@@ -47,8 +60,8 @@ export type Shop = { settings: ShopSettings; categories: ShopCategory[]; product
 
 export async function loadShop(storeId: StoreId): Promise<Shop> {
   own(storeId);
-  const [settings, categories, products] = await redisPipeline([["GET", SETTINGS(storeId)], ["GET", CATEGORIES(storeId)], ["HGETALL", PRODUCTS(storeId)]], "read", 5000);
-  return { settings: parseShopSettings(parseJson(settings) ?? {}), categories: parseCategories(parseJson(categories) ?? []), products: parseProducts(products) };
+  const [settings, categories, products, stock] = await redisPipeline([["GET", SETTINGS(storeId)], ["GET", CATEGORIES(storeId)], ["HGETALL", PRODUCTS(storeId)], ["HGETALL", STOCK(storeId)]], "read", 5000);
+  return { settings: parseShopSettings(parseJson(settings) ?? {}), categories: parseCategories(parseJson(categories) ?? []), products: parseProducts(products, parseStock(stock)) };
 }
 
 export async function saveSettings(storeId: StoreId, settings: ShopSettings) {
@@ -66,8 +79,9 @@ export async function saveCategories(storeId: StoreId, categories: ShopCategory[
 
 export async function loadProduct(storeId: StoreId, productId: string) {
   own(storeId);
-  const [raw] = await redisPipeline([["HGET", PRODUCTS(storeId), productId]], "write");
-  return parseShopProduct(parseJson(raw));
+  const [raw, stock] = await redisPipeline([["HGET", PRODUCTS(storeId), productId], ["HGET", STOCK(storeId), productId]], "write");
+  const product = parseShopProduct(parseJson(raw));
+  return product && { ...product, stock: stock === null || stock === undefined ? null : Math.max(0, Number(stock) || 0) };
 }
 
 export async function countProducts(storeId: StoreId) {
@@ -76,17 +90,60 @@ export async function countProducts(storeId: StoreId) {
   return Number(count) || 0;
 }
 
-/** Saves a product and reads it back; photos the product no longer uses are cleared afterwards. */
-export async function saveProduct(storeId: StoreId, product: ShopProduct) {
+/**
+ * Saves a product and reads it back; photos the product no longer uses are cleared afterwards.
+ * The stock is written only when `setStock` (a new product, or the count was changed in the form), so a save
+ * never undoes pieces that orders took in the meantime.
+ */
+export async function saveProduct(storeId: StoreId, product: ShopProduct, { setStock = false } = {}) {
   own(storeId);
-  const results = await redisPipeline([["HSET", PRODUCTS(storeId), product.id, JSON.stringify(product)], ["HGET", PRODUCTS(storeId), product.id]], "write", 8000);
+  const { stock, ...rest } = product;
+  const commands: RedisCommand[] = [["HSET", PRODUCTS(storeId), product.id, JSON.stringify(rest)]];
+  if (setStock) commands.push(stock === null ? ["HDEL", STOCK(storeId), product.id] : ["HSET", STOCK(storeId), product.id, stock]);
+  await redisPipeline(commands, "write", 8000);
   await removeUnusedImages(storeId).catch(() => undefined);
-  return parseShopProduct(parseJson(results.at(-1)));
+  return loadProduct(storeId, product.id);
+}
+
+/** Takes the pieces of each line from counted stock, all or nothing: returns the product that has too few, or null. */
+const TAKE = `for i = 1, #ARGV, 2 do
+  local left = redis.call('HGET', KEYS[1], ARGV[i])
+  if left and tonumber(left) < tonumber(ARGV[i + 1]) then return ARGV[i] end
+end
+for i = 1, #ARGV, 2 do
+  if redis.call('HEXISTS', KEYS[1], ARGV[i]) == 1 then redis.call('HINCRBY', KEYS[1], ARGV[i], -tonumber(ARGV[i + 1])) end
+end
+return ''`;
+/** Gives pieces back (only to products whose stock is still counted). */
+const GIVE = `for i = 1, #ARGV, 2 do
+  if redis.call('HEXISTS', KEYS[1], ARGV[i]) == 1 then redis.call('HINCRBY', KEYS[1], ARGV[i], tonumber(ARGV[i + 1])) end
+end
+return ''`;
+
+export type StockLine = { productId: string; quantity: number };
+const stockArgs = (lines: readonly StockLine[]) => {
+  const totals = new Map<string, number>();
+  for (const line of lines) if (line.quantity > 0) totals.set(line.productId, (totals.get(line.productId) ?? 0) + line.quantity);
+  return [...totals].flatMap(([id, quantity]) => [id, String(quantity)]);
+};
+
+export async function takeStock(storeId: StoreId, lines: readonly StockLine[]): Promise<string | null> {
+  own(storeId);
+  const args = stockArgs(lines);
+  if (args.length === 0) return null;
+  const [short] = await redisPipeline([["EVAL", TAKE, 1, STOCK(storeId), ...args]], "write");
+  return typeof short === "string" && short ? short : null;
+}
+
+export async function giveStock(storeId: StoreId, lines: readonly StockLine[]) {
+  own(storeId);
+  const args = stockArgs(lines);
+  if (args.length) await redisPipeline([["EVAL", GIVE, 1, STOCK(storeId), ...args]], "write");
 }
 
 export async function deleteProduct(storeId: StoreId, productId: string) {
   own(storeId);
-  const [removed] = await redisPipeline([["HDEL", PRODUCTS(storeId), productId]], "write");
+  const [removed] = await redisPipeline([["HDEL", PRODUCTS(storeId), productId], ["HDEL", STOCK(storeId), productId]], "write");
   await removeUnusedImages(storeId).catch(() => undefined);
   return Number(removed) === 1;
 }

@@ -5,7 +5,7 @@ import { sealRecord } from "@/lib/order-vault";
 import { readShopBody, shopFail, shopJson } from "@/lib/platform/shop-access";
 import { checkCheckout, type ShopOrder } from "@/lib/shop-orders";
 import { allowOrder, customerAad, nextOrderNumber, saveNewOrder } from "@/lib/shop-orders-store";
-import { loadShop } from "@/lib/shop-store";
+import { giveStock, loadShop, takeStock } from "@/lib/shop-store";
 import { isBm } from "@/lib/store-keys";
 
 export const runtime = "nodejs";
@@ -34,9 +34,19 @@ export async function POST(request: Request) {
       console.error("[shop] order not saved: ORDER_DATA_KEY missing");
       return shopFail(503, "NOT_READY", "تعذر استلام الطلب الآن. يرجى المحاولة لاحقًا.");
     }
+    // Counted stock is taken all at once (another order may have taken the last pieces since the check above).
+    const pieces = checked.lines.map((line) => ({ productId: line.productId, quantity: line.quantity }));
+    const short = await takeStock(storeId, pieces);
+    if (short) {
+      const name = checked.lines.find((line) => line.productId === short)?.name ?? "";
+      return shopFail(409, "OUT_OF_STOCK", `"${name}": الكمية المتاحة أقل من المطلوب. يرجى تعديل السلة.`);
+    }
     const now = new Date().toISOString();
-    const order: ShopOrder = { number, createdAt: now, updatedAt: now, status: "new", lines: checked.lines, subtotal: checked.subtotal, shippingFee: checked.shippingFee, total: checked.total, governorate: checked.customer.governorate, sealed };
-    if (!(await saveNewOrder(storeId, order))) return shopFail(502, "NOT_PERSISTED", "تعذر حفظ الطلب. يرجى المحاولة مرة أخرى.");
+    const order: ShopOrder = { number, createdAt: now, updatedAt: now, status: "new", lines: checked.lines, subtotal: checked.subtotal, shippingFee: checked.shippingFee, total: checked.total, governorate: checked.customer.governorate, sealed, stockTaken: true };
+    if (!(await saveNewOrder(storeId, order))) {
+      await giveStock(storeId, pieces).catch(() => undefined);
+      return shopFail(502, "NOT_PERSISTED", "تعذر حفظ الطلب. يرجى المحاولة مرة أخرى.");
+    }
     return shopJson(200, { success: true, order: { number, subtotal: order.subtotal, shippingFee: order.shippingFee, total: order.total } });
   } catch {
     return shopFail(502, "STORAGE_UNAVAILABLE", "تعذر استلام الطلب الآن. يرجى المحاولة مرة أخرى.");

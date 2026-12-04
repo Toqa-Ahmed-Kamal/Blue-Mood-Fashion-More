@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Checkout } from "@/components/platform/storefront";
 import { StorefrontFrame } from "@/components/platform/storefront-frame";
 import { loadStorefront } from "@/lib/platform/shop-page";
-import { SHOP_GOVERNORATES } from "@/lib/shop";
+import { isSoldOut, SHOP_GOVERNORATES } from "@/lib/shop";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export default async function ShopCheckoutPage() {
   return (
     <StorefrontFrame data={data}>
       <Checkout
-        products={products.map(({ id, name, price, images, sizes, colors, soldOut }) => ({ id, name, price, images: images.slice(0, 1), sizes, colors, soldOut }))}
+        products={products.map((product) => ({ id: product.id, name: product.name, price: product.price, images: product.images.slice(0, 1), sizes: product.sizes, colors: product.colors, soldOut: isSoldOut(product), stock: product.stock }))}
         settings={{ defaultShippingFee: settings.defaultShippingFee, shippingFees: settings.shippingFees, freeShippingFrom: settings.freeShippingFrom, whatsapp: settings.whatsapp }}
         governorates={[...SHOP_GOVERNORATES]}
       />

@@ -11,13 +11,11 @@ type Props = {
   userName: string;
   role: "owner" | "admin" | "staff" | null;
   impersonating: boolean;
-  canOrders: boolean;
-  canCatalog: boolean;
-  canSettings: boolean;
+  can: { orders: boolean; catalog: boolean; money: boolean; team: boolean; settings: boolean };
 };
 
 /** The dashboard of a store other than Blue Mood: products, sections and settings. Shows the impersonation banner. */
-export function StoreDashboard({ storeName, userName, role, impersonating, canOrders, canCatalog, canSettings }: Props) {
+export function StoreDashboard({ storeName, userName, role, impersonating, can }: Props) {
   const router = useRouter();
   async function signOut() {
     await fetch("/api/admin/logout", { method: "POST" }).catch(() => undefined);
@@ -44,7 +42,7 @@ export function StoreDashboard({ storeName, userName, role, impersonating, canOr
           </div>
           <button type="button" className="platform-secondary" onClick={signOut}>{storeTexts.signOut}</button>
         </header>
-        <ShopAdmin canOrders={canOrders} canCatalog={canCatalog} canSettings={canSettings} />
+        <ShopAdmin can={can} />
       </main>
     </>
   );

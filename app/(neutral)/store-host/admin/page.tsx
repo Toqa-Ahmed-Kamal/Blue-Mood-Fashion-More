@@ -20,9 +20,7 @@ export default async function StoreAdminPage() {
         userName={access.name}
         role={access.role}
         impersonating={access.impersonatedBy !== null}
-        canOrders={shopCan(access, "orders")}
-        canCatalog={shopCan(access, "catalog")}
-        canSettings={shopCan(access, "settings")}
+        can={{ orders: shopCan(access, "orders"), catalog: shopCan(access, "catalog"), money: shopCan(access, "money"), team: shopCan(access, "team"), settings: shopCan(access, "settings") }}
       />
     </div>
   );

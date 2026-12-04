@@ -2495,3 +2495,28 @@ button.order-cost-missing { font: inherit; font-size: inherit; cursor: pointer; 
   .sf-detail, .sf-checkout { grid-template-columns: minmax(0, 1fr); }
   .sf-brand { font-size: 1.05rem; }
 }
+.sf-few { margin: 0; color: var(--danger); font-weight: 700; }
+.shop-tab-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-inline-start: 6px; padding: 0 6px; border-radius: 999px; background: var(--danger); color: var(--paper); font-size: .75rem; box-sizing: border-box; }
+.shop-order-note { margin: 0; padding: 6px 10px; border-radius: var(--radius); background: var(--bg); font-size: .92rem; }
+.shop-edit-lines { display: grid !important; grid-template-columns: 1fr !important; }
+.shop-edit-lines li { display: flex !important; flex-wrap: wrap; justify-items: initial !important; align-items: center; justify-content: space-between; gap: 8px; font-size: .95rem; }
+.shop-add-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.shop-add-line select { flex: 1 1 180px; }
+.shop-add-line input { width: 72px !important; font: inherit; padding: 9px; border: 1px solid var(--line); border-radius: var(--radius); }
+.shop-range label { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.shop-range input[type="date"] { flex: none; }
+.shop-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.shop-kpis > div { display: grid; gap: 4px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 14px 16px; }
+.shop-kpis span { color: var(--muted); font-weight: 600; }
+.shop-kpis strong { font-size: 1.45rem; }
+.shop-kpi-gain strong { color: #1a7f37; }
+.shop-kpi-loss strong { color: var(--danger); }
+.shop-money-note { margin: 0; line-height: 1.8; }
+.shop-table { width: 100%; border-collapse: collapse; }
+.shop-table th, .shop-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: start; overflow-wrap: anywhere; }
+.shop-table th { color: var(--muted); font-weight: 600; font-size: .9rem; }
+table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
+.shop-expense-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.shop-expense-form input, .shop-expense-form select { flex: 1 1 160px; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; }
+.shop-link input { width: 100%; box-sizing: border-box; font: inherit; font-size: .85rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.shop-section .platform-card h2 { margin: 0 0 10px; font-size: 1.1rem; }

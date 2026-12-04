@@ -2,15 +2,18 @@
 //
 //   shop:orderseq          STR   last order number (INCR; the first order is 1001)
 //   shop:orders            ZSET  order number, scored by creation time
+//   shop:orders:new        ZSET  the numbers still "new" (for the dashboard's count)
 //   shop:order:{number}    STR   JSON ShopOrder (customer details sealed inside)
 //   shop:rl:{ipHash}       STR   orders placed from one address in the last 10 minutes
-import { openRecord } from "./order-vault.ts";
-import { redisPipeline } from "./redis.ts";
-import { parseShopOrder, type ShopCustomer, type ShopOrder, type ShopOrderStatus } from "./shop-orders.ts";
+import { openRecord, sealRecord } from "./order-vault.ts";
+import { redisPipeline, type RedisCommand } from "./redis.ts";
+import { parseShopOrder, stockChange, type OrderLine, type ShopCustomer, type ShopOrder, type ShopOrderStatus } from "./shop-orders.ts";
+import { giveStock, takeStock } from "./shop-store.ts";
 import { isBm, key, type StoreId } from "./store-keys.ts";
 
 const SEQ = (storeId: StoreId) => key(storeId, "shop:orderseq");
 const ORDERS = (storeId: StoreId) => key(storeId, "shop:orders");
+const NEW_ORDERS = (storeId: StoreId) => key(storeId, "shop:orders:new");
 const ORDER = (storeId: StoreId, number: number) => key(storeId, `shop:order:${number}`);
 const RATE = (storeId: StoreId, ipHash: string) => key(storeId, `shop:rl:${ipHash}`);
 const FIRST_NUMBER = 1000;
@@ -40,11 +43,36 @@ export async function nextOrderNumber(storeId: StoreId) {
 
 export async function saveNewOrder(storeId: StoreId, order: ShopOrder) {
   own(storeId);
-  const results = await redisPipeline([["SET", ORDER(storeId, order.number), JSON.stringify(order), "NX"], ["ZADD", ORDERS(storeId), Date.parse(order.createdAt), String(order.number)], ["GET", ORDER(storeId, order.number)]], "write", 8000);
-  return typeof results[2] === "string";
+  const score = Date.parse(order.createdAt);
+  const results = await redisPipeline(
+    [["SET", ORDER(storeId, order.number), JSON.stringify(order), "NX"], ["ZADD", ORDERS(storeId), score, String(order.number)], ["ZADD", NEW_ORDERS(storeId), score, String(order.number)], ["GET", ORDER(storeId, order.number)]],
+    "write",
+    8000,
+  );
+  return typeof results[3] === "string";
+}
+
+/** How many orders are still "new" (shown on the dashboard's orders tab). */
+export async function countNewOrders(storeId: StoreId) {
+  own(storeId);
+  const [count] = await redisPipeline([["ZCARD", NEW_ORDERS(storeId)]], "read");
+  return Number(count) || 0;
 }
 
 export type OpenedOrder = Omit<ShopOrder, "sealed"> & { customer: ShopCustomer | null };
+
+function parseStored(raw: unknown): ShopOrder | null {
+  try {
+    return typeof raw === "string" ? parseShopOrder(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function open(storeId: StoreId, order: ShopOrder): OpenedOrder {
+  const { sealed, ...rest } = order;
+  return { ...rest, customer: openRecord<ShopCustomer>(storeId, customerAad(order.number), sealed) };
+}
 
 /** Newest first, customer details opened with the store's key (null when they cannot be opened). */
 export async function listOrders(storeId: StoreId, limit = 500): Promise<OpenedOrder[]> {
@@ -55,30 +83,108 @@ export async function listOrders(storeId: StoreId, limit = 500): Promise<OpenedO
   const [raws] = await redisPipeline([["MGET", ...list.map((number) => ORDER(storeId, number))]], "read", 8000);
   const orders: OpenedOrder[] = [];
   for (const raw of Array.isArray(raws) ? raws : []) {
-    let order: ShopOrder | null = null;
-    try {
-      order = typeof raw === "string" ? parseShopOrder(JSON.parse(raw)) : null;
-    } catch {
-      order = null;
-    }
-    if (!order) continue;
-    const { sealed, ...rest } = order;
-    orders.push({ ...rest, customer: openRecord<ShopCustomer>(storeId, customerAad(order.number), sealed) });
+    const order = parseStored(raw);
+    if (order) orders.push(open(storeId, order));
   }
   return orders;
 }
 
-export async function setOrderStatus(storeId: StoreId, number: number, status: ShopOrderStatus) {
+/** Orders created between two times (ms), oldest first, without customer details (for the money report). */
+export async function ordersBetween(storeId: StoreId, from: number, to: number): Promise<Omit<ShopOrder, "sealed">[]> {
   own(storeId);
-  const [raw] = await redisPipeline([["GET", ORDER(storeId, number)]], "write");
-  let order: ShopOrder | null = null;
-  try {
-    order = typeof raw === "string" ? parseShopOrder(JSON.parse(raw)) : null;
-  } catch {
-    order = null;
+  const [numbers] = await redisPipeline([["ZRANGE", ORDERS(storeId), from, to, "BYSCORE"]], "read", 5000);
+  const list = Array.isArray(numbers) ? numbers.map(Number).filter(Number.isInteger) : [];
+  const orders: Omit<ShopOrder, "sealed">[] = [];
+  for (let start = 0; start < list.length; start += 500) {
+    const [raws] = await redisPipeline([["MGET", ...list.slice(start, start + 500).map((number) => ORDER(storeId, number))]], "read", 8000);
+    for (const raw of Array.isArray(raws) ? raws : []) {
+      const order = parseStored(raw);
+      if (order) {
+        const rest: Omit<ShopOrder, "sealed"> & { sealed?: string } = { ...order };
+        delete rest.sealed;
+        orders.push(rest);
+      }
+    }
   }
-  if (!order) return null;
-  const updated: ShopOrder = { ...order, status, updatedAt: new Date().toISOString() };
-  await redisPipeline([["SET", ORDER(storeId, number), JSON.stringify(updated), "XX"]], "write");
-  return updated;
+  return orders;
+}
+
+async function loadOrder(storeId: StoreId, number: number) {
+  const [raw] = await redisPipeline([["GET", ORDER(storeId, number)]], "write");
+  return parseStored(raw);
+}
+
+/** One order with its customer details opened (null when there is no such order). */
+export async function getOrder(storeId: StoreId, number: number): Promise<OpenedOrder | null> {
+  own(storeId);
+  const order = await loadOrder(storeId, number);
+  return order && open(storeId, order);
+}
+
+function writeOrder(storeId: StoreId, order: ShopOrder): RedisCommand[] {
+  const commands: RedisCommand[] = [["SET", ORDER(storeId, order.number), JSON.stringify(order), "XX"]];
+  commands.push(order.status === "new" ? ["ZADD", NEW_ORDERS(storeId), Date.parse(order.createdAt), String(order.number)] : ["ZREM", NEW_ORDERS(storeId), String(order.number)]);
+  return commands;
+}
+
+const piecesTaken = (order: ShopOrder) => order.stockTaken !== false;
+const stockLines = (lines: readonly OrderLine[]) => lines.map((line) => ({ productId: line.productId, quantity: line.quantity }));
+
+export type OrderUpdate = { ok: true; order: OpenedOrder } | { ok: false; reason: "NOT_FOUND" } | { ok: false; reason: "SHORT"; productId: string };
+
+/**
+ * Changes an order's status. Cancelling gives its pieces back to stock; leaving "cancelled" takes them again
+ * (refused when there are not enough left).
+ */
+export async function setOrderStatus(storeId: StoreId, number: number, status: ShopOrderStatus): Promise<OrderUpdate> {
+  own(storeId);
+  const order = await loadOrder(storeId, number);
+  if (!order) return { ok: false, reason: "NOT_FOUND" };
+  let stockTaken = piecesTaken(order);
+  if (status === "cancelled" && stockTaken) {
+    await giveStock(storeId, stockLines(order.lines));
+    stockTaken = false;
+  } else if (status !== "cancelled" && !stockTaken) {
+    const short = await takeStock(storeId, stockLines(order.lines));
+    if (short) return { ok: false, reason: "SHORT", productId: short };
+    stockTaken = true;
+  }
+  const updated: ShopOrder = { ...order, status, stockTaken, updatedAt: new Date().toISOString() };
+  await redisPipeline(writeOrder(storeId, updated), "write");
+  return { ok: true, order: open(storeId, updated) };
+}
+
+/**
+ * Saves an edited order (lines, customer, delivery fee, note). For an order whose pieces are taken, only the
+ * difference is taken from / given back to stock.
+ */
+export async function updateOrder(
+  storeId: StoreId,
+  number: number,
+  edit: { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; total: number },
+): Promise<OrderUpdate | { ok: false; reason: "VAULT" }> {
+  own(storeId);
+  const order = await loadOrder(storeId, number);
+  if (!order) return { ok: false, reason: "NOT_FOUND" };
+  const sealed = sealRecord(storeId, customerAad(number), edit.customer);
+  if (!sealed) return { ok: false, reason: "VAULT" };
+  if (piecesTaken(order) && order.status !== "cancelled") {
+    const { take, give } = stockChange(order.lines, edit.lines);
+    const short = await takeStock(storeId, take);
+    if (short) return { ok: false, reason: "SHORT", productId: short };
+    await giveStock(storeId, give);
+  }
+  const updated: ShopOrder = {
+    ...order,
+    lines: edit.lines,
+    subtotal: edit.subtotal,
+    shippingFee: edit.shippingFee,
+    total: edit.total,
+    governorate: edit.customer.governorate,
+    note: edit.note,
+    sealed,
+    updatedAt: new Date().toISOString(),
+  };
+  await redisPipeline(writeOrder(storeId, updated), "write");
+  return { ok: true, order: open(storeId, updated) };
 }

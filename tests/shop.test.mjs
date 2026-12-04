@@ -134,7 +134,9 @@ test("product: missing price, discount not above price, bad or too many photos a
 
 test("stored product: parsed back with its section ID kept; junk is null", () => {
   const stored = { id: "p-abcdefgh1", name: "فستان", description: "", categoryId: "c-gone99", price: 300, wasPrice: null, images: [img(1)], sizes: [], colors: [], hidden: false, soldOut: true, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-02T00:00:00.000Z" };
-  assert.deepEqual(parseShopProduct(stored), stored);
+  // Stock lives apart (shop:stock) and is merged on load: a stored product reads back with stock null.
+  assert.deepEqual(parseShopProduct(stored), { ...stored, stock: null, cost: null });
+  assert.equal(parseShopProduct({ ...stored, cost: 120 }).cost, 120);
   assert.equal(parseShopProduct({ ...stored, id: "bm-robe-1" }), null);
   assert.equal(parseShopProduct({ ...stored, price: -1 }), null);
   assert.equal(parseShopProduct("x"), null);
@@ -177,4 +179,30 @@ test("the shop routes are gated by requireShopAccess and refuse Blue Mood", () =
     assert.equal(gates.length, handlers.length, path);
     for (const gate of gates.filter((_, index) => !/export async function GET/.test(handlers[index]))) assert.match(gate, /write: true/, path);
   }
+});
+
+test("product: stock (empty = not counted, whole number from 0) and cost", () => {
+  const ok = sanitizeShopProduct({ name: "فستان", price: 500, stock: "0", cost: "300" }, categories);
+  assert.equal(ok.input.stock, 0);
+  assert.equal(ok.input.cost, 300);
+  assert.equal(sanitizeShopProduct({ name: "فستان", price: 500, stock: "" }, categories).input.stock, null);
+  assert.ok("error" in sanitizeShopProduct({ name: "فستان", price: 500, stock: "-1" }, categories));
+  assert.ok("error" in sanitizeShopProduct({ name: "فستان", price: 500, stock: "2.5" }, categories));
+  assert.ok("error" in sanitizeShopProduct({ name: "فستان", price: 500, cost: "-3" }, categories));
+});
+
+test("sold out: by hand, or no stock left", async () => {
+  const { isSoldOut } = await import("../lib/shop.ts");
+  assert.equal(isSoldOut({ soldOut: false, stock: null }), false);
+  assert.equal(isSoldOut({ soldOut: false, stock: 3 }), false);
+  assert.equal(isSoldOut({ soldOut: false, stock: 0 }), true);
+  assert.equal(isSoldOut({ soldOut: true, stock: 9 }), true);
+});
+
+test("stock is changed only by the all-or-nothing scripts, and a product save writes it only when asked", () => {
+  const source = readFileSync(new URL("../lib/shop-store.ts", import.meta.url), "utf8");
+  assert.match(source, /if left and tonumber\(left\) < tonumber\(ARGV\[i \+ 1\]\) then return ARGV\[i\] end/);
+  assert.match(source, /if \(setStock\) commands\.push/);
+  const route = readFileSync(new URL("../app/api/admin/shop/products/[productId]/route.ts", import.meta.url), "utf8");
+  assert.match(route, /setStock: body\.stockChanged === true/);
 });

@@ -77,7 +77,8 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
   );
 }
 
-export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "sizes" | "colors" | "soldOut"> }) {
+export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "sizes" | "colors" | "soldOut" | "stock"> }) {
+  const most = Math.min(20, product.stock ?? 20);
   const [, setCart] = useCart();
   const [size, setSize] = useState(product.sizes.length === 1 ? product.sizes[0] : "");
   const [color, setColor] = useState(product.colors.length === 1 ? product.colors[0] : "");
@@ -91,6 +92,7 @@ export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "size
     if (product.colors.length && !color) return setMessage({ error: true, text: "يرجى اختيار اللون." });
     const lines = readCart();
     const existing = lines.find((line) => line.productId === product.id && line.size === size && line.color === color);
+    if ((existing?.quantity ?? 0) + quantity > most) return setMessage({ error: true, text: `المتاح ${product.stock} قطعة فقط.` });
     if (existing) existing.quantity = Math.min(20, existing.quantity + quantity);
     else lines.push({ productId: product.id, size, color, quantity });
     setCart(lines);
@@ -118,8 +120,9 @@ export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "size
       <div className="sf-qty" role="group" aria-label="الكمية">
         <button type="button" aria-label="إنقاص" onClick={() => setQuantity((q) => Math.max(1, q - 1))}>−</button>
         <span>{quantity}</span>
-        <button type="button" aria-label="زيادة" onClick={() => setQuantity((q) => Math.min(20, q + 1))}>+</button>
+        <button type="button" aria-label="زيادة" onClick={() => setQuantity((q) => Math.min(most, q + 1))}>+</button>
       </div>
+      {product.stock !== null && product.stock <= 5 && <p className="sf-few">باقي {product.stock} {product.stock === 1 ? "قطعة" : "قطع"} فقط</p>}
       <button type="button" className="neutral-button sf-add" onClick={add}>أضف إلى السلة</button>
       {message && (
         <p className={message.error ? "neutral-error" : "sf-ok"} role={message.error ? "alert" : "status"}>
@@ -130,7 +133,7 @@ export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "size
   );
 }
 
-type CheckoutProduct = Pick<ShopProduct, "id" | "name" | "price" | "images" | "sizes" | "colors" | "soldOut">;
+type CheckoutProduct = Pick<ShopProduct, "id" | "name" | "price" | "images" | "sizes" | "colors" | "soldOut" | "stock">;
 type CheckoutSettings = { defaultShippingFee: number | null; shippingFees: Record<string, number>; freeShippingFrom: number | null; whatsapp: string };
 
 function feeFor(settings: CheckoutSettings, governorate: string, subtotal: number) {
@@ -157,7 +160,8 @@ export function Checkout({ products, settings, governorates }: { products: Check
   const subtotal = valid.reduce((sum, { line, product }) => sum + product.price * line.quantity, 0);
   const fee = customer.governorate ? feeFor(settings, customer.governorate, subtotal) : null;
   const set = (name: keyof typeof customer) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setCustomer((current) => ({ ...current, [name]: event.target.value }));
-  const change = (index: number, quantity: number) => setCart(cart.flatMap((line, i) => (i !== index ? [line] : quantity <= 0 ? [] : [{ ...line, quantity: Math.min(20, quantity) }])));
+  const change = (index: number, quantity: number) =>
+    setCart(cart.flatMap((line, i) => (i !== index ? [line] : quantity <= 0 ? [] : [{ ...line, quantity: Math.min(20, byId.get(line.productId)?.stock ?? 20, quantity) }])));
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

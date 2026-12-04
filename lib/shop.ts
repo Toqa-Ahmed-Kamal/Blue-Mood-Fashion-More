@@ -34,7 +34,12 @@ export type ShopProduct = {
   sizes: string[];
   colors: string[];
   hidden: boolean;
+  /** Marked by hand; a product whose stock reached 0 counts as sold out too (isSoldOut). */
   soldOut: boolean;
+  /** Pieces left; null = not counted. Kept apart from the product (shop:stock) so orders can take from it safely. */
+  stock: number | null;
+  /** What one piece costs the store (never shown to customers); null = not entered. */
+  cost: number | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -95,6 +100,19 @@ function money(value: unknown, label: string, { allowZero = false } = {}): { val
   if (!Number.isFinite(number) || number < 0 || (!allowZero && number === 0) || number > MAX_PRICE) return fail(`${label}: يلزم رقم صحيح${allowZero ? "" : " أكبر من صفر"}.`);
   return { value: Math.round(number) };
 }
+
+export const MAX_STOCK = 100_000;
+
+/** Pieces in stock: empty → null (not counted), else a whole number from 0. */
+function count(value: unknown): { value: number | null } | Fail {
+  if (value === null || value === undefined || value === "") return { value: null };
+  const number = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isInteger(number) || number < 0 || number > MAX_STOCK) return fail("الكمية المتاحة: يلزم رقم صحيح من 0 فأكثر.");
+  return { value: number };
+}
+
+/** Sold out by hand, or nothing left in stock. */
+export const isSoldOut = (product: Pick<ShopProduct, "soldOut" | "stock">) => product.soldOut || product.stock === 0;
 
 /** Egyptian mobile (01xxxxxxxxx), Arabic or English digits, spaces / dashes / +20 allowed. "" stays "". */
 export function cleanEgyptPhone(value: unknown): string | null {
@@ -235,6 +253,10 @@ export function sanitizeShopProduct(raw: unknown, categories: readonly ShopCateg
   const images = [...new Set(rawImages.map(String))];
   if (images.some((id) => !IMAGE_ID.test(id))) return fail("إحدى الصور غير صالحة.");
   if (images.length > MAX_PRODUCT_IMAGES) return fail(`الحد الأقصى ${MAX_PRODUCT_IMAGES} صور للمنتج.`);
+  const stock = count(value.stock);
+  if ("error" in stock) return stock;
+  const cost = money(value.cost, "التكلفة");
+  if ("error" in cost) return cost;
   const categoryId = typeof value.categoryId === "string" && categories.some((category) => category.id === value.categoryId) ? value.categoryId : null;
   return {
     input: {
@@ -248,6 +270,8 @@ export function sanitizeShopProduct(raw: unknown, categories: readonly ShopCateg
       colors: cleanOptions(value.colors),
       hidden: value.hidden === true,
       soldOut: value.soldOut === true,
+      stock: stock.value,
+      cost: cost.value,
     },
   };
 }

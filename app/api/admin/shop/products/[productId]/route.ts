@@ -23,7 +23,8 @@ export async function PUT(request: Request, context: Context) {
     const added = checked.input.images.filter((id) => !current.images.includes(id));
     const known = await knownImages(gate.storeId, added);
     if (added.some((id) => !known.has(id))) return shopFail(400, "UNKNOWN_IMAGE", "إحدى الصور غير موجودة. يرجى رفعها مرة أخرى.");
-    const saved = await saveProduct(gate.storeId, { ...current, ...checked.input, updatedAt: new Date().toISOString() });
+    // The count is written only when it was changed in the form (orders may have taken pieces since it opened).
+    const saved = await saveProduct(gate.storeId, { ...current, ...checked.input, updatedAt: new Date().toISOString() }, { setStock: body.stockChanged === true });
     if (!saved) return storageFailed("حفظ المنتج");
     return shopJson(200, { success: true, product: saved });
   } catch {

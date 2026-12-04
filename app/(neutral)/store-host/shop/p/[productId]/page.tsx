@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { AddToCart, ProductGallery } from "@/components/platform/storefront";
 import { StorefrontFrame } from "@/components/platform/storefront-frame";
 import { loadStorefront } from "@/lib/platform/shop-page";
-import { shopImagePath } from "@/lib/shop";
+import { isSoldOut, shopImagePath } from "@/lib/shop";
 import { whatsappLink } from "@/lib/shop-orders";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +55,7 @@ export default async function ShopProductPage(props: Props) {
             {money(product.price)}
             {product.wasPrice !== null && <s>{money(product.wasPrice)}</s>}
           </p>
-          <AddToCart product={{ id: product.id, sizes: product.sizes, colors: product.colors, soldOut: product.soldOut }} />
+          <AddToCart product={{ id: product.id, sizes: product.sizes, colors: product.colors, soldOut: isSoldOut(product), stock: product.stock }} />
           {ask && <a className="platform-secondary sf-ask" href={ask} target="_blank" rel="noopener noreferrer">استفسار عبر واتساب</a>}
           {product.description && <p className="sf-pre sf-description">{product.description}</p>}
         </div>

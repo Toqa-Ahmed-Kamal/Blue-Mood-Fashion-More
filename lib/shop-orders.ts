@@ -1,6 +1,6 @@
 // Orders of a store other than Blue Mood (pure, tested). The customer's details are sealed with the store's own
 // key (lib/order-vault.ts) before storage; prices always come from the store's catalog, never from the browser.
-import { cleanEgyptPhone, SHOP_GOVERNORATES, shippingFeeFor, type ShopProduct, type ShopSettings } from "./shop.ts";
+import { cleanEgyptPhone, isSoldOut, MAX_PRICE, SHOP_GOVERNORATES, shippingFeeFor, type ShopProduct, type ShopSettings } from "./shop.ts";
 
 export const MAX_LINES = 30;
 export const MAX_QUANTITY = 20;
@@ -11,7 +11,8 @@ export const STATUS_LABELS: Record<ShopOrderStatus, string> = { new: "جديد",
 export const isOrderStatus = (value: unknown): value is ShopOrderStatus => typeof value === "string" && (ORDER_STATUSES as readonly string[]).includes(value);
 
 export type CartLine = { productId: string; size: string; color: string; quantity: number };
-export type OrderLine = CartLine & { name: string; price: number; image: string | null };
+/** A line as ordered: name, price and cost are kept as they were at that time. */
+export type OrderLine = CartLine & { name: string; price: number; cost: number | null; image: string | null };
 export type ShopCustomer = { name: string; phone: string; governorate: string; area: string; address: string; notes: string };
 
 /** What is stored in the clear: no name, phone or address (those are in `sealed`). */
@@ -27,11 +28,117 @@ export type ShopOrder = {
   total: number;
   governorate: string;
   sealed: string;
+  /** Internal note of the store (not seen by the customer). */
+  note?: string;
+  /** The lines' pieces were taken from stock (false after a cancellation gave them back). */
+  stockTaken?: boolean;
 };
 
 type Fail = { error: string };
 const fail = (error: string): Fail => ({ error });
 const oneLine = (value: unknown, limit: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, limit) : "");
+
+function checkOptions(product: ShopProduct, line: CartLine): string | null {
+  if (product.sizes.length ? !product.sizes.includes(line.size) : line.size) return `يرجى اختيار المقاس لـ "${product.name}".`;
+  if (product.colors.length ? !product.colors.includes(line.color) : line.color) return `يرجى اختيار اللون لـ "${product.name}".`;
+  return null;
+}
+
+const lineFrom = (product: ShopProduct, line: CartLine): OrderLine => ({ ...line, name: product.name, price: product.price, cost: product.cost, image: product.images[0] ?? null });
+
+/** "Only N left" when the lines ask for more pieces of a counted product than it has (all its lines together). */
+function shortOfStock(lines: readonly CartLine[], products: readonly ShopProduct[], already: ReadonlyMap<string, number> = new Map()): string | null {
+  const wanted = new Map<string, number>();
+  for (const line of lines) wanted.set(line.productId, (wanted.get(line.productId) ?? 0) + line.quantity);
+  for (const [id, quantity] of wanted) {
+    const product = products.find((item) => item.id === id);
+    if (!product || product.stock === null) continue;
+    const available = product.stock + (already.get(id) ?? 0);
+    if (quantity > available) return `"${product.name}": المتاح ${available} قطعة فقط.`;
+  }
+  return null;
+}
+
+/** Pieces per product in these lines. */
+export function piecesOf(lines: readonly CartLine[]): Map<string, number> {
+  const pieces = new Map<string, number>();
+  for (const line of lines) pieces.set(line.productId, (pieces.get(line.productId) ?? 0) + line.quantity);
+  return pieces;
+}
+
+/** What to take from stock (positive) and give back (negative) when an order's lines change from `before` to `after`. */
+export function stockChange(before: readonly CartLine[], after: readonly CartLine[]): { take: { productId: string; quantity: number }[]; give: { productId: string; quantity: number }[] } {
+  const old = piecesOf(before);
+  const now = piecesOf(after);
+  const take: { productId: string; quantity: number }[] = [];
+  const give: { productId: string; quantity: number }[] = [];
+  for (const id of new Set([...old.keys(), ...now.keys()])) {
+    const delta = (now.get(id) ?? 0) - (old.get(id) ?? 0);
+    if (delta > 0) take.push({ productId: id, quantity: delta });
+    if (delta < 0) give.push({ productId: id, quantity: -delta });
+  }
+  return { take, give };
+}
+
+/**
+ * An order edited from the dashboard. Lines already in the order keep their name, price and cost; a new line
+ * takes the product's current ones (any product of the store, hidden ones too, but not a sold-out one).
+ * Stock: the order's own pieces count as available to it.
+ */
+export function checkOrderEdit(
+  raw: unknown,
+  order: Pick<ShopOrder, "lines" | "stockTaken" | "status">,
+  products: readonly ShopProduct[],
+): { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; total: number } | Fail {
+  if (typeof raw !== "object" || raw === null) return fail("بيانات الطلب ناقصة.");
+  const value = raw as Record<string, unknown>;
+  const cart = cleanCart(value.lines);
+  if (cart.length === 0) return fail("الطلب يلزم أن يحتوي على منتج واحد على الأقل.");
+  const lines: OrderLine[] = [];
+  for (const line of cart) {
+    const kept = order.lines.find((item) => item.productId === line.productId && item.size === line.size && item.color === line.color);
+    if (kept) {
+      lines.push({ ...kept, quantity: line.quantity });
+      continue;
+    }
+    const product = products.find((item) => item.id === line.productId);
+    if (!product) return fail("أحد المنتجات غير موجود.");
+    if (isSoldOut(product) && !order.lines.some((item) => item.productId === product.id)) return fail(`"${product.name}" نفدت الكمية.`);
+    const optionError = checkOptions(product, line);
+    if (optionError) return fail(optionError);
+    lines.push(lineFrom(product, line));
+  }
+  if (order.status !== "cancelled") {
+    const own = order.stockTaken === false ? new Map<string, number>() : piecesOf(order.lines);
+    const short = shortOfStock(lines, products, own);
+    if (short) return fail(short);
+  }
+  const customer = checkCustomer(value.customer);
+  if ("error" in customer) return customer;
+  let shippingFee: number | null = null;
+  if (value.shippingFee !== null && value.shippingFee !== undefined && value.shippingFee !== "") {
+    const fee = Number(value.shippingFee);
+    if (!Number.isFinite(fee) || fee < 0 || fee > MAX_PRICE) return fail("سعر التوصيل: يلزم رقم صحيح من 0 فأكثر.");
+    shippingFee = Math.round(fee);
+  }
+  const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
+  return { lines, customer: customer.customer, shippingFee, note: oneLine(value.note, 500), subtotal, total: subtotal + (shippingFee ?? 0) };
+}
+
+function checkCustomer(raw: unknown): { customer: ShopCustomer } | Fail {
+  const customerRaw = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const name = oneLine(customerRaw.name, 80);
+  if (name.length < 3) return fail("يرجى كتابة الاسم.");
+  const phone = cleanEgyptPhone(customerRaw.phone);
+  if (!phone) return fail("رقم الموبايل غير صحيح. يلزم رقم مصري من 11 رقمًا يبدأ بـ 01.");
+  const governorate = oneLine(customerRaw.governorate, 40);
+  if (!SHOP_GOVERNORATES.includes(governorate)) return fail("يرجى اختيار المحافظة.");
+  const area = oneLine(customerRaw.area, 80);
+  if (area.length < 2) return fail("يرجى كتابة المدينة أو المنطقة.");
+  const address = oneLine(customerRaw.address, 300);
+  if (address.length < 8) return fail("يرجى كتابة العنوان بالتفصيل.");
+  return { customer: { name, phone, governorate, area, address, notes: oneLine(customerRaw.notes, 500) } };
+}
 
 /** Cart lines from the browser: well-formed, same product + size + colour merged, quantities capped. */
 export function cleanCart(raw: unknown): CartLine[] {
@@ -51,7 +158,7 @@ export function cleanCart(raw: unknown): CartLine[] {
   return [...merged.values()].slice(0, MAX_LINES);
 }
 
-export const isOnSale = (product: ShopProduct) => !product.hidden && !product.soldOut;
+export const isOnSale = (product: ShopProduct) => !product.hidden && !isSoldOut(product);
 
 /**
  * Checks a checkout against the store's catalog and settings. Every line must be a product on sale, with one of
@@ -67,26 +174,18 @@ export function checkCheckout(raw: unknown, products: readonly ShopProduct[], se
   for (const line of cart) {
     const product = byId.get(line.productId);
     if (!product || product.hidden) return fail("أحد المنتجات في السلة لم يعد متاحًا. يرجى مراجعة السلة.");
-    if (product.soldOut) return fail(`"${product.name}" نفدت الكمية. يرجى حذفه من السلة.`);
-    if (product.sizes.length ? !product.sizes.includes(line.size) : line.size) return fail(`يرجى اختيار المقاس لـ "${product.name}".`);
-    if (product.colors.length ? !product.colors.includes(line.color) : line.color) return fail(`يرجى اختيار اللون لـ "${product.name}".`);
-    lines.push({ ...line, name: product.name, price: product.price, image: product.images[0] ?? null });
+    if (isSoldOut(product)) return fail(`"${product.name}" نفدت الكمية. يرجى حذفه من السلة.`);
+    const optionError = checkOptions(product, line);
+    if (optionError) return fail(optionError);
+    lines.push(lineFrom(product, line));
   }
-  const customerRaw = typeof value.customer === "object" && value.customer !== null ? (value.customer as Record<string, unknown>) : {};
-  const name = oneLine(customerRaw.name, 80);
-  if (name.length < 3) return fail("يرجى كتابة الاسم.");
-  const phone = cleanEgyptPhone(customerRaw.phone);
-  if (!phone) return fail("رقم الموبايل غير صحيح. يلزم رقم مصري من 11 رقمًا يبدأ بـ 01.");
-  const governorate = oneLine(customerRaw.governorate, 40);
-  if (!SHOP_GOVERNORATES.includes(governorate)) return fail("يرجى اختيار المحافظة.");
-  const area = oneLine(customerRaw.area, 80);
-  if (area.length < 2) return fail("يرجى كتابة المدينة أو المنطقة.");
-  const address = oneLine(customerRaw.address, 300);
-  if (address.length < 8) return fail("يرجى كتابة العنوان بالتفصيل.");
-  const notes = oneLine(customerRaw.notes, 500);
+  const short = shortOfStock(lines, products);
+  if (short) return fail(short);
+  const checked = checkCustomer(value.customer);
+  if ("error" in checked) return checked;
   const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
-  const shippingFee = shippingFeeFor(settings, governorate, subtotal);
-  return { lines, customer: { name, phone, governorate, area, address, notes }, subtotal, shippingFee, total: subtotal + (shippingFee ?? 0) };
+  const shippingFee = shippingFeeFor(settings, checked.customer.governorate, subtotal);
+  return { lines, customer: checked.customer, subtotal, shippingFee, total: subtotal + (shippingFee ?? 0) };
 }
 
 export function parseShopOrder(raw: unknown): ShopOrder | null {

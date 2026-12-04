@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     if (checked.input.images.some((id) => !known.has(id))) return shopFail(400, "UNKNOWN_IMAGE", "إحدى الصور غير موجودة. يرجى رفعها مرة أخرى.");
     const now = new Date().toISOString();
     const product: ShopProduct = { id: newShopProductId(), ...checked.input, createdAt: now, updatedAt: now };
-    const saved = await saveProduct(gate.storeId, product);
+    const saved = await saveProduct(gate.storeId, product, { setStock: true });
     if (!saved) return storageFailed("حفظ المنتج");
     return shopJson(200, { success: true, product: saved });
   } catch {

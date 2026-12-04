@@ -1,26 +1,56 @@
 import { readShopBody, requireShopAccess, shopFail, shopJson, storageFailed } from "@/lib/platform/shop-access";
-import { isOrderStatus } from "@/lib/shop-orders";
-import { setOrderStatus } from "@/lib/shop-orders-store";
+import { checkOrderEdit, isOrderStatus } from "@/lib/shop-orders";
+import { getOrder, setOrderStatus, updateOrder, type OrderUpdate } from "@/lib/shop-orders-store";
+import { loadShop } from "@/lib/shop-store";
+import type { ShopProduct } from "@/lib/shop";
 
 export const runtime = "nodejs";
 
 type Context = { params: Promise<{ orderNumber: string }> };
+const notFound = () => shopFail(404, "NOT_FOUND", "الطلب غير موجود.");
+const numberOf = (raw: string) => (/^\d{4,9}$/.test(raw) ? Number(raw) : null);
 
-/** Changes an order's status: { status: new | confirmed | shipped | delivered | cancelled }. */
+function answer(result: OrderUpdate | { ok: false; reason: "VAULT" }, products: readonly ShopProduct[]) {
+  // Costs stay out of this answer (staff may edit orders); the money screen reads them itself.
+  if (result.ok) return shopJson(200, { success: true, order: { ...result.order, lines: result.order.lines.map((line) => ({ ...line, cost: null })) } });
+  if (result.reason === "NOT_FOUND") return notFound();
+  if (result.reason === "VAULT") return shopFail(503, "NOT_READY", "تعذر حفظ بيانات العميل الآن.");
+  const name = products.find((product) => product.id === result.productId)?.name ?? "";
+  return shopFail(409, "OUT_OF_STOCK", `"${name}": الكمية المتاحة في المخزون غير كافية.`);
+}
+
+/** Changes an order's status: { status }. Cancelling gives its pieces back to stock; undoing it takes them again. */
 export async function PATCH(request: Request, context: Context) {
   const gate = await requireShopAccess(request, ["orders"], { write: true });
   if (gate instanceof Response) return gate;
-  const { orderNumber } = await context.params;
-  const number = /^\d{4,9}$/.test(orderNumber) ? Number(orderNumber) : NaN;
-  if (!Number.isInteger(number)) return shopFail(404, "NOT_FOUND", "الطلب غير موجود.");
+  const number = numberOf((await context.params).orderNumber);
+  if (number === null) return notFound();
   const body = await readShopBody(request);
   if (body instanceof Response) return body;
   if (!isOrderStatus(body.status)) return shopFail(400, "INVALID_STATUS", "حالة الطلب غير صحيحة.");
   try {
-    const order = await setOrderStatus(gate.storeId, number, body.status);
-    if (!order) return shopFail(404, "NOT_FOUND", "الطلب غير موجود.");
-    return shopJson(200, { success: true, status: order.status, updatedAt: order.updatedAt });
+    const { products } = await loadShop(gate.storeId);
+    return answer(await setOrderStatus(gate.storeId, number, body.status), products);
   } catch {
     return storageFailed("تحديث الطلب");
+  }
+}
+
+/** Saves an edited order: { lines, customer, shippingFee, note }. */
+export async function PUT(request: Request, context: Context) {
+  const gate = await requireShopAccess(request, ["orders"], { write: true });
+  if (gate instanceof Response) return gate;
+  const number = numberOf((await context.params).orderNumber);
+  if (number === null) return notFound();
+  const body = await readShopBody(request);
+  if (body instanceof Response) return body;
+  try {
+    const [{ products }, order] = await Promise.all([loadShop(gate.storeId), getOrder(gate.storeId, number)]);
+    if (!order) return notFound();
+    const checked = checkOrderEdit(body, order, products);
+    if ("error" in checked) return shopFail(400, "INVALID_ORDER", checked.error);
+    return answer(await updateOrder(gate.storeId, number, checked), products);
+  } catch {
+    return storageFailed("حفظ الطلب");
   }
 }

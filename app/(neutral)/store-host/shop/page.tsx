@@ -4,7 +4,7 @@ import Link from "next/link";
 import { NeutralMessage } from "@/components/platform/neutral-message";
 import { StorefrontFrame } from "@/components/platform/storefront-frame";
 import { loadStorefront } from "@/lib/platform/shop-page";
-import { shopImagePath, type ShopProduct } from "@/lib/shop";
+import { isSoldOut, shopImagePath, type ShopProduct } from "@/lib/shop";
 import { storeTexts } from "@/messages/ar";
 
 export const dynamic = "force-dynamic";
@@ -32,8 +32,8 @@ function ProductCard({ product }: { product: ShopProduct }) {
         ) : (
           <div className="sf-no-photo" />
         )}
-        {product.soldOut && <span className="sf-badge">نفدت الكمية</span>}
-        {!product.soldOut && product.wasPrice !== null && <span className="sf-badge sf-badge-sale">خصم {Math.round((1 - product.price / product.wasPrice) * 100)}%</span>}
+        {isSoldOut(product) && <span className="sf-badge">نفدت الكمية</span>}
+        {!isSoldOut(product) && product.wasPrice !== null && <span className="sf-badge sf-badge-sale">خصم {Math.round((1 - product.price / product.wasPrice) * 100)}%</span>}
         <strong>{product.name}</strong>
         <span className="sf-price">
           {money(product.price)}
@@ -55,7 +55,7 @@ export default async function ShopHome() {
     { id: "other", name: categories.length ? "منتجات أخرى" : "المنتجات", items: products.filter((product) => !product.categoryId || !known.has(product.categoryId)) },
   ].filter((group) => group.items.length > 0);
   // Available first inside each section.
-  for (const group of groups) group.items.sort((a, b) => Number(a.soldOut) - Number(b.soldOut));
+  for (const group of groups) group.items.sort((a, b) => Number(isSoldOut(a)) - Number(isSoldOut(b)));
   return (
     <StorefrontFrame data={data}>
       {settings.tagline && <p className="sf-tagline">{settings.tagline}</p>}
