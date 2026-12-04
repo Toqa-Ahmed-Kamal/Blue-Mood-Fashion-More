@@ -43,7 +43,7 @@ test("every allowlisted file still exists (the list cannot silently grow stale)"
   for (const path of BM_STORE_ID_ALLOWED.keys()) assert.ok(statSync(join(ROOT, path)).isFile(), path);
 });
 
-const GATES = /\b(requireAccess|accessDenied|bmFeatureDenied|dashboardDenied|requireDashboardAccess|requireTeam|storeGate|storeIdFromRequest|requirePlatformAdmin|isPlatformHost)\(/;
+const GATES = /\b(requireAccess|accessDenied|bmFeatureDenied|dashboardDenied|requireDashboardAccess|requireTeam|storeGate|storeIdFromRequest|requirePlatformAdmin|isPlatformHost|requireShopAccess)\(/;
 /** Routes that only clear this host's own cookies or use a one-time token (checked inside). */
 const NO_GATE_NEEDED = new Map([
   ["app/api/admin/logout/route.ts", "clears this host's cookies only"],
@@ -60,7 +60,12 @@ test("every API route goes through a store / access / platform gate", () => {
 
 test("the current dashboard APIs (built on Blue Mood's catalog) use the bm-only gate", () => {
   const OPEN = new Set(["app/api/admin/login/route.ts", "app/api/admin/logout/route.ts"]);
-  const routes = SOURCE.filter((path) => posix(path).startsWith("app/api/admin/") && path.endsWith("route.ts") && !OPEN.has(posix(path)));
+  // app/api/admin/shop/: the other stores' own catalog and settings (requireShopAccess, which refuses Blue Mood).
+  const isShop = (path) => posix(path).startsWith("app/api/admin/shop/");
+  for (const path of SOURCE.filter((path) => isShop(path) && path.endsWith("route.ts"))) {
+    assert.match(readFileSync(path, "utf8"), /\brequireShopAccess\(/, posix(path));
+  }
+  const routes = SOURCE.filter((path) => posix(path).startsWith("app/api/admin/") && path.endsWith("route.ts") && !OPEN.has(posix(path)) && !isShop(path));
   assert.ok(routes.length >= 30, `admin routes found: ${routes.length}`);
   const open = routes.filter((path) => {
     const text = readFileSync(path, "utf8");

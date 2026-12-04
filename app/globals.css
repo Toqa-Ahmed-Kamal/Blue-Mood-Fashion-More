@@ -2358,3 +2358,53 @@ button.order-cost-missing { font: inherit; font-size: inherit; cursor: pointer; 
 .platform-link-box p { margin: 0; }
 .platform-link-box input { font: inherit; font-size: .85rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: inherit; width: 100%; box-sizing: border-box; }
 .platform-link-box button { justify-self: start; }
+
+/* Dashboard of a store other than Blue Mood: products, sections, settings (components/platform/shop-admin.tsx) */
+.shop-page { max-width: 1100px; }
+.shop-admin { display: grid; gap: 16px; }
+.shop-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); }
+.shop-tabs button { font: inherit; font-weight: 700; padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); cursor: pointer; }
+.shop-tabs button.active { color: var(--navy); border-bottom-color: var(--accent); }
+.shop-section { display: grid; gap: 12px; }
+.shop-section > p { margin: 0; }
+.shop-empty { text-align: center; padding: 24px 0; }
+.shop-admin select, .shop-categories input { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; }
+.shop-products { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.shop-product { display: grid; grid-template-rows: auto 1fr auto; gap: 10px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 10px; }
+.shop-product img, .shop-product .shop-no-photo { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--radius); background: var(--bg); }
+.shop-no-photo { display: grid; place-items: center; color: var(--muted); font-size: .9rem; background: var(--bg); border-radius: var(--radius); }
+.shop-product-body { display: grid; gap: 4px; align-content: start; }
+.shop-price { font-weight: 700; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.shop-price s { color: var(--muted); font-weight: 400; font-size: .9rem; }
+.shop-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.shop-dialog { width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 32px); margin: auto; inset: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 20px; box-sizing: border-box; background: var(--paper); color: var(--navy); }
+.shop-dialog::backdrop { background: rgba(15, 23, 42, .45); }
+.shop-dialog h2 { margin: 0; font-size: 1.25rem; text-align: start; }
+.neutral-form textarea { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; resize: vertical; }
+.neutral-form small { font-weight: 400; }
+.shop-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.shop-photos { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin: 0; display: grid; gap: 10px; }
+.shop-photos legend { font-weight: 600; padding: 0 6px; }
+.shop-photos ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.shop-photos li { display: grid; gap: 4px; justify-items: center; font-size: .85rem; }
+.shop-photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); }
+.shop-main-tag { font-weight: 700; color: var(--accent); }
+.shop-remove { color: var(--danger); }
+.shop-upload { cursor: pointer; justify-self: start; }
+.neutral-form label.shop-check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.shop-check input { width: 18px; height: 18px; }
+.shop-categories { margin: 0; padding: 0 22px 0 0; display: grid; gap: 8px; }
+.shop-categories li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.shop-categories input { flex: 1 1 200px; }
+.shop-ok { color: #1a7f37; font-weight: 600; margin: 0; }
+.shop-settings { gap: 16px; }
+.shop-settings .platform-card { display: grid; gap: 14px; }
+.shop-settings h2 { text-align: start; }
+.shop-logo { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.shop-logo img, .shop-logo .shop-no-photo { width: 96px; height: 96px; object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.shop-fees summary { cursor: pointer; font-weight: 700; }
+.shop-fees[open] summary { margin-bottom: 8px; }
+.shop-fee-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+.shop-fee-grid label { font-weight: 500; font-size: .92rem; }
+[style*="--accent"] .shop-page { --accent: inherit; }
+.shop-fee-grid input, .shop-settings input, .shop-dialog input, .shop-dialog select, .shop-dialog textarea, .shop-settings textarea { width: 100%; min-width: 0; box-sizing: border-box; }
