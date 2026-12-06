@@ -1,6 +1,6 @@
 import { readShopBody, requireShopAccess, shopFail, shopJson, storageFailed } from "@/lib/platform/shop-access";
 import { checkOrderEdit, isOrderStatus } from "@/lib/shop-orders";
-import { getOrder, setOrderStatus, updateOrder, type OrderUpdate } from "@/lib/shop-orders-store";
+import { getOrder, setAwaitingReply, setOrderStatus, updateOrder, type OrderUpdate } from "@/lib/shop-orders-store";
 import { loadShop } from "@/lib/shop-store";
 import type { ShopProduct } from "@/lib/shop";
 
@@ -10,16 +10,20 @@ type Context = { params: Promise<{ orderNumber: string }> };
 const notFound = () => shopFail(404, "NOT_FOUND", "الطلب غير موجود.");
 const numberOf = (raw: string) => (/^\d{4,9}$/.test(raw) ? Number(raw) : null);
 
-function answer(result: OrderUpdate | { ok: false; reason: "VAULT" }, products: readonly ShopProduct[]) {
+function answer(result: OrderUpdate | { ok: false; reason: "VAULT" } | { ok: false; reason: "CLOSED" }, products: readonly ShopProduct[]) {
   // Costs stay out of this answer (staff may edit orders); the money screen reads them itself.
   if (result.ok) return shopJson(200, { success: true, order: { ...result.order, lines: result.order.lines.map((line) => ({ ...line, cost: null })) } });
   if (result.reason === "NOT_FOUND") return notFound();
   if (result.reason === "VAULT") return shopFail(503, "NOT_READY", "تعذر حفظ بيانات العميل الآن.");
+  if (result.reason === "CLOSED") return shopFail(409, "ORDER_CLOSED", "هذه العلامة للطلبات الجديدة أو المؤكدة فقط.");
   const name = products.find((product) => product.id === result.productId)?.name ?? "";
   return shopFail(409, "OUT_OF_STOCK", `"${name}": الكمية المتاحة في المخزون غير كافية.`);
 }
 
-/** Changes an order's status: { status }. Cancelling gives its pieces back to stock; undoing it takes them again. */
+/**
+ * Changes an order's status: { status }. Cancelling gives its pieces back to stock; undoing it takes them again.
+ * Or marks "called the customer, waiting for the reply": { awaitingReply: boolean }.
+ */
 export async function PATCH(request: Request, context: Context) {
   const gate = await requireShopAccess(request, ["orders"], { write: true });
   if (gate instanceof Response) return gate;
@@ -27,6 +31,14 @@ export async function PATCH(request: Request, context: Context) {
   if (number === null) return notFound();
   const body = await readShopBody(request);
   if (body instanceof Response) return body;
+  if (body.awaitingReply !== undefined) {
+    if (typeof body.awaitingReply !== "boolean") return shopFail(400, "INVALID_AWAITING", "قيمة غير صحيحة.");
+    try {
+      return answer(await setAwaitingReply(gate.storeId, number, body.awaitingReply), []);
+    } catch {
+      return storageFailed("تحديث الطلب");
+    }
+  }
   if (!isOrderStatus(body.status)) return shopFail(400, "INVALID_STATUS", "حالة الطلب غير صحيحة.");
   try {
     const { products } = await loadShop(gate.storeId);

@@ -184,3 +184,14 @@ test("money, team and order-edit routes are gated by their own permission", () =
   const orders = readFileSync(new URL("../app/api/admin/shop/orders/route.ts", import.meta.url), "utf8");
   assert.ok(orders.includes('shopCan(gate.access, "money") ? orders'), "line costs only for money");
 });
+
+test("'called the customer, waiting for the reply' on store orders: open orders only, ended by a status change", async () => {
+  const { canAwaitReply } = await import("../lib/shop-orders.ts");
+  assert.ok(canAwaitReply("new") && canAwaitReply("confirmed"));
+  assert.ok(!canAwaitReply("shipped") && !canAwaitReply("delivered") && !canAwaitReply("cancelled"));
+  const store = readFileSync(new URL("../lib/shop-orders-store.ts", import.meta.url), "utf8");
+  assert.ok(store.includes("const keep = status === order.status && awaitingReplyAt ? { awaitingReplyAt } : {};"));
+  assert.ok(store.includes('if (on && !canAwaitReply(order.status)) return { ok: false, reason: "CLOSED" };'));
+  const route = readFileSync(new URL("../app/api/admin/shop/orders/[orderNumber]/route.ts", import.meta.url), "utf8");
+  assert.ok(route.includes('typeof body.awaitingReply !== "boolean"'));
+});

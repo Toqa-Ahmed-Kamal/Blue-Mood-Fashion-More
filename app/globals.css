@@ -1893,6 +1893,8 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .admin-courier.packed { background: #fff3dc; color: #8a5a00; }
 .admin-order-actions button.courier-on { background: #e8efff; border-color: #9db5e6; color: #2f5fb3; }
 .admin-order-actions button.courier-on.packed { background: #fff3dc; border-color: #e8c27a; color: #8a5a00; }
+.admin-courier.awaiting { background: #eef0ff; color: #3d3fa8; }
+.admin-order-actions button.courier-on.awaiting { background: #eef0ff; border-color: #aeb2ee; color: #3d3fa8; }
 .admin-order-actions button.courier-copy { position: relative; border-style: dashed; }
 .admin-order-actions button.courier-copy.good { background: #e2f5ea; border-color: #8fd0a9; color: #157a3e; border-style: solid; }
 .courier-copy-warn { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #e0a526; color: #fff; font-size: .7rem; font-weight: 800; }
@@ -2497,6 +2499,7 @@ button.order-cost-missing { font: inherit; font-size: inherit; cursor: pointer; 
 }
 .sf-few { margin: 0; color: var(--danger); font-weight: 700; }
 .shop-tab-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-inline-start: 6px; padding: 0 6px; border-radius: 999px; background: var(--danger); color: var(--paper); font-size: .75rem; box-sizing: border-box; }
+.shop-awaiting { padding: 2px 10px; border-radius: 999px; background: #eef0ff; color: #3d3fa8; font-size: .85rem; font-weight: 600; }
 .shop-order-note { margin: 0; padding: 6px 10px; border-radius: var(--radius); background: var(--bg); font-size: .92rem; }
 .shop-edit-lines { display: grid !important; grid-template-columns: 1fr !important; }
 .shop-edit-lines li { display: flex !important; flex-wrap: wrap; justify-items: initial !important; align-items: center; justify-content: space-between; gap: 8px; font-size: .95rem; }

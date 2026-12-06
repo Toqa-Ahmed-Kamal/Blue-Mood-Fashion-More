@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { photoToBase64 } from "@/lib/photo-resize";
 import { isSoldOut, type ShopCategory, type ShopProduct, type ShopSettings } from "@/lib/shop";
-import { ORDER_STATUSES, STATUS_LABELS, type OrderLine, type ShopCustomer, type ShopOrderStatus } from "@/lib/shop-orders";
+import { ORDER_STATUSES, STATUS_LABELS, canAwaitReply, type OrderLine, type ShopCustomer, type ShopOrderStatus } from "@/lib/shop-orders";
 
 // Dashboard screens of a store other than Blue Mood: products, sections and the store's settings.
 // Texts are neutral (no store name, no gender).
@@ -648,7 +648,7 @@ function SettingsTab({ data, setData }: TabProps) {
 
 // ── Orders ───────────────────────────────────────────────────────────────────
 
-type AdminOrder = { number: number; createdAt: string; updatedAt: string; status: ShopOrderStatus; lines: OrderLine[]; subtotal: number; shippingFee: number | null; total: number; governorate: string; note?: string; customer: ShopCustomer | null };
+type AdminOrder = { number: number; createdAt: string; updatedAt: string; status: ShopOrderStatus; lines: OrderLine[]; subtotal: number; shippingFee: number | null; total: number; governorate: string; note?: string; awaitingReplyAt?: string; customer: ShopCustomer | null };
 const orderDate = (iso: string) => new Date(iso).toLocaleString("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 
 type ProductChoice = { id: string; name: string; price: number; sizes: string[]; colors: string[]; stock: number | null; soldOut: boolean };
@@ -658,7 +658,7 @@ function OrdersTab({ onCount }: { onCount: (count: number) => void }) {
   const [choices, setChoices] = useState<{ products: ProductChoice[]; governorates: string[] }>({ products: [], governorates: [] });
   const [editing, setEditing] = useState<AdminOrder | null>(null);
   const [error, setError] = useState("");
-  const [status, setStatus] = useState<ShopOrderStatus | "">("");
+  const [status, setStatus] = useState<ShopOrderStatus | "" | "awaiting">("");
   const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
@@ -686,6 +686,14 @@ function OrdersTab({ onCount }: { onCount: (count: number) => void }) {
     void load();
   }
 
+  async function awaiting(order: AdminOrder, on: boolean) {
+    setError("");
+    const result = await send<{ order: AdminOrder }>(`/api/admin/shop/orders/${order.number}`, "PATCH", { awaitingReply: on });
+    if (!result.ok) return setError(result.message);
+    // Keep the lines' costs already shown (this answer leaves them out).
+    setOrders((current) => current && current.map((item) => (item.number === order.number ? { ...item, awaitingReplyAt: result.data.order.awaitingReplyAt } : item)));
+  }
+
   function replace(order: AdminOrder) {
     setOrders((current) => current && current.map((item) => (item.number === order.number ? order : item)));
   }
@@ -704,7 +712,8 @@ function OrdersTab({ onCount }: { onCount: (count: number) => void }) {
   const counts = new Map<string, number>();
   for (const order of orders) counts.set(order.status, (counts.get(order.status) ?? 0) + 1);
   const needle = query.trim().toLowerCase();
-  const shown = orders.filter((order) => (!status || order.status === status) && (!needle || String(order.number).includes(needle) || order.customer?.name.toLowerCase().includes(needle) || order.customer?.phone.includes(needle)));
+  const waitingReply = orders.filter((order) => order.awaitingReplyAt && canAwaitReply(order.status)).length;
+  const shown = orders.filter((order) => (!status || (status === "awaiting" ? Boolean(order.awaitingReplyAt) && canAwaitReply(order.status) : order.status === status)) && (!needle || String(order.number).includes(needle) || order.customer?.name.toLowerCase().includes(needle) || order.customer?.phone.includes(needle)));
 
   return (
     <section className="shop-section">
@@ -717,6 +726,7 @@ function OrdersTab({ onCount }: { onCount: (count: number) => void }) {
         {ORDER_STATUSES.map((item) => (
           <button key={item} type="button" aria-pressed={status === item} onClick={() => setStatus(item)}>{STATUS_LABELS[item]} ({counts.get(item) ?? 0})</button>
         ))}
+        <button type="button" aria-pressed={status === "awaiting"} onClick={() => setStatus("awaiting")}>بانتظار رد العميل ({waitingReply})</button>
       </div>
       {error && <p className="neutral-error" role="alert">{error}</p>}
       {orders.length === 0 ? (
@@ -734,6 +744,12 @@ function OrdersTab({ onCount }: { onCount: (count: number) => void }) {
                 <div className="shop-order-head">
                   <strong>طلب رقم {order.number}</strong>
                   <span className="neutral-muted">{orderDate(order.createdAt)}</span>
+                  {order.awaitingReplyAt && canAwaitReply(order.status) && <span className="shop-awaiting" title={orderDate(order.awaitingReplyAt)}>تم الاتصال، بانتظار الرد</span>}
+                  {canAwaitReply(order.status) && (
+                    <button type="button" className="platform-secondary" aria-pressed={Boolean(order.awaitingReplyAt)} onClick={() => void awaiting(order, !order.awaitingReplyAt)} title="تُزال العلامة تلقائيًا عند تغيير حالة الطلب.">
+                      {order.awaitingReplyAt ? "إزالة علامة الانتظار" : "تم الاتصال، بانتظار الرد"}
+                    </button>
+                  )}
                   <button type="button" className="platform-secondary" onClick={() => setEditing(order)}>تعديل</button>
                   <select aria-label={`حالة الطلب ${order.number}`} value={order.status} onChange={(event) => void change(order, event.target.value as ShopOrderStatus)}>
                     {ORDER_STATUSES.map((item) => <option key={item} value={item}>{STATUS_LABELS[item]}</option>)}

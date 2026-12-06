@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, Check, CheckCircle2, Copy, Package, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
+import { BadgeCheck, Check, CheckCircle2, Copy, Package, PhoneCall, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
 
 import { OrderEditDialog } from "@/components/admin/order-edit-dialog";
 import { ReturnsBox, ReturnsDialog } from "@/components/admin/order-returns";
@@ -369,7 +369,7 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
   const returning = returningId ? orders?.find((order) => order.orderId === returningId) ?? null : null;
 
   /** Sends a status or deposit change to the right API (site order or imported Telegram order), then updates the row. */
-  async function change(order: UnifiedOrder, body: { status?: OrderStatus; deposit?: number | null; courier?: { step: CourierStep; done: boolean }; cancelReason?: CancelReason | null }) {
+  async function change(order: UnifiedOrder, body: { status?: OrderStatus; awaitingReply?: boolean; deposit?: number | null; courier?: { step: CourierStep; done: boolean }; cancelReason?: CancelReason | null }) {
     setBusyId(order.orderId);
     setError("");
     try {
@@ -385,7 +385,7 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
         setError(result?.error?.message ?? "مقدرناش نحفظ.");
         return;
       }
-      const saved = result.order as { status?: OrderStatus; deposit?: UnifiedOrder["deposit"]; courier?: UnifiedOrder["courier"]; cancelReason?: CancelReason | null };
+      const saved = result.order as { status?: OrderStatus; awaitingReplyAt?: string | null; deposit?: UnifiedOrder["deposit"]; courier?: UnifiedOrder["courier"]; cancelReason?: CancelReason | null };
       // A new status changes the order's profit and its month's expense share: fetch the numbers again.
       if (body.status) void reload();
       setOrders((current) => current?.map((item) => item.orderId === order.orderId
@@ -393,6 +393,7 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
           ...item,
           ...(saved.status ? { status: saved.status } : body.status ? { status: body.status } : {}),
           ...("deposit" in body ? { deposit: saved.deposit ?? null } : {}),
+          ...("awaitingReply" in body ? { awaitingReplyAt: saved.awaitingReplyAt ?? null } : {}),
           ...("courier" in body ? { courier: saved.courier ?? null } : {}),
           ...("cancelReason" in body ? { cancelReason: saved.cancelReason ?? null } : {}),
         }
@@ -417,7 +418,7 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
     void change(order, { deposit: null });
   }
 
-  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onCosts={() => setCostingId(order.orderId)} />;
+  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onAwaiting={(on) => void change(order, { awaitingReply: on })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onCosts={() => setCostingId(order.orderId)} />;
   const dialogs = (
     <>
       {costing && <FactoryCostDialog order={costing} onClose={() => setCostingId(null)} onSaved={() => { setCostingId(null); reload(); }} />}
@@ -602,7 +603,7 @@ function CourierCopyButton({ order }: { order: UnifiedOrder }) {
   );
 }
 
-function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onCancelReason, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onCosts?: () => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
+function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onAwaiting, onCancelReason, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onCosts?: () => void; onAwaiting: (on: boolean) => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const chat = (text: string) => (order.phone ? whatsappChatUrl(order.phone, text) : null);
   const remaining = order.deposit && order.total !== null ? Math.max(0, order.total - returnedAmount(order.returns) - order.deposit.amount) : null;
@@ -629,6 +630,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
           <strong dir="ltr" className="mono">{order.orderId}</strong>
           <span className="admin-muted" dir="ltr">{cairoTime(order.createdAt)}</span>
           <span className={`status ${order.status}`}>{STATUS_LABELS[order.status]}</span>
+          {order.awaitingReplyAt && <span className="admin-courier awaiting" title={cairoTime(order.awaitingReplyAt)}><PhoneCall size={14} aria-hidden="true" /> كلمت العميل ومستني رده</span>}
           {order.deposit && <span className="admin-deposit"><BadgeCheck size={14} aria-hidden="true" /> ديبوزيت {formatEGP(order.deposit.amount)}</span>}
           {handed ? <span className="admin-courier handed" title={cairoTime(order.courier?.handedAt ?? "")}><Truck size={14} aria-hidden="true" /> راح لشركة الشحن</span>
             : <>
@@ -733,6 +735,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
             {CANCEL_REASONS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         )}
+        {shippingOpen && <button type="button" disabled={busy} className={order.awaitingReplyAt ? "courier-on awaiting" : undefined} aria-pressed={Boolean(order.awaitingReplyAt)} onClick={() => onAwaiting(!order.awaitingReplyAt)} title={order.awaitingReplyAt ? `من ${cairoTime(order.awaitingReplyAt)} — دوسي علشان تشيليها` : "كلمتي العميل ومستنية رده. العلامة بتتشال لوحدها لما الحالة تتغير."}><PhoneCall size={15} /> {order.awaitingReplyAt ? "مستني رد العميل ✓" : "كلمت العميل ومستني رده"}</button>}
         {order.status !== "submitted" && <button type="button" disabled={busy} onClick={() => onStatus("submitted")} title="رجوع لمستني تأكيد" aria-label="رجوع لمستني تأكيد"><RotateCcw size={15} /></button>}
         <span className="admin-order-actions-break" aria-hidden="true" />
         <CourierCopyButton order={order} />

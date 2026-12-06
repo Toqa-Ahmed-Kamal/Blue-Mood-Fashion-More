@@ -27,6 +27,7 @@ import {
   FUNNEL_STEPS,
   ORDER_STATUSES,
   applyCourierStep,
+  canAwaitReply,
   buildReport,
   isSaleStatus,
   orderValue,
@@ -383,8 +384,10 @@ export async function setOrderStatus(storeId: StoreId, orderId: string, status: 
     ? snapshotCosts(order.products.map((product) => product.modelId), await productCostsFor(storeId, order.products.map((product) => product.modelId)))
     : undefined);
   const now = new Date().toISOString();
-  const { soldAt: _soldAt, cancelReason: _reason, ...withoutSoldAt } = order;
+  const { soldAt: _soldAt, cancelReason: _reason, awaitingReplyAt: _awaiting, ...withoutSoldAt } = order;
   void _soldAt;
+  // "Called, waiting for the reply" ends when the status changes (confirmed, cancelled, ...).
+  const awaitingReplyAt = status === order.status ? _awaiting : undefined;
   // The cancel reason stays only while the order stays cancelled.
   const cancelReason = status === "cancelled" ? _reason : undefined;
   // Time it became a sale: kept from confirmed to delivered, cleared when cancelled / returned / back to waiting.
@@ -393,6 +396,7 @@ export async function setOrderStatus(storeId: StoreId, orderId: string, status: 
     ...withoutSoldAt,
     ...(soldAt ? { soldAt } : {}),
     ...(cancelReason ? { cancelReason } : {}),
+    ...(awaitingReplyAt ? { awaitingReplyAt } : {}),
     status,
     statusAt: now,
     // Delivered keeps the amount entered at confirmation (unless a new one is given).
@@ -425,6 +429,18 @@ export async function setOrderCourier(storeId: StoreId, orderId: string, step: C
   void _previous;
   const courier = applyCourierStep(order.courier, step, done);
   const updated: AnalyticsOrder = courier ? { ...rest, courier } : rest;
+  const [result] = await redisPipeline([["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
+  return result === "OK" ? updated : null;
+}
+
+/** Marks (or unmarks) "called the customer, waiting for the reply". "closed" when the order is no longer open. */
+export async function setOrderAwaitingReply(storeId: StoreId, orderId: string, on: boolean): Promise<AnalyticsOrder | null | "closed"> {
+  const [raw] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)]], "write");
+  if (typeof raw !== "string") return null;
+  const order = JSON.parse(raw) as AnalyticsOrder;
+  if (on && !canAwaitReply(order.status)) return "closed";
+  const { awaitingReplyAt: _previous, ...rest } = order;
+  const updated: AnalyticsOrder = on ? { ...rest, awaitingReplyAt: _previous ?? new Date().toISOString() } : rest;
   const [result] = await redisPipeline([["SET", key(storeId, `order:${orderId}`), JSON.stringify(updated), "XX", "KEEPTTL"]], "write");
   return result === "OK" ? updated : null;
 }

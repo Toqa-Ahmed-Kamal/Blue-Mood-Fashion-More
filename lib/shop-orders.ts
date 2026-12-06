@@ -32,7 +32,12 @@ export type ShopOrder = {
   note?: string;
   /** The lines' pieces were taken from stock (false after a cancellation gave them back). */
   stockTaken?: boolean;
+  /** "Called the customer, waiting for the reply": when it was marked. Cleared when the status changes. */
+  awaitingReplyAt?: string;
 };
+
+/** The "waiting for the customer's reply" mark is for orders still open (new or confirmed). */
+export const canAwaitReply = (status: ShopOrderStatus) => status === "new" || status === "confirmed";
 
 type Fail = { error: string };
 const fail = (error: string): Fail => ({ error });

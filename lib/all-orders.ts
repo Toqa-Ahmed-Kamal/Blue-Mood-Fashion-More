@@ -2,7 +2,7 @@
 //
 // Each order appears once. A site order is taken from the site (its status, deposit and totals);
 // when its customer details were never stored, the matching Telegram message fills them in.
-import type { AnalyticsOrder, CancelReason, Courier, Deposit, OrderStatus } from "./analytics-report.ts";
+import { canAwaitReply, type AnalyticsOrder, type CancelReason, type Courier, type Deposit, type OrderStatus } from "./analytics-report.ts";
 import type { OrderMoney } from "./finance.ts";
 import { SHIPPING_SYSTEM_NOTES, type OldOrder } from "./old-orders.ts";
 import { editRecordProducts, editTotals, type OrderEdit } from "./order-edit.ts";
@@ -22,6 +22,8 @@ export type UnifiedOrder = {
   deposit: Deposit | null;
   /** Shipping company steps (told / handed over). */
   courier: Courier | null;
+  /** "Called the customer, waiting for the reply": when it was marked; null when not (or the order is closed). */
+  awaitingReplyAt: string | null;
   /** Why it was cancelled (cancelled orders only). */
   cancelReason: CancelReason | null;
   archived: boolean;
@@ -178,6 +180,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       status: order.status,
       deposit: order.deposit ?? null,
       courier: order.courier ?? null,
+      awaitingReplyAt: canAwaitReply(order.status) ? order.awaitingReplyAt ?? null : null,
       cancelReason: order.cancelReason ?? null,
       archived: false,
       hasCustomer: customer !== null,
@@ -213,6 +216,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       status: order.status,
       deposit: order.deposit ?? null,
       courier: order.courier ?? null,
+      awaitingReplyAt: canAwaitReply(order.status) ? order.awaitingReplyAt ?? null : null,
       cancelReason: order.cancelReason ?? null,
       archived: order.archived,
       hasCustomer: Boolean(order.customerName || order.phone),
@@ -399,6 +403,7 @@ export const STATUS_CHOICES: { id: OrderStatus; label: string }[] = [
 
 /** Steps an order has or not. Each one: true = must have it, false = must not, missing = either. */
 export const ORDER_FACTS = [
+  { id: "awaiting-reply", yes: "كلمت العميل ومستني رده", no: "مش مستني رد العميل" },
   { id: "deposit", yes: "دفع ديبوزيت", no: "من غير ديبوزيت" },
   { id: "packed", yes: "اتجهز للشحن", no: "لسه ما اتجهزش" },
   { id: "notified", yes: "اتبلغت شركة الشحن", no: "لسه ما اتبلغتش شركة الشحن" },
@@ -409,10 +414,11 @@ export const ORDER_FACTS = [
 export type OrderFact = (typeof ORDER_FACTS)[number]["id"];
 export type FactChoice = Partial<Record<OrderFact, boolean>>;
 
-type FactOrder = Pick<UnifiedOrder, "deposit" | "courier"> & { returns?: PieceReturn[] };
+type FactOrder = Pick<UnifiedOrder, "deposit" | "courier"> & { awaitingReplyAt?: string | null; returns?: PieceReturn[] };
 
 export function hasFact(order: FactOrder, fact: OrderFact) {
   if (fact === "deposit") return order.deposit !== null;
+  if (fact === "awaiting-reply") return Boolean(order.awaitingReplyAt);
   if (fact === "returns") return Boolean(order.returns?.length);
   if (fact === "return-open") return Boolean(order.returns?.some((item) => item.state !== "in_stock"));
   if (fact === "packed") return Boolean(order.courier?.packedAt);
@@ -429,6 +435,7 @@ export function matchesChoice(order: FactOrder & Pick<UnifiedOrder, "status">, s
 /** Ready-made combinations (the old one-click filters), set into the choices above. */
 export const ORDER_SHORTCUTS: { id: string; label: string; statuses: OrderStatus[]; facts: FactChoice }[] = [
   { id: "to-call", label: "مستني تأكيد العميل (لسه ما اتبلغش الشحن ومن غير ديبوزيت)", statuses: ["submitted", "confirmed"], facts: { deposit: false, notified: false } },
+  { id: "awaiting-reply", label: "كلمت العميل ومستني رده", statuses: ["submitted", "confirmed"], facts: { "awaiting-reply": true } },
   { id: "to-ship", label: "مؤكد ولسه مراحش للشحن", statuses: ["confirmed"], facts: { handed: false } },
   { id: "confirmed-not-notified", label: "مؤكد ولسه ما اتبلغتش شركة الشحن", statuses: ["confirmed"], facts: { notified: false } },
   { id: "packed", label: "متجهز للشحن ولسه مراحش", statuses: ["submitted", "confirmed"], facts: { packed: true, handed: false } },

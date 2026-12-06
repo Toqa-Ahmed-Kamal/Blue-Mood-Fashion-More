@@ -70,6 +70,16 @@ export function applyCourierStep(current: Courier | undefined, step: CourierStep
   return next.packedAt || next.notifiedAt || next.handedAt ? next : undefined;
 }
 
+/** "Called the customer, waiting for the reply" can be set while the order is still open (waiting or confirmed). */
+export function canAwaitReply(status: OrderStatus) {
+  return status === "submitted" || status === "confirmed";
+}
+
+/** { awaitingReply: boolean } from the admin; null when invalid. */
+export function parseAwaitingReply(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
 /** { step, done } from the admin; null when invalid. */
 export function parseCourierChange(value: unknown): { step: CourierStep; done: boolean } | null {
   if (typeof value !== "object" || value === null) return null;
@@ -137,6 +147,8 @@ export type AnalyticsOrder = {
   deposit?: Deposit;
   /** Shipping company steps (told / handed over). */
   courier?: Courier;
+  /** When the admin called the customer and is waiting for the reply (cleared when the status changes). */
+  awaitingReplyAt?: string;
   /** Why it was cancelled (cancelled orders only). */
   cancelReason?: CancelReason;
   /** Last time the admin edited the order (pieces, customer, shipping). */

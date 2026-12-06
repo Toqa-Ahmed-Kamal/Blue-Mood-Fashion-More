@@ -1,6 +1,6 @@
 import { isSameOrigin } from "@/lib/admin-auth";
 import { dashboardDenied } from "@/lib/admin-users";
-import { applyCourierStep, isSaleStatus, parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
+import { applyCourierStep, canAwaitReply, isSaleStatus, parseAwaitingReply, parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
 import { isOrderStatus } from "@/lib/analytics-store";
 import { OLD_ORDER_ID_PATTERN, sanitizeOldOrder } from "@/lib/old-orders";
 import { VaultNotConfiguredError, deleteOldOrder, loadOldOrder, updateOldOrder } from "@/lib/old-orders-store";
@@ -90,6 +90,14 @@ export async function PATCH(request: Request, context: Context) {
       if (!change) return json(400, { success: false, error: { code: "INVALID_COURIER" } });
       courier = applyCourierStep(current.courier, change.step, change.done, now);
     }
+    // "Called, waiting for the reply": kept through edits, set only by { awaitingReply }, ends when the status changes.
+    let awaitingReplyAt = next.status === current.status ? current.awaitingReplyAt : undefined;
+    if (body.awaitingReply !== undefined) {
+      const on = parseAwaitingReply(body.awaitingReply);
+      if (on === null) return json(400, { success: false, error: { code: "INVALID_AWAITING" } });
+      if (on && !canAwaitReply(next.status)) return json(409, { success: false, error: { code: "ORDER_CLOSED", message: "العلامة دي للأوردر اللي لسه مفتوح (مستني تأكيد أو مؤكد)." } });
+      awaitingReplyAt = on ? awaitingReplyAt ?? now.toISOString() : undefined;
+    }
     // Cancel reason: kept through edits while the order stays cancelled; set only by { cancelReason: id | null }.
     let cancelReason = current.cancelReason;
     if (body.cancelReason !== undefined) {
@@ -128,7 +136,8 @@ export async function PATCH(request: Request, context: Context) {
     }
     // Time it became a sale (inventory): kept while it stays a sale, cleared otherwise. Never from the browser.
     const soldAt = isSaleStatus(next.status) ? (isSaleStatus(current.status) ? current.soldAt : now.toISOString()) : undefined;
-    const { costSnapshot: _ignored, deposit: _ignoredDeposit, soldAt: _ignoredSoldAt, courier: _ignoredCourier, cancelReason: _ignoredReason, returns: _ignoredReturns, shipment: _ignoredShipment, ...withoutSnapshot } = next;
+    const { costSnapshot: _ignored, deposit: _ignoredDeposit, soldAt: _ignoredSoldAt, courier: _ignoredCourier, cancelReason: _ignoredReason, returns: _ignoredReturns, shipment: _ignoredShipment, awaitingReplyAt: _ignoredAwaiting, ...withoutSnapshot } = next;
+    void _ignoredAwaiting;
     void _ignoredReason;
     void _ignoredReturns;
     void _ignoredShipment;
@@ -136,7 +145,7 @@ export async function PATCH(request: Request, context: Context) {
     void _ignoredDeposit;
     void _ignoredSoldAt;
     void _ignoredCourier;
-    const saved = await updateOldOrder(storeOf(request), { ...withoutSnapshot, ...(costSnapshot ? { costSnapshot } : {}), ...(soldAt ? { soldAt } : {}), ...(deposit ? { deposit } : {}), ...(courier ? { courier } : {}), ...(cancelReason ? { cancelReason } : {}), ...(returns ? { returns } : {}), ...(shipment ? { shipment } : {}), updatedAt: now.toISOString() });
+    const saved = await updateOldOrder(storeOf(request), { ...withoutSnapshot, ...(costSnapshot ? { costSnapshot } : {}), ...(soldAt ? { soldAt } : {}), ...(deposit ? { deposit } : {}), ...(courier ? { courier } : {}), ...(awaitingReplyAt ? { awaitingReplyAt } : {}), ...(cancelReason ? { cancelReason } : {}), ...(returns ? { returns } : {}), ...(shipment ? { shipment } : {}), updatedAt: now.toISOString() });
     if (saved && (body.order !== undefined || body.status !== undefined || body.returns !== undefined)) await syncStoreStock(storeOf(request));
     return saved ? json(200, { success: true, order: saved }) : json(404, NOT_FOUND);
   } catch (error) {

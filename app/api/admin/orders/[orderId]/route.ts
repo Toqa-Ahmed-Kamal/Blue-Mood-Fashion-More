@@ -1,7 +1,7 @@
 import { isSameOrigin } from "@/lib/admin-auth";
 import { dashboardDenied } from "@/lib/admin-users";
-import { parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
-import { editSiteOrder, isOrderStatus, loadOrderDetails, setOrderCancelReason, setOrderCourier, setOrderDeposit, setOrderReturns, setOrderShipment, setOrderStatus } from "@/lib/analytics-store";
+import { parseAwaitingReply, parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
+import { editSiteOrder, isOrderStatus, loadOrderDetails, setOrderAwaitingReply, setOrderCancelReason, setOrderCourier, setOrderDeposit, setOrderReturns, setOrderShipment, setOrderStatus } from "@/lib/analytics-store";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { sanitizeOrderEdit } from "@/lib/order-edit";
 import { isOrderVaultConfigured } from "@/lib/order-vault";
@@ -99,6 +99,20 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
       return json(200, { success: true, order: { orderId: order.orderId, courier: order.courier ?? null } });
     } catch (error) {
       console.error("[admin] order courier update failed", { orderId, reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
+      return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نحفظ دلوقتي. جربي تاني." } });
+    }
+  }
+  // "Called the customer, waiting for the reply": { awaitingReply: boolean }.
+  if (body.awaitingReply !== undefined) {
+    const on = parseAwaitingReply(body.awaitingReply);
+    if (on === null) return json(400, { success: false, error: { code: "INVALID_AWAITING" } });
+    try {
+      const order = await setOrderAwaitingReply(storeOf(request), orderId, on);
+      if (order === "closed") return json(409, { success: false, error: { code: "ORDER_CLOSED", message: "العلامة دي للأوردر اللي لسه مفتوح (مستني تأكيد أو مؤكد)." } });
+      if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
+      return json(200, { success: true, order: { orderId: order.orderId, awaitingReplyAt: order.awaitingReplyAt ?? null } });
+    } catch (error) {
+      console.error("[admin] order awaiting-reply update failed", { orderId, reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
       return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نحفظ دلوقتي. جربي تاني." } });
     }
   }

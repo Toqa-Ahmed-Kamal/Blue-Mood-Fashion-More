@@ -7,7 +7,7 @@
 //   shop:rl:{ipHash}       STR   orders placed from one address in the last 10 minutes
 import { openRecord, sealRecord } from "./order-vault.ts";
 import { redisPipeline, type RedisCommand } from "./redis.ts";
-import { parseShopOrder, stockChange, type OrderLine, type ShopCustomer, type ShopOrder, type ShopOrderStatus } from "./shop-orders.ts";
+import { canAwaitReply, parseShopOrder, stockChange, type OrderLine, type ShopCustomer, type ShopOrder, type ShopOrderStatus } from "./shop-orders.ts";
 import { giveStock, takeStock } from "./shop-store.ts";
 import { isBm, key, type StoreId } from "./store-keys.ts";
 
@@ -149,7 +149,23 @@ export async function setOrderStatus(storeId: StoreId, number: number, status: S
     if (short) return { ok: false, reason: "SHORT", productId: short };
     stockTaken = true;
   }
-  const updated: ShopOrder = { ...order, status, stockTaken, updatedAt: new Date().toISOString() };
+  // "Waiting for the customer's reply" ends when the status changes.
+  const { awaitingReplyAt, ...rest } = order;
+  const keep = status === order.status && awaitingReplyAt ? { awaitingReplyAt } : {};
+  const updated: ShopOrder = { ...rest, ...keep, status, stockTaken, updatedAt: new Date().toISOString() };
+  await redisPipeline(writeOrder(storeId, updated), "write");
+  return { ok: true, order: open(storeId, updated) };
+}
+
+/** Marks (or unmarks) "called the customer, waiting for the reply". CLOSED when the order is no longer open. */
+export async function setAwaitingReply(storeId: StoreId, number: number, on: boolean): Promise<OrderUpdate | { ok: false; reason: "CLOSED" }> {
+  own(storeId);
+  const order = await loadOrder(storeId, number);
+  if (!order) return { ok: false, reason: "NOT_FOUND" };
+  if (on && !canAwaitReply(order.status)) return { ok: false, reason: "CLOSED" };
+  const { awaitingReplyAt, ...rest } = order;
+  const at = on ? awaitingReplyAt ?? new Date().toISOString() : null;
+  const updated: ShopOrder = { ...rest, ...(at ? { awaitingReplyAt: at } : {}), updatedAt: new Date().toISOString() };
   await redisPipeline(writeOrder(storeId, updated), "write");
   return { ok: true, order: open(storeId, updated) };
 }

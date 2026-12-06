@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { setPriceClock } from "../lib/site-data.ts";
 
 // Prices go up after the offer countdown: tests use a fixed time before it.
@@ -269,4 +270,28 @@ test("shipping company filter: any, one company (spaces and letter case aside), 
   assert.deepEqual([bosta, jt, blank, none].map((order) => matchesCompany(order, "")), [true, true, true, true]);
   assert.deepEqual([bosta, jt, blank, none].map((order) => matchesCompany(order, "bosta express")), [true, false, false, false]);
   assert.deepEqual([bosta, jt, blank, none].map((order) => matchesCompany(order, "none")), [false, false, true, true]);
+});
+test("'called the customer, waiting for the reply': a mark for open orders, shown and filtered, ended by a status change", async () => {
+  const { matchesChoice, ORDER_SHORTCUTS, ORDER_FACTS } = await import("../lib/all-orders.ts");
+  const { canAwaitReply, parseAwaitingReply } = await import("../lib/analytics-report.ts");
+  assert.ok(canAwaitReply("submitted") && canAwaitReply("confirmed"));
+  assert.ok(!canAwaitReply("cancelled") && !canAwaitReply("delivered") && !canAwaitReply("returned"));
+  assert.equal(parseAwaitingReply(true), true);
+  assert.equal(parseAwaitingReply("yes"), null);
+  assert.ok(ORDER_FACTS.some((item) => item.id === "awaiting-reply" && item.yes === "كلمت العميل ومستني رده"));
+  const shortcut = ORDER_SHORTCUTS.find((item) => item.id === "awaiting-reply");
+  const orders = [
+    { id: 1, status: "submitted", deposit: null, courier: null, awaitingReplyAt: "2026-12-06T10:00:00.000Z" },
+    { id: 2, status: "submitted", deposit: null, courier: null, awaitingReplyAt: null },
+    { id: 3, status: "confirmed", deposit: null, courier: null, awaitingReplyAt: "2026-12-06T11:00:00.000Z" },
+  ];
+  assert.deepEqual(orders.filter((order) => matchesChoice(order, shortcut.statuses, shortcut.facts)).map((order) => order.id), [1, 3]);
+  assert.deepEqual(orders.filter((order) => matchesChoice(order, [], { "awaiting-reply": false })).map((order) => order.id), [2]);
+  // Both kinds of orders drop the mark when the status changes; the list hides it on a closed order.
+  const store = readFileSync(new URL("../lib/analytics-store.ts", import.meta.url), "utf8");
+  assert.ok(store.includes("const awaitingReplyAt = status === order.status ? _awaiting : undefined;"));
+  const old = readFileSync(new URL("../app/api/admin/old-orders/[orderId]/route.ts", import.meta.url), "utf8");
+  assert.ok(old.includes("let awaitingReplyAt = next.status === current.status ? current.awaitingReplyAt : undefined;"));
+  const list = readFileSync(new URL("../lib/all-orders.ts", import.meta.url), "utf8");
+  assert.equal(list.split("awaitingReplyAt: canAwaitReply(order.status) ? order.awaitingReplyAt ?? null : null").length - 1, 2);
 });

@@ -60,6 +60,8 @@ export type OldOrder = {
   soldAt?: string;
   /** Shipping company steps (set from the admin only). */
   courier?: Courier;
+  /** When the admin called the customer and is waiting for the reply (cleared when the status changes). */
+  awaitingReplyAt?: string;
   /** Why it was cancelled (cancelled orders only; set from the admin). */
   cancelReason?: CancelReason;
   /** Booking confirmed with a deposit (set from the admin only). */
