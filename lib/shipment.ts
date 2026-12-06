@@ -11,6 +11,9 @@
 //   collection is the store's. The customer's shipping pays the scooter (still not a sale); anything paid on top
 //   (a pickup for a return, a dearer trip) is a charge: off the profit, not off what is collected.
 // - "Collected" is what the company actually transferred for the order; remaining = owed − collected.
+// - "The customer paid me" (`customerPaid`): money the customer paid the store herself for an order that did not
+//   go through (cancelled / returned), e.g. towards the shipping the company charged. It is outside the company's
+//   account (not "collected", not in what is left) and counts as a gain on the order, against its charges.
 // - More collected than owed on a finished order (the company kept less shipping than the customer paid) is the
 //   store's gain from the shipping difference (`extra`): it adds to the order's and the period's net profit.
 import type { Courier, Deposit, OrderStatus } from "./analytics-report.ts";
@@ -38,6 +41,8 @@ export type Shipment = {
   collectedAt: string | null;
   /** Delivered by the store itself (own scooter / private courier): the shipping and the whole collection are the store's. */
   self?: boolean;
+  /** Paid by the customer herself to the store for this order (cancelled / returned): a gain, outside the company's account. */
+  customerPaid?: number;
 };
 
 export function isChargeKind(value: unknown): value is ChargeKind {
@@ -81,8 +86,12 @@ export function sanitizeShipment(raw: unknown, current: Shipment | undefined, no
   const collected = money(input.collected);
   if (collected === undefined) return { error: "المبلغ اللي حصّلتيه لازم يبقى رقم صفر أو أكتر." };
   const collectedAt = collected === null ? null : current?.collected === collected && current.collectedAt ? current.collectedAt : now.toISOString();
-  if (!company && !tracking && charges.length === 0 && collected === null && !self) return { shipment: undefined };
-  return { shipment: { company, tracking, charges, collected, collectedAt, ...(self ? { self: true } : {}) } };
+  // Not sent (the couriers page saves the box without it): kept as it was.
+  const paid = input.customerPaid === undefined ? current?.customerPaid ?? null : money(input.customerPaid);
+  if (paid === undefined) return { error: "المبلغ اللي العميلة دفعته لازم يبقى رقم صفر أو أكتر." };
+  const customerPaid = paid && paid > 0 ? paid : null;
+  if (!company && !tracking && charges.length === 0 && collected === null && !self && customerPaid === null) return { shipment: undefined };
+  return { shipment: { company, tracking, charges, collected, collectedAt, ...(self ? { self: true } : {}), ...(customerPaid ? { customerPaid } : {}) } };
 }
 
 export const chargesTotal = (shipment: Shipment | null | undefined) => round((shipment?.charges ?? []).reduce((sum, charge) => sum + charge.amount, 0));
@@ -128,7 +137,8 @@ export function shipStage(order: Pick<ShipOrder, "status" | "courier">): ShipSta
  * - `owed`: what it should pay over (null while the order is not finished, i.e. not received and not returned);
  * - `expected`: what it will pay over once received (for orders still on the way);
  * - `remaining`: owed − collected (null while not finished);
- * - `extra`: collected above what was owed on a finished order — gain from the shipping difference (0 otherwise).
+ * - `extra`: collected above what was owed on a finished order — gain from the shipping difference (0 otherwise);
+ * - `customerPaid`: what the customer paid the store herself (outside the company's account; a gain on the order).
  */
 export function shipmentMoney(order: ShipOrder) {
   const stage = shipStage(order);
@@ -151,7 +161,8 @@ export function shipmentMoney(order: ShipOrder) {
   const owed = stage === "delivered" ? expected : backToCompany ? (self || charges === 0 ? 0 : round(-charges)) : null;
   // The shipping-difference gain exists only on a received order.
   const extra = stage === "delivered" && owed !== null ? Math.max(0, round((collected ?? 0) - Math.max(owed, 0))) : 0;
-  return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, remaining: owed === null ? null : round(owed - (collected ?? 0)) };
+  const customerPaid = round(order.shipment?.customerPaid ?? 0);
+  return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, customerPaid, remaining: owed === null ? null : round(owed - (collected ?? 0)) };
 }
 
 export type CompanyTotals = {

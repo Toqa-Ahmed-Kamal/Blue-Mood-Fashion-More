@@ -220,10 +220,14 @@ export function oldGoodsValue(order: OldOrder) {
   return Math.max(0, order.total - (order.shippingCost ?? 0) - back);
 }
 
-/** Collected above what the shipping company owed for a finished order (same rule as the couriers page). */
+/**
+ * Collected above what the shipping company owed for a finished order (same rule as the couriers page), plus what
+ * the customer paid the store herself for an order that did not go through ("العميلة دفعتلي").
+ */
 function shippingGainOf(order: AnalyticsOrder | OldOrder, value: number, transferred: number, ledgerCharges: number) {
   if (!order.shipment) return 0;
-  return shipmentMoney({ status: order.status, courier: order.courier ?? null, total: order.total, value, shippingCost: order.shippingCost, governorate: order.governorate, deposit: order.deposit ?? null, returns: order.returns, shipment: order.shipment, transferred, ledgerCharges }).extra;
+  const money = shipmentMoney({ status: order.status, courier: order.courier ?? null, total: order.total, value, shippingCost: order.shippingCost, governorate: order.governorate, deposit: order.deposit ?? null, returns: order.returns, shipment: order.shipment, transferred, ledgerCharges });
+  return round(money.extra + money.customerPaid);
 }
 
 /** Site orders and imported Telegram orders, each once (a Telegram copy of a site order is the site order). */

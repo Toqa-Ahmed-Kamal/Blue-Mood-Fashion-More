@@ -238,3 +238,32 @@ test("collected above what was owed = gain from the shipping difference: green, 
   assert.equal(money.shippingGain, 20);
   assert.equal(money.netProfit, 300 + 20);
 });
+
+test("the customer paid me (cancelled order): outside the company's account, a gain against the order's charges", () => {
+  // Company charged 90 shipping on a cancelled order (taken off a transfer as "due"); the customer paid the store 70.
+  const id = "BM-AAAAAAAAAAAAAAAAAAC1";
+  const saved = sanitizeShipment({ company: "بوسطة", tracking: "", charges: [{ kind: "return", amount: 90 }], collected: null, customerPaid: 70 }, undefined, NOW, makeId);
+  assert.equal(saved.shipment.customerPaid, 70);
+  assert.ok("error" in sanitizeShipment({ company: "بوسطة", customerPaid: -5 }, undefined, NOW, makeId));
+  assert.equal(sanitizeShipment({ company: "بوسطة", customerPaid: 0 }, undefined, NOW, makeId).shipment.customerPaid, undefined, "zero = not paid");
+  assert.equal(sanitizeShipment({ company: "بوسطة" }, saved.shipment, NOW, makeId).shipment.customerPaid, 70, "not sent (couriers page) = kept");
+  assert.equal(sanitizeShipment({ company: "بوسطة", customerPaid: null }, saved.shipment, NOW, makeId).shipment.customerPaid, undefined, "cleared");
+
+  const order = row(site(id, "cancelled", { shipment: saved.shipment }));
+  const open = shipmentMoney(order);
+  assert.equal(open.owed, -90);
+  assert.equal(open.collected, null, "not counted as collected from the company");
+  assert.equal(open.remaining, -90, "still owes the company 90 until it comes off a transfer");
+  assert.equal(open.customerPaid, 70);
+  const settled = shipmentMoney({ ...order, transferred: -90 });
+  assert.equal(settled.remaining, 0, "the 90 taken off a transfer settles it");
+  assert.equal(companyTotals([{ ...order, transferred: -90 }])[0].remaining, 0);
+
+  // Profit: the order loses 90 − 70 = 20.
+  const costs = { [ABAYA]: { productId: ABAYA, cost: 200, factory: "", updatedAt: "" } };
+  const plain = site(id, "cancelled", { shipment: { ...saved.shipment, customerPaid: undefined } });
+  const without = buildFinanceReport({ live: [plain], old: [], costs, expenses: [], transferred: { [id]: -90 } });
+  const withPaid = buildFinanceReport({ live: [site(id, "cancelled", { shipment: saved.shipment })], old: [], costs, expenses: [], transferred: { [id]: -90 } });
+  assert.equal(withPaid.totals.netProfit, without.totals.netProfit + 70);
+  assert.equal(withPaid.totals.netProfit, -20);
+});

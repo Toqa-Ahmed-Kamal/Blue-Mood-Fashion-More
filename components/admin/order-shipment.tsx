@@ -54,6 +54,7 @@ export function ShipmentBox({ order, showMoney = true }: { order: UnifiedOrder; 
         </ul>
       )}
       {showMoney && <ShipmentMoneyLine value={value} collectedAt={shipment.collectedAt} />}
+      {showMoney && <p className="order-shipment-money"><CustomerPaidNote value={value} /></p>}
     </section>
   );
 }
@@ -75,6 +76,18 @@ function ShipmentMoneyLine({ value, collectedAt }: { value: ReturnType<typeof sh
       {" · "}{done ? <strong className="admin-positive">خلصت ✓</strong> : <>فاضل <strong>{leftText(value)}</strong></>}
       {value.extra > 0 && <>{" · "}<strong className="admin-positive">{gainText(value.extra)}</strong></>}
     </p>
+  );
+}
+
+/** "The customer paid me X" (outside the company's account) and what the order's shipping comes to after it. */
+function CustomerPaidNote({ value }: { value: ReturnType<typeof shipmentMoney> }) {
+  if (value.customerPaid <= 0) return null;
+  const net = Math.round((value.customerPaid + value.extra - value.charges) * 100) / 100;
+  return (
+    <small className="order-shipment-paid">
+      العميلة دفعتلك {formatEGP(value.customerPaid)}
+      {value.charges > 0 && <>{" · "}{net < 0 ? <span className="admin-negative">خسارة الأوردر {formatEGP(-net)}</span> : <span className="admin-positive">{net > 0 ? `مكسب ${formatEGP(net)}` : "الأوردر متعادل"}</span>}</>}
+    </small>
   );
 }
 
@@ -118,6 +131,7 @@ export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney =
   const nextKey = useRef((current?.charges.length ?? 0) + 1);
   const [self, setSelf] = useState(current?.self === true);
   const [collected, setCollected] = useState(current?.collected === null || current?.collected === undefined ? "" : String(current.collected));
+  const [customerPaid, setCustomerPaid] = useState(current?.customerPaid ? String(current.customerPaid) : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -137,17 +151,18 @@ export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney =
   const others = companies.filter((name) => !saved?.some((item) => sameCompany(item.name, name))).slice(0, 6);
 
   const list = charges.map((row) => ({ id: row.id || undefined, kind: row.kind, amount: Number(row.amount), note: row.note }));
-  const draft: Shipment = { company: company.trim(), tracking: tracking.trim(), charges: list.map((item, index) => ({ id: item.id ?? `new${index}`, kind: item.kind, amount: Number.isFinite(item.amount) ? item.amount : 0, note: item.note, at: "" })), collected: collected.trim() === "" || !Number.isFinite(Number(collected)) ? null : Number(collected), collectedAt: null, self };
+  const draft: Shipment = { company: company.trim(), tracking: tracking.trim(), charges: list.map((item, index) => ({ id: item.id ?? `new${index}`, kind: item.kind, amount: Number.isFinite(item.amount) ? item.amount : 0, note: item.note, at: "" })), collected: collected.trim() === "" || !Number.isFinite(Number(collected)) ? null : Number(collected), collectedAt: null, self, ...(Number(customerPaid) > 0 ? { customerPaid: Number(customerPaid) } : {}) };
   const value = shipmentMoney({ ...order, shipment: draft });
   const setCharge = (key: number, change: Partial<ChargeDraft>) => { setError(""); setCharges((rows) => rows.map((row) => (row.key === key ? { ...row, ...change } : row))); };
 
   async function save() {
     if (list.some((item) => !Number.isFinite(item.amount) || item.amount <= 0)) return setError("مبلغ كل خصم لازم يبقى رقم أكبر من صفر.");
     if (collected.trim() !== "" && (!Number.isFinite(Number(collected)) || Number(collected) < 0)) return setError("المبلغ اللي حصّلتيه لازم يبقى رقم صفر أو أكتر.");
+    if (customerPaid.trim() !== "" && (!Number.isFinite(Number(customerPaid)) || Number(customerPaid) < 0)) return setError("المبلغ اللي العميلة دفعته لازم يبقى رقم صفر أو أكتر.");
     setSaving(true);
     setError("");
     try {
-      const result = await saveShipment(order, { company: company.trim(), tracking: tracking.trim(), charges: list, collected: collected.trim() === "" ? null : Number(collected), self });
+      const result = await saveShipment(order, { company: company.trim(), tracking: tracking.trim(), charges: list, collected: collected.trim() === "" ? null : Number(collected), self, customerPaid: customerPaid.trim() === "" ? null : Number(customerPaid) });
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
       onSaved(result.shipment);
@@ -258,6 +273,15 @@ export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney =
             {showMoney && value.remaining !== null && (value.extra > 0
               ? <p className="admin-positive"><strong>{gainText(value.extra)}</strong> <small className="admin-muted">(الشركة خصمت شحن أقل من اللي العميلة دفعته؛ بيتحسب في مكسب الأوردر)</small></p>
               : <p className="admin-muted">فاضل: <strong>{leftText(value)}</strong></p>)}
+            {(value.stage === "cancelled" || value.stage === "returned" || value.customerPaid > 0) && (
+              <div className="order-shipment-collect">
+                <label className="admin-field">
+                  <span>العميلة دفعتلك حاجة بنفسها على الأوردر ده؟</span>
+                  <input type="number" inputMode="decimal" min={0} value={customerPaid} placeholder="مدفعتش" onChange={(event) => { setError(""); setCustomerPaid(event.target.value); }} />
+                </label>
+                <p className="admin-muted small">مثلًا لو الأوردر اتلغى أو رجع والعميلة ادتك جزء من مصاريف الشحن. المبلغ ده بيتحسب لكي في مكسب الأوردر، ومبيدخلش في حساب الشركة (مش &quot;حصّلتي&quot;).{showMoney && value.charges > 0 && Number(customerPaid) > 0 && <> الأوردر كده: خصومات {formatEGP(value.charges)} − اللي دفعته العميلة {formatEGP(Number(customerPaid))} = <strong>{value.charges - Number(customerPaid) > 0 ? `خسارة ${formatEGP(value.charges - Number(customerPaid))}` : `مكسب ${formatEGP(Number(customerPaid) - value.charges)}`}</strong>.</>}</p>
+              </div>
+            )}
             {self && value.charges > 0 && <p className="admin-muted small">المصاريف دي ({formatEGP(value.charges)}) بتتخصم من مكسب الأوردر، ولو أكتر منه الأوردر بيبان خسران.</p>}
           </section>
         </div>
@@ -1050,7 +1074,7 @@ export function CouriersTab({ showMoney = true, OrderWindow }: { showMoney?: boo
                         <td>{value.charges ? `− ${formatEGP(value.charges)}` : "—"}</td>
                         <td>{value.owed === null ? <small className="admin-muted">{value.stage === "with-courier" ? `هيبقى ${formatEGP(value.expected)}` : "—"}</small> : owedText(value.owed)}</td></>}
                         <td><CollectedCell key={`${order.orderId}-${value.manualCollected ?? ""}`} row={row} onSaved={saved} onError={setError} showMoney={showMoney} /></td>
-                        {showMoney && <td>{value.remaining === null ? "—" : value.extra > 0 ? <span className="admin-positive">✓ <small>{gainText(value.extra)}</small></span> : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}</td>}
+                        {showMoney && <td>{value.remaining === null ? "—" : value.extra > 0 ? <span className="admin-positive">✓ <small>{gainText(value.extra)}</small></span> : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}{value.customerPaid > 0 && <><br /><CustomerPaidNote value={value} /></>}</td>}
                         <td className="couriers-actions">
                           {showMoney && value.owed !== null && (value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === order.orderId} onClick={() => void settle(row)}><Check size={14} /> حصّلت</button>}
                           <button type="button" className="admin-chip" aria-expanded={chargeFor === order.orderId} onClick={() => setChargeFor((current) => (current === order.orderId ? null : order.orderId))}><Plus size={14} /> مصاريف</button>
