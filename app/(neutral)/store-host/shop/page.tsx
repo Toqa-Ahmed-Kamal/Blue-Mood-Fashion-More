@@ -51,8 +51,8 @@ export default async function ShopHome() {
   if (products.length === 0) return <NeutralMessage title={storeTexts.preparingTitle} body={storeTexts.preparingBody} />;
   const known = new Set(categories.map((category) => category.id));
   const groups = [
-    ...categories.map((category) => ({ id: category.id, name: category.name, items: products.filter((product) => product.categoryId === category.id) })),
-    { id: "other", name: categories.length ? "منتجات أخرى" : "المنتجات", items: products.filter((product) => !product.categoryId || !known.has(product.categoryId)) },
+    ...categories.map((category) => ({ id: category.id, name: category.name, description: category.description ?? "", items: products.filter((product) => product.categoryId === category.id) })),
+    { id: "other", name: categories.length ? "منتجات أخرى" : "المنتجات", description: "", items: products.filter((product) => !product.categoryId || !known.has(product.categoryId)) },
   ].filter((group) => group.items.length > 0);
   // Available first inside each section.
   for (const group of groups) group.items.sort((a, b) => Number(isSoldOut(a)) - Number(isSoldOut(b)));
@@ -67,6 +67,7 @@ export default async function ShopHome() {
       {groups.map((group) => (
         <section key={group.id} id={group.id} className="sf-group">
           <h2>{group.name}</h2>
+          {group.description && <p className="sf-group-note">{group.description}</p>}
           <ul className="sf-grid">
             {group.items.map((product) => <ProductCard key={product.id} product={product} />)}
           </ul>

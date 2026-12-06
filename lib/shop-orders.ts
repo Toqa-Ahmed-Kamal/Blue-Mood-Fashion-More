@@ -34,7 +34,31 @@ export type ShopOrder = {
   stockTaken?: boolean;
   /** "Called the customer, waiting for the reply": when it was marked. Cleared when the status changes. */
   awaitingReplyAt?: string;
+  /** Paid in advance by the customer; taken off what the courier collects. */
+  deposit?: ShopDeposit;
+  /** Shipping steps before the parcel leaves (handing it over = status "shipped"). */
+  courier?: ShopCourier;
+  /** Why a cancelled order was cancelled (kept only while it stays cancelled). */
+  cancelReason?: CancelReason;
+  /** Pieces the customer gave back from a delivered order (back in stock; out of the sale). */
+  returns?: ShopReturn[];
 };
+
+export type ShopDeposit = { amount: number; at: string };
+export type ShopCourier = { packedAt?: string; notifiedAt?: string };
+export type ShopReturn = { productId: string; size: string; color: string; quantity: number; at: string };
+
+export const CANCEL_REASONS = [
+  { id: "no-answer", label: "العميل لا يرد" },
+  { id: "changed-mind", label: "العميل تراجع عن الطلب" },
+  { id: "delivery-fee", label: "سعر التوصيل" },
+  { id: "out-of-stock", label: "منتج غير متوفر" },
+  { id: "duplicate", label: "طلب مكرر" },
+  { id: "wrong-details", label: "بيانات غير صحيحة" },
+  { id: "other", label: "سبب آخر" },
+] as const;
+export type CancelReason = (typeof CANCEL_REASONS)[number]["id"];
+export const isCancelReason = (value: unknown): value is CancelReason => CANCEL_REASONS.some((reason) => reason.id === value);
 
 /** The "waiting for the customer's reply" mark is for orders still open (new or confirmed). */
 export const canAwaitReply = (status: ShopOrderStatus) => status === "new" || status === "confirmed";

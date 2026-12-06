@@ -195,3 +195,99 @@ test("'called the customer, waiting for the reply' on store orders: open orders 
   const route = readFileSync(new URL("../app/api/admin/shop/orders/[orderNumber]/route.ts", import.meta.url), "utf8");
   assert.ok(route.includes('typeof body.awaitingReply !== "boolean"'));
 });
+
+// ── Order tools: deposit, shipping steps, cancel reason, returns, texts, filters, customers ──
+const toolsOrder = (extra = {}) => ({
+  number: 1001, createdAt: "2026-12-06T10:00:00.000Z", updatedAt: "2026-12-06T10:00:00.000Z", status: "delivered", governorate: "الجيزة", sealed: "x",
+  lines: [{ productId: "p-a", size: "M", color: "", quantity: 2, name: "فستان", price: 500, cost: 200, image: null }, { productId: "p-b", size: "", color: "", quantity: 1, name: "شنطة", price: 300, cost: null, image: null }],
+  subtotal: 1300, shippingFee: 50, total: 1350, ...extra,
+});
+const buyer = { name: "عميل تجربة", phone: "01012345678", governorate: "الجيزة", area: "الدقي", address: "شارع التجربة 5", notes: "" };
+
+test("order tools: deposit, shipping steps and cancel reason follow the order's status", async () => {
+  const { applyOrderChange, parseOrderChange, collectAmount } = await import("../lib/shop-order-tools.ts");
+  const fresh = toolsOrder({ status: "new" });
+  const deposit = applyOrderChange(fresh, parseOrderChange({ deposit: "200" }));
+  assert.equal(deposit.order.deposit.amount, 200);
+  assert.equal(collectAmount(deposit.order), 1150);
+  assert.ok("error" in applyOrderChange(fresh, parseOrderChange({ deposit: 5000 })), "more than the total");
+  assert.ok("error" in parseOrderChange({ deposit: 0 }));
+  assert.equal(applyOrderChange(deposit.order, parseOrderChange({ deposit: null })).order.deposit, undefined);
+  const packed = applyOrderChange(fresh, parseOrderChange({ courier: { step: "packed", done: true } })).order;
+  assert.ok(packed.courier.packedAt && !packed.courier.notifiedAt);
+  assert.equal(applyOrderChange(packed, parseOrderChange({ courier: { step: "packed", done: false } })).order.courier, undefined);
+  assert.ok("error" in applyOrderChange(toolsOrder(), parseOrderChange({ courier: { step: "notified", done: true } })), "delivered orders have no shipping steps");
+  assert.ok("error" in applyOrderChange(fresh, parseOrderChange({ cancelReason: "no-answer" })), "only cancelled orders");
+  assert.equal(applyOrderChange(toolsOrder({ status: "cancelled" }), parseOrderChange({ cancelReason: "no-answer" })).order.cancelReason, "no-answer");
+  assert.ok("error" in parseOrderChange({ cancelReason: "made-up" }));
+  assert.equal(parseOrderChange({ status: "new" }), null);
+});
+
+test("order tools: pieces given back go back to stock and come off the sale and the money to collect", async () => {
+  const { applyOrderChange, parseOrderChange, collectAmount, returnedAmount } = await import("../lib/shop-order-tools.ts");
+  const { moneyReport } = await import("../lib/shop-money.ts");
+  const order = toolsOrder({ deposit: { amount: 100, at: "x" } });
+  const first = applyOrderChange(order, parseOrderChange({ returns: [{ productId: "p-a", size: "M", color: "", quantity: 1 }] }));
+  assert.deepEqual(first.give, [{ productId: "p-a", quantity: 1 }]);
+  assert.deepEqual(first.take, []);
+  assert.equal(returnedAmount(first.order), 500);
+  assert.equal(collectAmount(first.order), 1350 - 500 - 100);
+  // Changing the list: one more of p-b given back, p-a taken off the list → p-a taken from stock again.
+  const second = applyOrderChange(first.order, parseOrderChange({ returns: [{ productId: "p-b", size: "", color: "", quantity: 1 }] }));
+  assert.deepEqual(second.give, [{ productId: "p-b", quantity: 1 }]);
+  assert.deepEqual(second.take, [{ productId: "p-a", quantity: 1 }]);
+  assert.ok("error" in applyOrderChange(order, parseOrderChange({ returns: [{ productId: "p-a", size: "M", color: "", quantity: 3 }] })), "more than ordered");
+  assert.ok("error" in applyOrderChange(order, parseOrderChange({ returns: [{ productId: "p-a", size: "L", color: "", quantity: 1 }] })), "not a line of the order");
+  assert.ok("error" in applyOrderChange(toolsOrder({ status: "shipped" }), parseOrderChange({ returns: [] })), "delivered orders only");
+  assert.equal(applyOrderChange(first.order, parseOrderChange({ returns: [] })).order.returns, undefined);
+  const report = moneyReport([first.order], [], "2026-12-01", "2026-12-31");
+  assert.equal(report.sold.revenue, 800);
+  assert.equal(report.sold.pieces, 2);
+  assert.equal(report.cost, 200);
+  // Storage refuses a status change or an edit while pieces given back are recorded.
+  const store = readFileSync(new URL("../lib/shop-orders-store.ts", import.meta.url), "utf8");
+  assert.ok(store.includes('if (order.returns?.length && status !== order.status) return { ok: false, reason: "HAS_RETURNS" };'));
+  assert.ok(store.includes('if (order.returns?.length) return { ok: false, reason: "HAS_RETURNS" };'));
+});
+
+test("order tools: shipping company text, ready messages, filters and the customers list", async () => {
+  const { courierText, orderMessages, matchesOrder, NO_FILTERS, customerList } = await import("../lib/shop-order-tools.ts");
+  const order = toolsOrder({ status: "confirmed", deposit: { amount: 350, at: "x" } });
+  const text = courierText(order, buyer);
+  assert.ok(text.includes("المحتوى: 3 قطعة") && text.includes("المبلغ المطلوب تحصيله: 1,000 ج.م") && !text.includes("فستان"));
+  const messages = orderMessages("متجر تجربة", order, buyer);
+  assert.ok(messages[0].text.includes("فستان (M) × 2") && messages[0].text.includes("العربون المدفوع: 350 ج.م") && messages[0].text.endsWith("متجر تجربة"));
+  const opened = { ...order, customer: buyer };
+  assert.ok(matchesOrder(opened, { ...NO_FILTERS, facts: { deposit: true } }));
+  assert.ok(!matchesOrder(opened, { ...NO_FILTERS, facts: { deposit: false } }));
+  assert.ok(matchesOrder(opened, { ...NO_FILTERS, query: "0101234" }));
+  assert.ok(matchesOrder(opened, { ...NO_FILTERS, query: "1001" }));
+  assert.ok(!matchesOrder(opened, { ...NO_FILTERS, statuses: ["new"] }));
+  assert.ok(matchesOrder(opened, { ...NO_FILTERS, statuses: ["new"] }, "statuses"));
+  assert.ok(matchesOrder(opened, { ...NO_FILTERS, from: "2026-12-06", to: "2026-12-06", governorate: "الجيزة" }));
+  assert.ok(!matchesOrder(opened, { ...NO_FILTERS, from: "2026-12-07" }));
+  const rows = customerList([
+    { ...opened, number: 1001, status: "delivered", createdAt: "2026-12-01T10:00:00.000Z" },
+    { ...opened, number: 1002, status: "cancelled", createdAt: "2026-12-03T10:00:00.000Z", customer: { ...buyer, name: "الاسم الجديد" } },
+    { ...opened, number: 1003, status: "new", createdAt: "2026-12-02T10:00:00.000Z", customer: { ...buyer, phone: "01198765432" } },
+  ]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual([rows[0].name, rows[0].orders, rows[0].sold, rows[0].cancelled, rows[0].spent, rows[0].lastOrder], ["الاسم الجديد", 2, 1, 1, 1350, 1002]);
+});
+
+test("store templates: ready product sections with a line under each; sections keep their description", async () => {
+  const { SHOP_TEMPLATES, findTemplate, templateCategories } = await import("../lib/shop-templates.ts");
+  const { sanitizeCategories } = await import("../lib/shop.ts");
+  assert.equal(findTemplate("empty").sections.length, 0);
+  assert.equal(findTemplate("nope"), null);
+  for (const template of SHOP_TEMPLATES) {
+    let n = 0;
+    const categories = templateCategories(template, () => `c-test${String(n++).padStart(4, "0")}`);
+    const checked = sanitizeCategories(categories);
+    assert.ok("categories" in checked, template.id);
+    assert.deepEqual(checked.categories, categories, `${template.id} sections pass the sections' own check`);
+    for (const section of template.sections) assert.ok(!/blue ?mood/i.test(section.name + section.description), "no store name on the store");
+  }
+  const kept = sanitizeCategories([{ id: "c-abcd1234", name: "قسم", description: "  سطر   قصير " }, { id: "c-abcd1235", name: "قسم آخر", description: "" }]);
+  assert.deepEqual(kept.categories, [{ id: "c-abcd1234", name: "قسم", description: "سطر قصير" }, { id: "c-abcd1235", name: "قسم آخر" }]);
+});

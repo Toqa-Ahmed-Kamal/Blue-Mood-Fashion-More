@@ -42,7 +42,7 @@ export function StoreDashboard({ storeName, userName, role, impersonating, can }
           </div>
           <button type="button" className="platform-secondary" onClick={signOut}>{storeTexts.signOut}</button>
         </header>
-        <ShopAdmin can={can} />
+        <ShopAdmin can={can} storeName={storeName} />
       </main>
     </>
   );

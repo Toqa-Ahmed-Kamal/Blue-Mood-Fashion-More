@@ -1,6 +1,10 @@
 // What the super admin screen (/platform) does, as plain functions: list stores, create a store, change its
 // status / plan / dates / colour, add or remove an address. The API routes only check the platform admin and
 // call these; tests call them directly on PGlite.
+import { newShopCategoryId } from "../shop.ts";
+import { saveCategories } from "../shop-store.ts";
+import { findTemplate, templateCategories } from "../shop-templates.ts";
+import { toStoreId } from "../store-keys.ts";
 import type { Actor, Plan, Store } from "../repos/types.ts";
 import { PlatformError } from "./errors.ts";
 import { addStoreHost, createStore, platformRepos, removeStoreHost, updateStore } from "./service.ts";
@@ -96,6 +100,8 @@ export function createStoreFromPanel(body: Record<string, unknown>, actor: Actor
     if (trialDays !== null && !Number.isInteger(trialDays)) throw new PlatformError("INVALID_INPUT");
     const paidUntil = endOfDay(body.currentPeriodEnd);
     if (paidUntil === "invalid") throw new PlatformError("INVALID_INPUT");
+    const template = body.template === undefined || body.template === "" ? findTemplate("empty") : findTemplate(body.template);
+    if (!template) throw new PlatformError("INVALID_INPUT");
     const email = text(body.ownerEmail).trim().toLowerCase();
     const existing = email ? await platformRepos().users.getByEmail(email) : null;
     const result = await createStore(
@@ -111,8 +117,19 @@ export function createStoreFromPanel(body: Record<string, unknown>, actor: Actor
       },
       actor,
     );
+    // The template's product sections (the store exists already: a failure here only leaves them out).
+    let sectionsAdded = 0;
+    const storeId = toStoreId(result.store.id);
+    if (template && template.sections.length && storeId) {
+      try {
+        sectionsAdded = (await saveCategories(storeId, templateCategories(template, newShopCategoryId)))?.length ?? 0;
+      } catch {
+        console.error("[platform] template sections not saved", { storeId: result.store.id });
+      }
+    }
     return {
       store: await toRow(result.store),
+      sectionsAdded,
       ownerExisted: existing !== null,
       setPasswordUrl: result.passwordToken ? `https://${host.data}/admin/set-password?token=${encodeURIComponent(result.passwordToken)}` : null,
     };

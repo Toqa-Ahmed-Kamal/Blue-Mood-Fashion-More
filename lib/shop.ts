@@ -20,7 +20,8 @@ export const MAX_PRICE = 1_000_000;
 export const MAX_STORE_IMAGES = 1_200;
 export const MAX_IMAGE_BASE64 = 900_000;
 
-export type ShopCategory = { id: string; name: string };
+/** A section of the shop; `description` is a short line shown under its title (absent when empty). */
+export type ShopCategory = { id: string; name: string; description?: string };
 
 export type ShopProduct = {
   id: string;
@@ -222,7 +223,8 @@ export function sanitizeCategories(raw: unknown, makeId: () => string = newShopC
     let id = typeof value.id === "string" && CATEGORY_ID.test(value.id) ? value.id : makeId();
     while (seenIds.has(id)) id = makeId();
     seenIds.add(id);
-    categories.push({ id, name });
+    const description = oneLine(value.description, 160);
+    categories.push(description ? { id, name, description } : { id, name });
   }
   return { categories };
 }

@@ -1,6 +1,7 @@
 import { readShopBody, requireShopAccess, shopFail, shopJson, storageFailed } from "@/lib/platform/shop-access";
 import { checkOrderEdit, isOrderStatus } from "@/lib/shop-orders";
-import { getOrder, setAwaitingReply, setOrderStatus, updateOrder, type OrderUpdate } from "@/lib/shop-orders-store";
+import { parseOrderChange } from "@/lib/shop-order-tools";
+import { changeOrder, getOrder, setAwaitingReply, setOrderStatus, updateOrder, type OrderUpdate } from "@/lib/shop-orders-store";
 import { loadShop } from "@/lib/shop-store";
 import type { ShopProduct } from "@/lib/shop";
 
@@ -16,6 +17,8 @@ function answer(result: OrderUpdate | { ok: false; reason: "VAULT" } | { ok: fal
   if (result.reason === "NOT_FOUND") return notFound();
   if (result.reason === "VAULT") return shopFail(503, "NOT_READY", "تعذر حفظ بيانات العميل الآن.");
   if (result.reason === "CLOSED") return shopFail(409, "ORDER_CLOSED", "هذه العلامة للطلبات الجديدة أو المؤكدة فقط.");
+  if (result.reason === "HAS_RETURNS") return shopFail(409, "HAS_RETURNS", "على الطلب مرتجع مسجّل. يلزم حذف المرتجع أولًا.");
+  if (result.reason === "INVALID") return shopFail(400, "INVALID_CHANGE", result.message);
   const name = products.find((product) => product.id === result.productId)?.name ?? "";
   return shopFail(409, "OUT_OF_STOCK", `"${name}": الكمية المتاحة في المخزون غير كافية.`);
 }
@@ -23,6 +26,7 @@ function answer(result: OrderUpdate | { ok: false; reason: "VAULT" } | { ok: fal
 /**
  * Changes an order's status: { status }. Cancelling gives its pieces back to stock; undoing it takes them again.
  * Or marks "called the customer, waiting for the reply": { awaitingReply: boolean }.
+ * Or one of: { deposit }, { courier: { step, done } }, { cancelReason }, { returns: [...] } (lib/shop-order-tools.ts).
  */
 export async function PATCH(request: Request, context: Context) {
   const gate = await requireShopAccess(request, ["orders"], { write: true });
@@ -35,6 +39,16 @@ export async function PATCH(request: Request, context: Context) {
     if (typeof body.awaitingReply !== "boolean") return shopFail(400, "INVALID_AWAITING", "قيمة غير صحيحة.");
     try {
       return answer(await setAwaitingReply(gate.storeId, number, body.awaitingReply), []);
+    } catch {
+      return storageFailed("تحديث الطلب");
+    }
+  }
+  const change = parseOrderChange(body);
+  if (change && "error" in change) return shopFail(400, "INVALID_CHANGE", change.error);
+  if (change) {
+    try {
+      const { products } = await loadShop(gate.storeId);
+      return answer(await changeOrder(gate.storeId, number, change), products);
     } catch {
       return storageFailed("تحديث الطلب");
     }

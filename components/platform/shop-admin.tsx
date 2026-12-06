@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { fill, money, send } from "@/components/platform/shop-admin-common";
+import { CustomersTab, OrdersTab } from "@/components/platform/shop-orders-tab";
 import { photoToBase64 } from "@/lib/photo-resize";
 import { isSoldOut, type ShopCategory, type ShopProduct, type ShopSettings } from "@/lib/shop";
-import { ORDER_STATUSES, STATUS_LABELS, canAwaitReply, type OrderLine, type ShopCustomer, type ShopOrderStatus } from "@/lib/shop-orders";
+import type { ShopOrderStatus } from "@/lib/shop-orders";
 
 // Dashboard screens of a store other than Blue Mood: products, sections and the store's settings.
 // Texts are neutral (no store name, no gender).
 const T = {
-  tabs: { orders: "الطلبات", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
+  tabs: { orders: "الطلبات", customers: "العملاء", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
   loading: "جارٍ التحميل…",
   loadFailed: "تعذر تحميل بيانات المتجر.",
   retry: "إعادة المحاولة",
@@ -87,24 +89,10 @@ const T = {
   signedOut: "انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.",
 } as const;
 
-const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
 const imageUrl = (id: string) => `/api/product-images/${id}`;
-const money = (value: number) => `${value.toLocaleString("en-US")} ج.م`;
 
 type ShopData = { settings: ShopSettings; categories: ShopCategory[]; products: ShopProduct[]; governorates: string[] };
-type Tab = "orders" | "products" | "categories" | "money" | "team" | "settings";
-
-async function send<T>(url: string, method: string, body?: unknown): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
-  try {
-    const response = await fetch(url, { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-    const data = (await response.json().catch(() => null)) as (T & { success?: boolean; error?: { message?: string } }) | null;
-    if (response.status === 401) return { ok: false, message: T.signedOut };
-    if (!response.ok || !data?.success) return { ok: false, message: data?.error?.message ?? (response.status === 403 ? T.noPermission : "تعذر تنفيذ الطلب. يرجى المحاولة مرة أخرى.") };
-    return { ok: true, data };
-  } catch {
-    return { ok: false, message: "تعذر الاتصال. يرجى التحقق من الإنترنت والمحاولة مرة أخرى." };
-  }
-}
+type Tab = "orders" | "customers" | "products" | "categories" | "money" | "team" | "settings";
 
 /** Resizes a chosen photo in the browser and uploads it; returns its ID. */
 async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
@@ -120,12 +108,12 @@ async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok:
 
 type Can = { orders: boolean; catalog: boolean; money: boolean; team: boolean; settings: boolean };
 
-export function ShopAdmin({ can }: { can: Can }) {
+export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
   const { orders: canOrders, catalog: canCatalog, settings: canSettings } = can;
   const tabs = useMemo(
     () =>
       [
-        ...(can.orders ? (["orders"] as const) : []),
+        ...(can.orders ? (["orders", "customers"] as const) : []),
         ...(can.catalog ? (["products", "categories"] as const) : []),
         ...(can.money ? (["money"] as const) : []),
         ...(can.team ? (["team"] as const) : []),
@@ -196,7 +184,8 @@ export function ShopAdmin({ can }: { can: Can }) {
           </button>
         ))}
       </nav>
-      {tab === "orders" && <OrdersTab onCount={setNewCount} />}
+      {tab === "orders" && <OrdersTab onCount={setNewCount} storeName={storeName} />}
+      {tab === "customers" && <CustomersTab />}
       {tab === "money" && <MoneyTab />}
       {tab === "team" && <TeamTab />}
       {(tab === "products" || tab === "categories" || tab === "settings") && error && !data && (
@@ -451,7 +440,7 @@ function ProductDialog({ product, categories, onClose, onSaved }: { product: Sho
 // ── Sections ─────────────────────────────────────────────────────────────────
 
 function CategoriesTab({ data, setData }: TabProps) {
-  const [list, setList] = useState<{ key: string; id?: string; name: string }[]>(() => data.categories.map((category) => ({ key: category.id, id: category.id, name: category.name })));
+  const [list, setList] = useState<{ key: string; id?: string; name: string; description: string }[]>(() => data.categories.map((category) => ({ key: category.id, id: category.id, name: category.name, description: category.description ?? "" })));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
   const counts = useMemo(() => {
@@ -471,11 +460,11 @@ function CategoriesTab({ data, setData }: TabProps) {
   async function save() {
     setBusy(true);
     setMessage(null);
-    const result = await send<{ categories: ShopCategory[] }>("/api/admin/shop/categories", "PUT", { categories: list.map(({ id, name }) => ({ id, name })) });
+    const result = await send<{ categories: ShopCategory[] }>("/api/admin/shop/categories", "PUT", { categories: list.map(({ id, name, description }) => ({ id, name, description })) });
     setBusy(false);
     if (!result.ok) return setMessage({ error: true, text: result.message });
     setData((current) => current && { ...current, categories: result.data.categories });
-    setList(result.data.categories.map((category) => ({ key: category.id, id: category.id, name: category.name })));
+    setList(result.data.categories.map((category) => ({ key: category.id, id: category.id, name: category.name, description: category.description ?? "" })));
     setMessage({ error: false, text: T.saved });
   }
 
@@ -487,6 +476,7 @@ function CategoriesTab({ data, setData }: TabProps) {
         {list.map((item, index) => (
           <li key={item.key}>
             <input aria-label={T.categoryName} maxLength={40} value={item.name} onChange={(event) => setList((current) => current.map((row) => (row.key === item.key ? { ...row, name: event.target.value } : row)))} />
+            <input aria-label="وصف القسم" placeholder="وصف قصير يظهر تحت اسم القسم (اختياري)" maxLength={160} value={item.description} onChange={(event) => setList((current) => current.map((row) => (row.key === item.key ? { ...row, description: event.target.value } : row)))} />
             {item.id && <small className="neutral-muted">{fill(T.inCategory, { count: counts.get(item.id) ?? 0 })}</small>}
             <button type="button" className="platform-secondary" aria-label={T.moveUp} disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
             <button type="button" className="platform-secondary" aria-label={T.moveDown} disabled={index === list.length - 1} onClick={() => move(index, 1)}>↓</button>
@@ -495,7 +485,7 @@ function CategoriesTab({ data, setData }: TabProps) {
         ))}
       </ol>
       <div className="platform-actions">
-        <button type="button" className="platform-secondary" disabled={list.length >= 30} onClick={() => setList((current) => [...current, { key: `new-${Date.now()}-${current.length}`, name: "" }])}>{T.addCategory}</button>
+        <button type="button" className="platform-secondary" disabled={list.length >= 30} onClick={() => setList((current) => [...current, { key: `new-${Date.now()}-${current.length}`, name: "", description: "" }])}>{T.addCategory}</button>
         <button type="button" className="neutral-button" disabled={busy} onClick={() => void save()}>{busy ? T.saving : T.saveCategories}</button>
       </div>
       {message && <p className={message.error ? "neutral-error" : "shop-ok"} role={message.error ? "alert" : "status"}>{message.text}</p>}
@@ -643,287 +633,6 @@ function SettingsTab({ data, setData }: TabProps) {
         <button type="submit" className="neutral-button" disabled={busy !== ""}>{busy === "save" ? T.saving : T.saveSettings}</button>
       </div>
     </form>
-  );
-}
-
-// ── Orders ───────────────────────────────────────────────────────────────────
-
-type AdminOrder = { number: number; createdAt: string; updatedAt: string; status: ShopOrderStatus; lines: OrderLine[]; subtotal: number; shippingFee: number | null; total: number; governorate: string; note?: string; awaitingReplyAt?: string; customer: ShopCustomer | null };
-const orderDate = (iso: string) => new Date(iso).toLocaleString("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
-
-type ProductChoice = { id: string; name: string; price: number; sizes: string[]; colors: string[]; stock: number | null; soldOut: boolean };
-
-function OrdersTab({ onCount }: { onCount: (count: number) => void }) {
-  const [orders, setOrders] = useState<AdminOrder[] | null>(null);
-  const [choices, setChoices] = useState<{ products: ProductChoice[]; governorates: string[] }>({ products: [], governorates: [] });
-  const [editing, setEditing] = useState<AdminOrder | null>(null);
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState<ShopOrderStatus | "" | "awaiting">("");
-  const [query, setQuery] = useState("");
-
-  const load = useCallback(async () => {
-    setError("");
-    const result = await send<{ orders: AdminOrder[]; newCount: number; products: ProductChoice[]; governorates: string[] }>("/api/admin/shop/orders", "GET");
-    if (result.ok) {
-      setOrders(result.data.orders);
-      setChoices({ products: result.data.products, governorates: result.data.governorates });
-      onCount(result.data.newCount);
-    } else setError(result.message);
-  }, [onCount]);
-
-  useEffect(() => {
-    // Loads once when the tab opens.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
-  }, [load]);
-
-  async function change(order: AdminOrder, next: ShopOrderStatus) {
-    setError("");
-    const result = await send<{ order: AdminOrder }>(`/api/admin/shop/orders/${order.number}`, "PATCH", { status: next });
-    if (!result.ok) return setError(result.message);
-    replace(result.data.order);
-    // Stock changed (cancel / undo): refresh the product list the edit window uses, and the count.
-    void load();
-  }
-
-  async function awaiting(order: AdminOrder, on: boolean) {
-    setError("");
-    const result = await send<{ order: AdminOrder }>(`/api/admin/shop/orders/${order.number}`, "PATCH", { awaitingReply: on });
-    if (!result.ok) return setError(result.message);
-    // Keep the lines' costs already shown (this answer leaves them out).
-    setOrders((current) => current && current.map((item) => (item.number === order.number ? { ...item, awaitingReplyAt: result.data.order.awaitingReplyAt } : item)));
-  }
-
-  function replace(order: AdminOrder) {
-    setOrders((current) => current && current.map((item) => (item.number === order.number ? order : item)));
-  }
-
-  if (!orders) {
-    return error ? (
-      <div className="platform-notice">
-        <p className="neutral-error">{error}</p>
-        <button type="button" className="platform-secondary" onClick={() => void load()}>{T.retry}</button>
-      </div>
-    ) : (
-      <p className="neutral-muted shop-empty">{T.loading}</p>
-    );
-  }
-
-  const counts = new Map<string, number>();
-  for (const order of orders) counts.set(order.status, (counts.get(order.status) ?? 0) + 1);
-  const needle = query.trim().toLowerCase();
-  const waitingReply = orders.filter((order) => order.awaitingReplyAt && canAwaitReply(order.status)).length;
-  const shown = orders.filter((order) => (!status || (status === "awaiting" ? Boolean(order.awaitingReplyAt) && canAwaitReply(order.status) : order.status === status)) && (!needle || String(order.number).includes(needle) || order.customer?.name.toLowerCase().includes(needle) || order.customer?.phone.includes(needle)));
-
-  return (
-    <section className="shop-section">
-      <div className="platform-toolbar">
-        <input type="search" placeholder="بحث برقم الطلب أو الاسم أو الموبايل" aria-label="بحث في الطلبات" value={query} onChange={(event) => setQuery(event.target.value)} />
-        <button type="button" className="platform-secondary" onClick={() => void load()}>تحديث</button>
-      </div>
-      <div className="shop-status-filter" role="group" aria-label="حالة الطلب">
-        <button type="button" aria-pressed={status === ""} onClick={() => setStatus("")}>الكل ({orders.length})</button>
-        {ORDER_STATUSES.map((item) => (
-          <button key={item} type="button" aria-pressed={status === item} onClick={() => setStatus(item)}>{STATUS_LABELS[item]} ({counts.get(item) ?? 0})</button>
-        ))}
-        <button type="button" aria-pressed={status === "awaiting"} onClick={() => setStatus("awaiting")}>بانتظار رد العميل ({waitingReply})</button>
-      </div>
-      {error && <p className="neutral-error" role="alert">{error}</p>}
-      {orders.length === 0 ? (
-        <p className="platform-empty">لا توجد طلبات بعد. تظهر هنا الطلبات التي يرسلها العملاء من صفحة المتجر.</p>
-      ) : shown.length === 0 ? (
-        <p className="platform-empty">لا توجد طلبات مطابقة.</p>
-      ) : (
-        <ul className="shop-orders">
-          {shown.map((order) => {
-            const customer = order.customer;
-            const wa = customer ? `https://wa.me/2${customer.phone}?text=${encodeURIComponent(`بخصوص الطلب رقم ${order.number}`)}` : null;
-            const options = (line: OrderLine) => [line.size, line.color].filter(Boolean).join(" · ");
-            return (
-              <li key={order.number} className={`shop-order shop-order-${order.status}`}>
-                <div className="shop-order-head">
-                  <strong>طلب رقم {order.number}</strong>
-                  <span className="neutral-muted">{orderDate(order.createdAt)}</span>
-                  {order.awaitingReplyAt && canAwaitReply(order.status) && <span className="shop-awaiting" title={orderDate(order.awaitingReplyAt)}>تم الاتصال، بانتظار الرد</span>}
-                  {canAwaitReply(order.status) && (
-                    <button type="button" className="platform-secondary" aria-pressed={Boolean(order.awaitingReplyAt)} onClick={() => void awaiting(order, !order.awaitingReplyAt)} title="تُزال العلامة تلقائيًا عند تغيير حالة الطلب.">
-                      {order.awaitingReplyAt ? "إزالة علامة الانتظار" : "تم الاتصال، بانتظار الرد"}
-                    </button>
-                  )}
-                  <button type="button" className="platform-secondary" onClick={() => setEditing(order)}>تعديل</button>
-                  <select aria-label={`حالة الطلب ${order.number}`} value={order.status} onChange={(event) => void change(order, event.target.value as ShopOrderStatus)}>
-                    {ORDER_STATUSES.map((item) => <option key={item} value={item}>{STATUS_LABELS[item]}</option>)}
-                  </select>
-                </div>
-                {customer ? (
-                  <div className="shop-order-customer">
-                    <strong>{customer.name}</strong>
-                    <span>
-                      <a href={`tel:${customer.phone}`} dir="ltr">{customer.phone}</a>
-                      {wa && <> · <a href={wa} target="_blank" rel="noopener noreferrer">واتساب</a></>}
-                    </span>
-                    <span>{customer.governorate} – {customer.area}</span>
-                    <span>{customer.address}</span>
-                    {customer.notes && <span className="neutral-muted">ملاحظات: {customer.notes}</span>}
-                  </div>
-                ) : (
-                  <p className="neutral-error">تعذر فتح بيانات العميل.</p>
-                )}
-                <ul className="shop-order-lines">
-                  {order.lines.map((line) => (
-                    <li key={`${line.productId}|${line.size}|${line.color}`}>
-                      <span>{line.name}{options(line) && ` (${options(line)})`}</span>
-                      <span>{line.quantity} × {money(line.price)}</span>
-                    </li>
-                  ))}
-                </ul>
-                {order.note && <p className="shop-order-note">ملاحظة داخلية: {order.note}</p>}
-                <div className="shop-order-total">
-                  <span>التوصيل: {order.shippingFee === null ? "يُحدد مع العميل" : order.shippingFee === 0 ? "مجاني" : money(order.shippingFee)}</span>
-                  <strong>الإجمالي: {money(order.total)}</strong>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {editing && (
-        <OrderEditDialog
-          order={editing}
-          products={choices.products}
-          governorates={choices.governorates}
-          onClose={() => setEditing(null)}
-          onSaved={(order) => {
-            replace(order);
-            setEditing(null);
-            void load();
-          }}
-        />
-      )}
-    </section>
-  );
-}
-
-type EditLine = { productId: string; size: string; color: string; quantity: number; name: string; price: number };
-
-function OrderEditDialog({ order, products, governorates, onClose, onSaved }: { order: AdminOrder; products: ProductChoice[]; governorates: string[]; onClose: () => void; onSaved: (order: AdminOrder) => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [lines, setLines] = useState<EditLine[]>(() => order.lines.map((line) => ({ productId: line.productId, size: line.size, color: line.color, quantity: line.quantity, name: line.name, price: line.price })));
-  const [customer, setCustomer] = useState<ShopCustomer>(() => order.customer ?? { name: "", phone: "", governorate: order.governorate, area: "", address: "", notes: "" });
-  const [fee, setFee] = useState(order.shippingFee === null ? "" : String(order.shippingFee));
-  const [note, setNote] = useState(order.note ?? "");
-  const [adding, setAdding] = useState({ productId: "", size: "", color: "", quantity: "1" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-
-  const picked = products.find((product) => product.id === adding.productId);
-  const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
-  const setField = (name: keyof ShopCustomer) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setCustomer((current) => ({ ...current, [name]: event.target.value }));
-
-  function add() {
-    if (!picked) return;
-    if (picked.sizes.length && !adding.size) return setError("يرجى اختيار المقاس.");
-    if (picked.colors.length && !adding.color) return setError("يرجى اختيار اللون.");
-    const quantity = Math.max(1, Math.min(20, Math.floor(Number(adding.quantity)) || 1));
-    setError("");
-    setLines((current) => {
-      const same = current.find((line) => line.productId === picked.id && line.size === adding.size && line.color === adding.color);
-      if (same) return current.map((line) => (line === same ? { ...line, quantity: Math.min(20, line.quantity + quantity) } : line));
-      return [...current, { productId: picked.id, size: adding.size, color: adding.color, quantity, name: picked.name, price: picked.price }];
-    });
-    setAdding({ productId: "", size: "", color: "", quantity: "1" });
-  }
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    const result = await send<{ order: AdminOrder }>(`/api/admin/shop/orders/${order.number}`, "PUT", { lines: lines.map(({ productId, size, color, quantity }) => ({ productId, size, color, quantity })), customer, shippingFee: fee, note });
-    setBusy(false);
-    if (!result.ok) return setError(result.message);
-    onSaved(result.data.order);
-  }
-
-  return (
-    <dialog ref={ref} className="shop-dialog" onClose={(event) => event.target === event.currentTarget && onClose()} aria-labelledby="shop-order-edit-title">
-      <form className="neutral-form" onSubmit={submit}>
-        <h2 id="shop-order-edit-title">تعديل الطلب رقم {order.number}</h2>
-        <fieldset className="shop-photos">
-          <legend>المنتجات</legend>
-          <ul className="shop-edit-lines">
-            {lines.map((line, index) => (
-              <li key={`${line.productId}|${line.size}|${line.color}`}>
-                <span>{line.name}{(line.size || line.color) && ` (${[line.size, line.color].filter(Boolean).join(" · ")})`} · {money(line.price)}</span>
-                <span className="sf-qty" role="group" aria-label={`الكمية: ${line.name}`}>
-                  <button type="button" aria-label="إنقاص" onClick={() => setLines((current) => current.map((item, i) => (i === index ? { ...item, quantity: Math.max(1, item.quantity - 1) } : item)))}>−</button>
-                  <span>{line.quantity}</span>
-                  <button type="button" aria-label="زيادة" onClick={() => setLines((current) => current.map((item, i) => (i === index ? { ...item, quantity: Math.min(20, item.quantity + 1) } : item)))}>+</button>
-                </span>
-                <button type="button" className="neutral-link shop-remove" disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((_, i) => i !== index))}>حذف</button>
-              </li>
-            ))}
-          </ul>
-          <div className="shop-add-line">
-            <select aria-label="إضافة منتج" value={adding.productId} onChange={(event) => setAdding({ productId: event.target.value, size: "", color: "", quantity: "1" })}>
-              <option value="">إضافة منتج…</option>
-              {products.map((product) => (
-                <option key={product.id} value={product.id} disabled={product.soldOut}>{product.name} · {money(product.price)}{product.soldOut ? " (نفدت الكمية)" : product.stock !== null ? ` (المتاح ${product.stock})` : ""}</option>
-              ))}
-            </select>
-            {picked && picked.sizes.length > 0 && (
-              <select aria-label="المقاس" value={adding.size} onChange={(event) => setAdding((current) => ({ ...current, size: event.target.value }))}>
-                <option value="">المقاس</option>
-                {picked.sizes.map((size) => <option key={size} value={size}>{size}</option>)}
-              </select>
-            )}
-            {picked && picked.colors.length > 0 && (
-              <select aria-label="اللون" value={adding.color} onChange={(event) => setAdding((current) => ({ ...current, color: event.target.value }))}>
-                <option value="">اللون</option>
-                {picked.colors.map((color) => <option key={color} value={color}>{color}</option>)}
-              </select>
-            )}
-            {picked && <input aria-label="الكمية" type="number" min={1} max={20} value={adding.quantity} onChange={(event) => setAdding((current) => ({ ...current, quantity: event.target.value }))} />}
-            {picked && <button type="button" className="platform-secondary" onClick={add}>إضافة</button>}
-          </div>
-        </fieldset>
-        <div className="shop-row">
-          <label>الاسم<input required value={customer.name} onChange={setField("name")} /></label>
-          <label>رقم الموبايل<input required dir="ltr" inputMode="tel" value={customer.phone} onChange={setField("phone")} /></label>
-          <label>
-            المحافظة
-            <select required value={customer.governorate} onChange={setField("governorate")}>
-              <option value="">اختر المحافظة</option>
-              {governorates.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-          </label>
-          <label>المدينة / المنطقة<input required value={customer.area} onChange={setField("area")} /></label>
-        </div>
-        <label>العنوان بالتفصيل<textarea required rows={2} value={customer.address} onChange={setField("address")} /></label>
-        <label>ملاحظات العميل<input value={customer.notes} onChange={setField("notes")} /></label>
-        <div className="shop-row">
-          <label>
-            سعر التوصيل (ج.م)
-            <input type="number" min={0} step={1} value={fee} onChange={(event) => setFee(event.target.value)} />
-            <small className="neutral-muted">اتركه فارغًا إذا لم يُحدد بعد.</small>
-          </label>
-          <label>
-            ملاحظة داخلية
-            <input maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
-            <small className="neutral-muted">لا تظهر للعميل.</small>
-          </label>
-        </div>
-        <p className="shop-order-total"><span>المنتجات: {money(subtotal)}</span><strong>الإجمالي: {money(subtotal + (Number(fee) || 0))}</strong></p>
-        {error && <p className="neutral-error" role="alert">{error}</p>}
-        <div className="platform-actions">
-          <button type="submit" className="neutral-button" disabled={busy}>{busy ? T.saving : "حفظ التعديل"}</button>
-          <button type="button" className="platform-secondary" onClick={() => ref.current?.close()}>{T.cancel}</button>
-        </div>
-      </form>
-    </dialog>
   );
 }
 

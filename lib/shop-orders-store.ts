@@ -8,6 +8,7 @@
 import { openRecord, sealRecord } from "./order-vault.ts";
 import { redisPipeline, type RedisCommand } from "./redis.ts";
 import { canAwaitReply, parseShopOrder, stockChange, type OrderLine, type ShopCustomer, type ShopOrder, type ShopOrderStatus } from "./shop-orders.ts";
+import { applyOrderChange, type OrderChange } from "./shop-order-tools.ts";
 import { giveStock, takeStock } from "./shop-store.ts";
 import { isBm, key, type StoreId } from "./store-keys.ts";
 
@@ -130,7 +131,12 @@ function writeOrder(storeId: StoreId, order: ShopOrder): RedisCommand[] {
 const piecesTaken = (order: ShopOrder) => order.stockTaken !== false;
 const stockLines = (lines: readonly OrderLine[]) => lines.map((line) => ({ productId: line.productId, quantity: line.quantity }));
 
-export type OrderUpdate = { ok: true; order: OpenedOrder } | { ok: false; reason: "NOT_FOUND" } | { ok: false; reason: "SHORT"; productId: string };
+export type OrderUpdate =
+  | { ok: true; order: OpenedOrder }
+  | { ok: false; reason: "NOT_FOUND" }
+  | { ok: false; reason: "SHORT"; productId: string }
+  | { ok: false; reason: "HAS_RETURNS" }
+  | { ok: false; reason: "INVALID"; message: string };
 
 /**
  * Changes an order's status. Cancelling gives its pieces back to stock; leaving "cancelled" takes them again
@@ -140,6 +146,8 @@ export async function setOrderStatus(storeId: StoreId, number: number, status: S
   own(storeId);
   const order = await loadOrder(storeId, number);
   if (!order) return { ok: false, reason: "NOT_FOUND" };
+  // Pieces given back are already in stock again: the order must stay delivered while they are recorded.
+  if (order.returns?.length && status !== order.status) return { ok: false, reason: "HAS_RETURNS" };
   let stockTaken = piecesTaken(order);
   if (status === "cancelled" && stockTaken) {
     await giveStock(storeId, stockLines(order.lines));
@@ -150,9 +158,11 @@ export async function setOrderStatus(storeId: StoreId, number: number, status: S
     stockTaken = true;
   }
   // "Waiting for the customer's reply" ends when the status changes.
-  const { awaitingReplyAt, ...rest } = order;
+  // The cancel reason stays only while the order stays cancelled.
+  const { awaitingReplyAt, cancelReason, ...rest } = order;
   const keep = status === order.status && awaitingReplyAt ? { awaitingReplyAt } : {};
-  const updated: ShopOrder = { ...rest, ...keep, status, stockTaken, updatedAt: new Date().toISOString() };
+  const reason = status === "cancelled" && cancelReason ? { cancelReason } : {};
+  const updated: ShopOrder = { ...rest, ...keep, ...reason, status, stockTaken, updatedAt: new Date().toISOString() };
   await redisPipeline(writeOrder(storeId, updated), "write");
   return { ok: true, order: open(storeId, updated) };
 }
@@ -182,6 +192,7 @@ export async function updateOrder(
   own(storeId);
   const order = await loadOrder(storeId, number);
   if (!order) return { ok: false, reason: "NOT_FOUND" };
+  if (order.returns?.length) return { ok: false, reason: "HAS_RETURNS" };
   const sealed = sealRecord(storeId, customerAad(number), edit.customer);
   if (!sealed) return { ok: false, reason: "VAULT" };
   if (piecesTaken(order) && order.status !== "cancelled") {
@@ -201,6 +212,26 @@ export async function updateOrder(
     sealed,
     updatedAt: new Date().toISOString(),
   };
+  await redisPipeline(writeOrder(storeId, updated), "write");
+  return { ok: true, order: open(storeId, updated) };
+}
+
+/**
+ * Deposit, shipping steps, cancel reason or pieces given back (lib/shop-order-tools.ts). Given-back pieces go
+ * back to stock; taking them off the list takes them from stock again (refused when not enough are left).
+ */
+export async function changeOrder(storeId: StoreId, number: number, change: OrderChange): Promise<OrderUpdate> {
+  own(storeId);
+  const order = await loadOrder(storeId, number);
+  if (!order) return { ok: false, reason: "NOT_FOUND" };
+  const applied = applyOrderChange(order, change);
+  if ("error" in applied) return { ok: false, reason: "INVALID", message: applied.error };
+  if (piecesTaken(order)) {
+    const short = await takeStock(storeId, applied.take);
+    if (short) return { ok: false, reason: "SHORT", productId: short };
+    await giveStock(storeId, applied.give);
+  }
+  const updated: ShopOrder = { ...applied.order, updatedAt: new Date().toISOString() };
   await redisPipeline(writeOrder(storeId, updated), "write");
   return { ok: true, order: open(storeId, updated) };
 }

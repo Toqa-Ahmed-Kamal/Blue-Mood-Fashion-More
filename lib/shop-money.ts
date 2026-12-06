@@ -4,6 +4,8 @@
 //   revenue     what the sold orders' products sold for (delivery fees are shown apart: they go to the courier)
 //   cost        each line's cost as it was when ordered; lines without a cost are counted and shown
 //   gross       revenue − cost;  net = gross − the period's expenses
+//   returns     pieces given back from a delivered order come off its revenue and cost
+import { returnedAmount, returnedByLine } from "./shop-order-tools.ts";
 import type { ShopOrder, ShopOrderStatus } from "./shop-orders.ts";
 import { MAX_PRICE } from "./shop.ts";
 
@@ -68,7 +70,7 @@ export type MoneyReport = {
   topProducts: { productId: string; name: string; pieces: number; revenue: number }[];
 };
 
-type ReportOrder = Pick<ShopOrder, "createdAt" | "status" | "lines" | "subtotal" | "shippingFee">;
+type ReportOrder = Pick<ShopOrder, "createdAt" | "status" | "lines" | "subtotal" | "shippingFee"> & Partial<Pick<ShopOrder, "returns">>;
 
 export function moneyReport(orders: readonly ReportOrder[], expenses: readonly Pick<ShopExpense, "date" | "amount">[], from: string, to: string): MoneyReport {
   const inRange = (day: string) => day >= from && day <= to;
@@ -87,15 +89,21 @@ export function moneyReport(orders: readonly ReportOrder[], expenses: readonly P
     }
     if (!SOLD.includes(order.status)) continue;
     sold.orders += 1;
-    sold.revenue += order.subtotal;
+    // Pieces the customer gave back are out of the sale (their price and cost).
+    sold.revenue += order.subtotal - returnedAmount(order);
     sold.delivery += order.shippingFee ?? 0;
+    const back = returnedByLine(order);
     for (const line of order.lines) {
-      sold.pieces += line.quantity;
+      const id = `${line.productId}|${line.size}|${line.color}`;
+      const given = Math.min(line.quantity, back.get(id) ?? 0);
+      back.set(id, (back.get(id) ?? 0) - given);
+      const quantity = line.quantity - given;
+      sold.pieces += quantity;
       if (line.cost === null || line.cost === undefined) linesWithoutCost += 1;
-      else cost += line.cost * line.quantity;
+      else cost += line.cost * quantity;
       const entry = products.get(line.productId) ?? { productId: line.productId, name: line.name, pieces: 0, revenue: 0 };
-      entry.pieces += line.quantity;
-      entry.revenue += line.price * line.quantity;
+      entry.pieces += quantity;
+      entry.revenue += line.price * quantity;
       products.set(line.productId, entry);
     }
   }

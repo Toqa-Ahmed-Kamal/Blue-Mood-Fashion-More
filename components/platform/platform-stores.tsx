@@ -1,5 +1,6 @@
 "use client";
 
+import { SHOP_TEMPLATES } from "@/lib/shop-templates";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -142,7 +143,7 @@ function OneTimeLink({ url }: { url: string }) {
 }
 
 function CreateStoreForm({ plans, onCancel, onCreated }: { plans: Plan[]; onCancel: () => void; onCreated: (store: StoreRow, link: string | null, ownerExisted: boolean) => void }) {
-  const [form, setForm] = useState({ name: "", slug: "", host: "", planId: plans[0]?.id ?? "", start: "trial", trialDays: "14", currentPeriodEnd: "", accentColor: "#1f6feb", ownerName: "", ownerEmail: "" });
+  const [form, setForm] = useState({ name: "", slug: "", host: "", planId: plans[0]?.id ?? "", start: "trial", trialDays: "14", currentPeriodEnd: "", accentColor: "#1f6feb", ownerName: "", ownerEmail: "", template: "empty" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (field: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [field]: event.target.value });
@@ -162,6 +163,7 @@ function CreateStoreForm({ plans, onCancel, onCreated }: { plans: Plan[]; onCanc
       accentColor: form.accentColor,
       ownerName: form.ownerName,
       ownerEmail: form.ownerEmail,
+      template: form.template,
     });
     setBusy(false);
     if (ok) onCreated(body.store as StoreRow, (body.setPasswordUrl as string | null) ?? null, body.ownerExisted === true);
@@ -202,6 +204,13 @@ function CreateStoreForm({ plans, onCancel, onCreated }: { plans: Plan[]; onCanc
         ) : (
           <label>{t.paidUntil}<input type="date" required value={form.currentPeriodEnd} onChange={set("currentPeriodEnd")} /></label>
         )}
+        <label className="platform-wide">
+          أقسام المنتجات للبداية
+          <select value={form.template} onChange={set("template")}>
+            {SHOP_TEMPLATES.map((template) => <option key={template.id} value={template.id}>{template.label}</option>)}
+          </select>
+          <small className="neutral-muted">{SHOP_TEMPLATES.find((template) => template.id === form.template)?.sections.map((section) => section.name).join("، ") || "يضيف المالك الأقسام بنفسه من لوحة المتجر."}</small>
+        </label>
         <label>{t.ownerName}<input required value={form.ownerName} onChange={set("ownerName")} /></label>
         <label>
           {t.ownerEmail}
