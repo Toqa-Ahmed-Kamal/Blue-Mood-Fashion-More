@@ -55,6 +55,10 @@ export const storeTexts = {
   signingIn: "جارٍ الدخول…",
   signOut: "تسجيل الخروج",
   wrongCredentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+  // Super admin login only: says which of the two is wrong.
+  unknownPlatformEmail: "هذا البريد الإلكتروني غير مسجل كمدير للمنصة. تأكد من البريد المستخدم في الإعداد الأول.",
+  wrongPlatformPassword: "البريد الإلكتروني صحيح، لكن كلمة المرور غير صحيحة.",
+  platformUserDisabled: "هذا الحساب موقوف.",
   notMember: "لا توجد صلاحية دخول لهذا المتجر بهذا الحساب.",
   lockedOut: "تم إيقاف المحاولات مؤقتًا بسبب تكرار الإدخال الخاطئ. يمكن المحاولة بعد {minutes} دقيقة.",
   serviceUnavailable: "الخدمة غير متاحة الآن. يرجى المحاولة لاحقًا.",

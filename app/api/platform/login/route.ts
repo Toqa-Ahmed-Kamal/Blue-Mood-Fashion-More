@@ -15,7 +15,11 @@ export const runtime = "nodejs";
 
 const json = (status: number, body: object) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-/** Super admin login: platform host only, active user with is_platform_admin. Same lockout as store logins. */
+/**
+ * Super admin login: platform host only, active user with is_platform_admin. Same lockout as store logins.
+ * Unlike store logins it says which part is wrong (unknown e-mail / wrong password), as the owner asked;
+ * the lockout above still limits guessing.
+ */
 export async function POST(request: Request) {
   if (!isPlatformHost(request.headers.get("host"))) return json(404, { success: false, error: { code: "NOT_FOUND" } });
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
@@ -39,7 +43,9 @@ export async function POST(request: Request) {
     const ok = await verifyPlatformPassword(password, auth?.passwordHash ?? dummyPasswordHash());
     if (!auth || !ok || auth.user.status !== "active" || !auth.user.isPlatformAdmin) {
       await emailLimit.recordLoginFailure(email, ipHash);
-      return json(401, { success: false, error: { code: "INVALID_CREDENTIALS", message: storeTexts.wrongCredentials } });
+      if (!auth || !auth.user.isPlatformAdmin) return json(401, { success: false, error: { code: "UNKNOWN_EMAIL", message: storeTexts.unknownPlatformEmail } });
+      if (!ok) return json(401, { success: false, error: { code: "WRONG_PASSWORD", message: storeTexts.wrongPlatformPassword } });
+      return json(401, { success: false, error: { code: "USER_DISABLED", message: storeTexts.platformUserDisabled } });
     }
     await emailLimit.clearLoginFailures(email, ipHash);
     const token = await createSession({ kind: "platform", userId: auth.user.id }, PLATFORM_SESSION_SECONDS);

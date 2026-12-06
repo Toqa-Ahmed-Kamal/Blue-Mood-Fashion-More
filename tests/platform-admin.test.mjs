@@ -4,6 +4,7 @@ import "./support/next-cache-stub.mjs";
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -146,4 +147,12 @@ test("endOfDay: yyyy-mm-dd → 23:59:59 Cairo; empty → null; anything else inv
   assert.equal(panel.endOfDay(null), null);
   assert.equal(panel.endOfDay("2030-6-15"), "invalid");
   assert.equal(panel.endOfDay(20300615), "invalid");
+});
+
+test("super admin login says which part is wrong, and still counts every failure for the lockout", () => {
+  const source = readFileSync(new URL("../app/api/platform/login/route.ts", import.meta.url), "utf8");
+  assert.ok(source.includes('code: "UNKNOWN_EMAIL"') && source.includes('code: "WRONG_PASSWORD"'));
+  const failure = source.indexOf("await emailLimit.recordLoginFailure(email, ipHash);");
+  assert.ok(failure > 0 && failure < source.indexOf('code: "UNKNOWN_EMAIL"'), "the failure is recorded before answering");
+  assert.ok(source.indexOf("loginLockedFor") < failure, "the lockout is checked first");
 });
