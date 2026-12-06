@@ -221,6 +221,7 @@ function CreateStoreForm({ plans, onCancel, onCreated }: { plans: Plan[]; onCanc
 function StorePanel({ store, plans, onChange }: { store: StoreRow; plans: Plan[]; onChange: (store: StoreRow) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ownerLink, setOwnerLink] = useState<string | null>(null);
   const [details, setDetails] = useState({ name: store.name, planId: store.planId, status: store.status, trialEndsAt: inputDate(store.trialEndsAt), currentPeriodEnd: inputDate(store.currentPeriodEnd), accentColor: store.accentColor ?? "#1f6feb" });
   const [days, setDays] = useState("30");
   const [newHost, setNewHost] = useState("");
@@ -242,6 +243,17 @@ function StorePanel({ store, plans, onChange }: { store: StoreRow; plans: Plan[]
   const storeUrl = `/api/platform/stores/${encodeURIComponent(store.id)}`;
   const set = (field: keyof typeof details) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setDetails({ ...details, [field]: event.target.value });
 
+  async function newOwnerLink() {
+    setBusy(true);
+    setError(null);
+    setOwnerLink(null);
+    const result = await call(`${storeUrl}/owner-link`, "POST");
+    setBusy(false);
+    const code = result.body.error && (result.body.error as { code?: string }).code;
+    if (result.ok && typeof result.body.url === "string") setOwnerLink(result.body.url);
+    else setError(code === "NO_HOST" ? t.noHost : code === "NO_OWNER" ? t.noOwner : errorOf(result.body));
+  }
+
   async function enterAsOwner() {
     setBusy(true);
     setError(null);
@@ -260,12 +272,15 @@ function StorePanel({ store, plans, onChange }: { store: StoreRow; plans: Plan[]
       <div className="platform-actions">
         {store.hosts[0] && <a className="platform-secondary" href={`https://${store.hosts[0]}`} target="_blank" rel="noopener noreferrer">{t.open}</a>}
         <button type="button" className="platform-secondary" onClick={enterAsOwner} disabled={busy}>{t.enterAsOwner}</button>
+        <button type="button" className="platform-secondary" onClick={newOwnerLink} disabled={busy} title={t.newOwnerLinkHint}>{t.newOwnerLink}</button>
         {store.status === "suspended" ? (
           <button type="button" className="platform-secondary" disabled={busy} onClick={() => act(storeUrl, "PATCH", { status: store.currentPeriodEnd || !store.trialEndsAt ? "active" : "trial" })}>{t.activate}</button>
         ) : (
           <button type="button" className="platform-danger" disabled={busy} onClick={() => window.confirm(fillText(t.confirmSuspend, { name: store.name })) && act(storeUrl, "PATCH", { status: "suspended" })}>{t.suspend}</button>
         )}
       </div>
+
+      {ownerLink && <OneTimeLink url={ownerLink} />}
 
       <form className="platform-inline" onSubmit={(event) => { event.preventDefault(); act(storeUrl, "PATCH", { extendDays: Number(days) }); }}>
         <label>{t.renewDays}<input type="number" min={1} max={3650} required value={days} onChange={(event) => setDays(event.target.value)} /></label>
