@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { PasswordInput } from "@/components/password-input";
+
 import { storeTexts } from "@/messages/ar";
 
 /** E-mail + password login of a store's dashboard. Shows only the store's name, never the platform's. */
@@ -42,7 +44,7 @@ export function EmailLoginForm({ storeName }: { storeName: string }) {
       </label>
       <label>
         {storeTexts.password}
-        <input type="password" autoComplete="current-password" dir="ltr" required value={password} onChange={(event) => setPassword(event.target.value)} />
+        <PasswordInput autoComplete="current-password" dir="ltr" required value={password} onChange={(event) => setPassword(event.target.value)} />
       </label>
       {error && <p className="neutral-error" role="alert">{error}</p>}
       <button type="submit" className="neutral-button" disabled={busy}>{busy ? storeTexts.signingIn : storeTexts.signIn}</button>

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { PasswordInput } from "@/components/password-input";
+
 import { platformTexts, storeTexts } from "@/messages/ar";
 
 /** One-time platform setup (/platform/setup): setup key + the first platform admin's account. */
@@ -55,7 +57,7 @@ export function PlatformSetupForm() {
       <p className="neutral-muted">{t.intro}</p>
       <label>
         {t.key}
-        <input type="password" autoComplete="off" dir="ltr" required {...field("key")} />
+        <PasswordInput autoComplete="off" dir="ltr" required {...field("key")} />
         <small className="neutral-muted">
           {t.keyHint} <bdi dir="ltr">PLATFORM_SETUP_KEY</bdi>
         </small>
@@ -70,12 +72,12 @@ export function PlatformSetupForm() {
       </label>
       <label>
         {storeTexts.password}
-        <input type="password" autoComplete="new-password" dir="ltr" required minLength={10} maxLength={128} {...field("password")} />
+        <PasswordInput autoComplete="new-password" dir="ltr" required minLength={10} maxLength={128} {...field("password")} />
         <small className="neutral-muted">{t.passwordHint}</small>
       </label>
       <label>
         {t.confirmPassword}
-        <input type="password" autoComplete="new-password" dir="ltr" required minLength={10} maxLength={128} {...field("confirm")} />
+        <PasswordInput autoComplete="new-password" dir="ltr" required minLength={10} maxLength={128} {...field("confirm")} />
       </label>
       {error && <p className="neutral-error" role="alert">{error}</p>}
       <button type="submit" className="neutral-button" disabled={busy}>{busy ? t.working : t.submit}</button>

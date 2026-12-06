@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { LockKeyhole } from "lucide-react";
 
+import { PasswordInput } from "@/components/password-input";
+
 /** Sign-in card. `team` = the team account ("ادمن اكونت"), which only reaches /team. */
 export function AdminLoginForm({ team = false }: { team?: boolean }) {
   const router = useRouter();
@@ -52,7 +54,7 @@ export function AdminLoginForm({ team = false }: { team?: boolean }) {
       )}
       <label>
         <span>الباسورد</span>
-        <input type="password" autoComplete="current-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={team} required />
+        <PasswordInput autoComplete="current-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={team} required />
       </label>
       {error && <p className="admin-error" role="alert">{error}</p>}
       <button type="submit" className="btn btn-primary btn-block" disabled={busy || !password}>{busy ? "جاري الدخول…" : "دخول"}</button>

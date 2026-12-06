@@ -2500,6 +2500,12 @@ button.order-cost-missing { font: inherit; font-size: inherit; cursor: pointer; 
 .sf-few { margin: 0; color: var(--danger); font-weight: 700; }
 .shop-tab-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-inline-start: 6px; padding: 0 6px; border-radius: 999px; background: var(--danger); color: var(--paper); font-size: .75rem; box-sizing: border-box; }
 .shop-awaiting { padding: 2px 10px; border-radius: 999px; background: #eef0ff; color: #3d3fa8; font-size: .85rem; font-weight: 600; }
+/* Password field with an eye button (components/password-input.tsx), on every login / password screen. */
+.password-field { position: relative; display: block; }
+.password-field input { width: 100%; box-sizing: border-box; padding-left: 46px; }
+.password-field .password-eye { position: absolute; top: 50%; left: 4px; transform: translateY(-50%); display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; opacity: .65; cursor: pointer; }
+.password-field .password-eye:hover, .password-field .password-eye[aria-pressed="true"] { opacity: 1; }
+.password-field .password-eye:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; opacity: 1; }
 .shop-order-note { margin: 0; padding: 6px 10px; border-radius: var(--radius); background: var(--bg); font-size: .92rem; }
 .shop-edit-lines { display: grid !important; grid-template-columns: 1fr !important; }
 .shop-edit-lines li { display: flex !important; flex-wrap: wrap; justify-items: initial !important; align-items: center; justify-content: space-between; gap: 8px; font-size: .95rem; }
@@ -2523,3 +2529,4 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .shop-expense-form input, .shop-expense-form select { flex: 1 1 160px; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; }
 .shop-link input { width: 100%; box-sizing: border-box; font: inherit; font-size: .85rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 .shop-section .platform-card h2 { margin: 0 0 10px; font-size: 1.1rem; }
+

@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { PasswordInput } from "@/components/password-input";
+
 import { platformTexts, storeTexts } from "@/messages/ar";
 
 /** Super admin login (/platform/login): e-mail + password of a platform admin account. */
@@ -41,7 +43,7 @@ export function PlatformLoginForm() {
       </label>
       <label>
         {storeTexts.password}
-        <input type="password" autoComplete="current-password" dir="ltr" required value={password} onChange={(event) => setPassword(event.target.value)} />
+        <PasswordInput autoComplete="current-password" dir="ltr" required value={password} onChange={(event) => setPassword(event.target.value)} />
       </label>
       {error && <p className="neutral-error" role="alert">{error}</p>}
       <button type="submit" className="neutral-button" disabled={busy}>{busy ? storeTexts.signingIn : storeTexts.signIn}</button>

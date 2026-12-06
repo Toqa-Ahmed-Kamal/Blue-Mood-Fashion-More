@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { PasswordInput } from "@/components/password-input";
+
 import { platformErrorText, storeTexts } from "@/messages/ar";
 
 /** Set / reset password from a one-time link. The token stays in the page; it is sent once, then burnt. */
@@ -45,11 +47,11 @@ export function SetPasswordForm({ token, storeName }: { token: string; storeName
       <h1>{storeTexts.setPasswordTitle}</h1>
       <label>
         {storeTexts.newPassword}
-        <input type="password" autoComplete="new-password" dir="ltr" required minLength={10} value={password} onChange={(event) => setPassword(event.target.value)} />
+        <PasswordInput autoComplete="new-password" dir="ltr" required minLength={10} value={password} onChange={(event) => setPassword(event.target.value)} />
       </label>
       <label>
         {storeTexts.confirmPassword}
-        <input type="password" autoComplete="new-password" dir="ltr" required minLength={10} value={confirm} onChange={(event) => setConfirm(event.target.value)} />
+        <PasswordInput autoComplete="new-password" dir="ltr" required minLength={10} value={confirm} onChange={(event) => setConfirm(event.target.value)} />
       </label>
       {error && <p className="neutral-error" role="alert">{error}</p>}
       <button type="submit" className="neutral-button" disabled={busy}>{storeTexts.savePassword}</button>
