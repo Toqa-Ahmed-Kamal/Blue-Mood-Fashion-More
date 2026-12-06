@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { isStoredPhoto } from "@/lib/custom-products";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -195,7 +196,7 @@ export function OfferBuilder({ initialOfferId }: { initialOfferId: LandingPromot
               <div className={`pick-card${isSelected ? " selected" : ""}${!isSelected && (tabFull || soldOut) ? " muted" : ""}${soldOut ? " sold-out" : ""}`} key={product.id}>
                 <button type="button" className="pick-toggle" aria-pressed={isSelected} aria-disabled={soldOut} onClick={() => toggle(product)}>
                   <span className="pick-media">
-                    <Image src={product.image} alt={product.imageAlt} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 25vw" />
+                    <Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt={product.imageAlt} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 25vw" />
                     <span className="pick-check" aria-hidden="true">{isSelected ? order : <Check size={16} />}</span>
                   </span>
                   <span className="pick-name">{product.name}</span>
@@ -218,7 +219,7 @@ export function OfferBuilder({ initialOfferId }: { initialOfferId: LandingPromot
               const product = selected[index];
               return product ? (
                 <button type="button" className="tray-slot filled" key={product.id} onClick={() => toggle(product)} aria-label={`شيلي ${product.name}`}>
-                  <Image src={product.image} alt="" fill sizes="56px" />
+                  <Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt="" fill sizes="56px" />
                   <span className="tray-remove"><X size={12} /></span>
                 </button>
               ) : (

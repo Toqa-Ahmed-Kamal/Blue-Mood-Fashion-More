@@ -26,6 +26,12 @@ export function newImageId(now = Date.now(), random = Math.random()) {
 }
 
 export const imagePath = (imageId: string) => `/api/product-images/${imageId}`;
+/**
+ * A photo uploaded from the dashboard (served by /api/product-images, already resized to ≤ 1200px on upload).
+ * Shown as is, not through the image optimizer: when the hosting plan's optimizer quota runs out it answers 402
+ * and these photos (never cached there) would not show at all.
+ */
+export const isStoredPhoto = (src: string) => src.startsWith("/api/product-images/");
 
 export function isCategory(value: unknown): value is CatalogCategory {
   return typeof value === "string" && value in categoryInfo;

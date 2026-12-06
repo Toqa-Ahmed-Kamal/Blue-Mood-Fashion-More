@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { isStoredPhoto } from "@/lib/custom-products";
 import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft, Check, Expand, Minus, Plus, X } from "lucide-react";
@@ -104,7 +105,7 @@ export function ProductCard({ product, onQuickView }: { product: CatalogProduct;
   return (
     <article className={`product-card${isSoldOut(product.id) ? " sold-out" : ""}`}>
       <button type="button" className="product-media" onClick={() => onQuickView(product)} aria-label={`عرض صورة ${product.name} بالكامل`}>
-        <Image src={product.image} alt={product.imageAlt} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 25vw" />
+        <Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt={product.imageAlt} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 25vw" />
         {isSoldOut(product.id) && <span className="sold-out-badge">نفدت الكمية</span>}
         {!isSoldOut(product.id) && discountPercentOf(product) !== null && <span className="sale-badge">خصم {discountPercentOf(product)}٪</span>}
         {!isSoldOut(product.id) && statOf(product.id)?.best && <span className="best-badge">الأكثر مبيعًا</span>}
@@ -151,7 +152,7 @@ export function QuickView({ product, onClose, action }: {
         <div className="quick-view-inner">
           <button type="button" className="icon-btn quick-view-close" onClick={onClose} aria-label="إغلاق"><X size={22} /></button>
           <div className="quick-view-media">
-            <Image src={product.image} alt={product.imageAlt} fill sizes="(max-width: 800px) 100vw, 55vw" />
+            <Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt={product.imageAlt} fill sizes="(max-width: 800px) 100vw, 55vw" />
           </div>
           <div className="quick-view-body">
             <span className="product-kicker">{categoryInfo[product.category].singular}{isBigSize(product.id) && <span className="big-size-tag">Big Size</span>}</span>

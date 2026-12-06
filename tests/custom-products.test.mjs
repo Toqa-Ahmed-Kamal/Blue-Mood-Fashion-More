@@ -210,3 +210,15 @@ test("deleting a built-in product from the dashboard: off the store, kept for or
   setProductEdits({});
   assert.ok(visibleCatalog.some((item) => item.id === product.id), "brought back");
 });
+
+test("photos uploaded from the dashboard are shown as is, not through the image optimizer", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { isStoredPhoto } = await import("../lib/custom-products.ts");
+  assert.equal(isStoredPhoto("/api/product-images/img-mwtsbu20iu5qsp"), true);
+  assert.equal(isStoredPhoto("/images/winter-offer-2-1300.jpg"), false);
+  for (const name of ["blue-mood-home", "bundles", "checkout", "offer-builder", "product-card"]) {
+    const source = readFileSync(new URL(`../components/${name}.tsx`, import.meta.url), "utf8");
+    const plain = source.match(/<Image src=\{[a-z.]*product\.image\}|<Image src=\{cover\.image\}/g);
+    assert.equal(plain, null, `${name}: a product photo without unoptimized`);
+  }
+});

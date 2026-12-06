@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { isStoredPhoto } from "@/lib/custom-products";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Check, ChevronRight, Copy, Minus, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
@@ -259,7 +260,7 @@ export function Checkout() {
                 <div className="upsell-row">
                   {missingUpsells.map((product) => (
                     <div className="upsell-item" key={product.id}>
-                      <div className="upsell-media"><Image src={product.image} alt={product.imageAlt} fill sizes="120px" /></div>
+                      <div className="upsell-media"><Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt={product.imageAlt} fill sizes="120px" /></div>
                       <span className="upsell-name">{product.name}</span>
                       <button type="button" className="btn btn-outline btn-sm" disabled={isSubmitting} onClick={() => { updateCart((current) => addCartItem(current, product.id)); trackAddToCart(product); }}>
                         <Plus size={14} /> {formatEGP(priceOf(product)!)}
@@ -393,7 +394,7 @@ function CartLines({ cart, disabled }: { cart: ResolvedCart; disabled: boolean }
           <ul className="cart-offer-items">
             {cart.offer.products.map((product) => (
               <li key={product.id}>
-                <span className="thumb"><Image src={product.image} alt="" fill sizes="64px" /></span>
+                <span className="thumb"><Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt="" fill sizes="64px" /></span>
                 <span>{product.name}</span>
               </li>
             ))}
@@ -416,7 +417,7 @@ function CartLines({ cart, disabled }: { cart: ResolvedCart; disabled: boolean }
           <ul className="cart-offer-items">
             {entry.products.map((product) => (
               <li key={product.id}>
-                <span className="thumb"><Image src={product.image} alt="" fill sizes="64px" /></span>
+                <span className="thumb"><Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt="" fill sizes="64px" /></span>
                 <span>{product.name}</span>
               </li>
             ))}
@@ -428,7 +429,7 @@ function CartLines({ cart, disabled }: { cart: ResolvedCart; disabled: boolean }
         <ul className="cart-lines">
           {cart.items.map((line) => (
             <li key={line.product.id}>
-              <span className="thumb thumb-lg"><Image src={line.product.image} alt="" fill sizes="80px" /></span>
+              <span className="thumb thumb-lg"><Image unoptimized={isStoredPhoto(line.product.image)} src={line.product.image} alt="" fill sizes="80px" /></span>
               <span className="line-info">
                 <strong>{line.product.name}</strong>
                 <small>{formatEGP(line.unitPrice)} للقطعة</small>

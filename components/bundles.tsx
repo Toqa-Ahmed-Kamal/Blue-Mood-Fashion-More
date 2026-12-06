@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { isStoredPhoto } from "@/lib/custom-products";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -48,7 +49,7 @@ function BundleCard({ bundle }: { bundle: Bundle }) {
     <article className="bundle-card">
       <div className={`bundle-thumbs n${shown.length}`}>
         {shown.map((product) => (
-          <span className="bundle-thumb" key={product.id}><Image src={product.image} alt={product.imageAlt} fill sizes="(max-width: 640px) 25vw, 160px" /></span>
+          <span className="bundle-thumb" key={product.id}><Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt={product.imageAlt} fill sizes="(max-width: 640px) 25vw, 160px" /></span>
         ))}
       </div>
       <div className="bundle-body">
@@ -137,7 +138,7 @@ export function BundleBuilder({ bundleId }: { bundleId: string }) {
               <div className={`pick-card${isSelected ? " selected" : ""}${full ? " muted" : ""}`} key={product.id}>
                 <button type="button" className="pick-toggle" aria-pressed={isSelected} onClick={() => toggle(product.id)}>
                   <span className="pick-media">
-                    <Image src={product.image} alt={product.imageAlt} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 25vw" />
+                    <Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt={product.imageAlt} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 25vw" />
                     <span className="pick-check" aria-hidden="true">{isSelected ? selectedIds.indexOf(product.id) + 1 : <Check size={16} />}</span>
                   </span>
                   <span className="pick-name">{product.name}</span>

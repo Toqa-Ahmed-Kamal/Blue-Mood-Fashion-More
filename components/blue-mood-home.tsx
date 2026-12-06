@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { isStoredPhoto } from "@/lib/custom-products";
 import Link from "next/link";
 import { useState, type CSSProperties } from "react";
 import { ArrowLeft, Camera, Eye, HeartHandshake, MessageCircle, RotateCcw, ShoppingBag, Truck } from "lucide-react";
@@ -90,7 +91,7 @@ export function BlueMoodHome({ reviews = [] }: { reviews?: PublicReview[] }) {
             <div className="hero-arches" aria-hidden="true">
               {heroImages.map((product, index) => (
                 <div className={`arch arch-${index + 1}`} key={product.id}>
-                  <Image src={product.image} alt="" fill preload={index === 1} sizes="(max-width: 900px) 33vw, 18vw" />
+                  <Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt="" fill preload={index === 1} sizes="(max-width: 900px) 33vw, 18vw" />
                 </div>
               ))}
             </div>
@@ -105,7 +106,7 @@ export function BlueMoodHome({ reviews = [] }: { reviews?: PublicReview[] }) {
             return (
               <Link href={`/#${categoryInfo[category].anchor}`} className="category-card" key={category}>
                 <span className="category-arch">
-                  {cover && <Image src={cover.image} alt="" fill sizes="(max-width: 700px) 45vw, 22vw" />}
+                  {cover && <Image unoptimized={isStoredPhoto(cover.image)} src={cover.image} alt="" fill sizes="(max-width: 700px) 45vw, 22vw" />}
                 </span>
                 <strong>{categoryInfo[category].label}</strong>
                 {from !== null && <small>من {formatEGP(from)}</small>}
