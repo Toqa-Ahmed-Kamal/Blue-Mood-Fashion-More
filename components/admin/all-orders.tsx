@@ -2,9 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, Check, CheckCircle2, Copy, Package, PhoneCall, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
+import { BadgeCheck, Check, CheckCircle2, Copy, FileText, Package, PhoneCall, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
 
 import { OrderEditDialog } from "@/components/admin/order-edit-dialog";
+import { OrderEditHistory } from "@/components/order-edit-history";
+import { InvoiceDialog } from "@/components/order-invoice";
 import { ReturnsBox, ReturnsDialog } from "@/components/admin/order-returns";
 import { ShipmentBox, ShipmentDialog, type OrderWindowProps } from "@/components/admin/order-shipment";
 import { WhatsAppLink, WhatsAppMenu } from "@/components/admin/whatsapp-link";
@@ -12,6 +14,7 @@ import { MARGIN_PRESETS, NET_PROFIT_PRESETS, ORDER_FACTS, ORDER_SHORTCUTS, STATU
 import { CANCEL_REASONS, isCancelReason, type CancelReason, type CourierStep, type OrderStatus } from "@/lib/analytics-report";
 import { confirmationMessage, orderMessage, unavailableMessage, weightMessage, whatsappChatUrl } from "@/lib/customer-whatsapp";
 import { formatEGP } from "@/lib/format";
+import { bmInvoice } from "@/lib/order-invoice-data";
 import { returnedAmount } from "@/lib/order-returns";
 import { chargesTotal, knownCompanies } from "@/lib/shipment";
 import { productImage } from "@/lib/quantity-summary";
@@ -623,6 +626,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
     });
   })();
   const back = returnedAmount(order.returns);
+  const [invoice, setInvoice] = useState(false);
   return (
     <article className={`admin-order status-${order.status}`}>
       <header className="admin-order-head">
@@ -719,6 +723,8 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
           <OrderMoneyBox order={order} onCosts={onCosts} />
         </section>
       </div>
+      <OrderEditHistory edits={order.edits} />
+      {invoice && <InvoiceDialog data={bmInvoice(order)} onClose={() => setInvoice(false)} />}
 
       <footer className="admin-order-actions actions">
         <button type="button" disabled={busy || !order.editable} onClick={onEdit} title={order.editable ? "تبديل أو إضافة أو شيل منتجات، وتعديل البيانات والشحن" : "تفاصيل الأوردر مش متسجلة علشان يتعدل"}><Pencil size={15} /> تعديل الأوردر</button>
@@ -739,6 +745,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
         {order.status !== "submitted" && <button type="button" disabled={busy} onClick={() => onStatus("submitted")} title="رجوع لمستني تأكيد" aria-label="رجوع لمستني تأكيد"><RotateCcw size={15} /></button>}
         <span className="admin-order-actions-break" aria-hidden="true" />
         <CourierCopyButton order={order} />
+        <button type="button" onClick={() => setInvoice(true)} title="فاتورة للعميلة: صورة أو PDF"><FileText size={15} /> فاتورة</button>
         <button type="button" disabled={busy} className={order.shipment?.company ? "courier-on" : undefined} onClick={onShipment} title="الشركة، الخصومات (زيادة وزن / مرتجع) واللي حصّلتيه منها"><Truck size={15} /> {order.shipment?.company ? `شحن: ${order.shipment.company}` : "شركة الشحن"}</button>
         {shippingOpen && (
           <>

@@ -42,6 +42,8 @@ export type ShopOrder = {
   cancelReason?: CancelReason;
   /** Pieces the customer gave back from a delivered order (back in stock; out of the sale). */
   returns?: ShopReturn[];
+  /** The order's edit history (lib/order-history.ts), sealed like the customer details (it holds them). */
+  history?: string;
 };
 
 export type ShopDeposit = { amount: number; at: string };

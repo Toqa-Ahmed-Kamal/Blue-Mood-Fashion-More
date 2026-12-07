@@ -6,6 +6,7 @@ import { canAwaitReply, type AnalyticsOrder, type CancelReason, type Courier, ty
 import type { OrderMoney } from "./finance.ts";
 import { SHIPPING_SYSTEM_NOTES, type OldOrder } from "./old-orders.ts";
 import { editRecordProducts, editTotals, type OrderEdit } from "./order-edit.ts";
+import { parseEdits, type OrderEditEntry } from "./order-history.ts";
 import { returnedAmount, type PieceReturn } from "./order-returns.ts";
 import type { OrderDetails } from "./order-vault.ts";
 import type { Shipment } from "./shipment.ts";
@@ -55,6 +56,8 @@ export type UnifiedOrder = {
   returns: PieceReturn[];
   /** Shipping company, its extra charges and what it paid over; null when none set. */
   shipment: Shipment | null;
+  /** What the order looked like before each edit from the dashboard (oldest first). */
+  edits: OrderEditEntry[];
   /** Paid for this order through company transfers (added by the API; lib/shipment.ts CourierTransfer). */
   transferred?: number;
   /** Charges on this order entered as deductions in a company transfer (added by the API with "الفلوس"). */
@@ -203,6 +206,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       campaign: order.campaign ?? "",
       returns: order.returns ?? [],
       shipment: order.shipment ?? null,
+      edits: parseEdits(details?.edits ?? copy?.edits),
     });
   }
 
@@ -239,6 +243,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       campaign: "",
       returns: order.returns ?? [],
       shipment: order.shipment ?? null,
+      edits: parseEdits(order.edits),
     });
   }
 

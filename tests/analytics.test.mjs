@@ -861,7 +861,7 @@ test("order edit: pieces, totals and encrypted details saved together; a sold or
     await analytics.setOrderDeposit(BM, orderRecord.orderId, 100);
 
     const { edit } = sanitizeOrderEdit({ customerName: orderRecord.customerName, phone: orderRecord.phone, alternatePhone: "", governorate: "الجيزة", area: "الهرم", address: "عنوان بعد التعديل", notes: "", offerName: orderRecord.offerName, offerPrice: 0, shippingCost: 60, lines: [{ modelId: "bm-abaya-001", quantity: 1, unitPrice: 350 }, { modelId: "bm-robe-003", quantity: 1, unitPrice: 250 }] });
-    const saved = await analytics.editSiteOrder(BM, orderRecord.orderId, edit);
+    const saved = await analytics.editSiteOrder(BM, orderRecord.orderId, edit, "صاحبة المتجر");
     assert.equal(saved.total, 660);
     assert.equal(saved.status, "confirmed");
     assert.equal(saved.deposit.amount, 100, "deposit kept");
@@ -872,6 +872,14 @@ test("order edit: pieces, totals and encrypted details saved together; a sold or
     assert.equal(view.details.area, "الهرم");
     assert.deepEqual(view.details.products.map((product) => [product.modelId, product.unitPrice]), [["bm-abaya-001", 350], ["bm-robe-003", 250]]);
     assert.equal(view.details.total, 660);
+    // Edit history: what it was before, who saved it; kept encrypted with the details; a save with no change adds nothing.
+    assert.equal(view.details.edits.length, 1);
+    assert.equal(view.details.edits[0].by, "صاحبة المتجر");
+    const fields = view.details.edits[0].changes.map((change) => change.field);
+    for (const field of ["area", "address", "items", "total"]) assert.ok(fields.includes(field), field);
+    assert.equal(view.details.edits[0].changes.find((change) => change.field === "address").before, orderRecord.address);
+    await analytics.editSiteOrder(BM, orderRecord.orderId, edit, "صاحبة المتجر");
+    assert.equal((await analytics.loadOrderDetails(BM, orderRecord.orderId)).details.edits.length, 1, "nothing changed: no new entry");
     const everything = JSON.stringify([...store.entries()].map(([k, v]) => [k, v instanceof Set ? [...v] : v instanceof Map ? [...v] : v]));
     assert.equal(everything.includes("عنوان بعد التعديل"), false, "edited address stored encrypted");
     assert.equal(await analytics.editSiteOrder(BM, "BM-00000000000000000000", edit), null);

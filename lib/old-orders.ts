@@ -7,6 +7,7 @@
 // message does not contain stays empty.
 import { ORDER_STATUSES, type CancelReason, type CostSnapshot, type Courier, type Deposit, type OrderStatus } from "./analytics-report.ts";
 import { categoryDetailLabel, fitNoteFor } from "./order-flow.ts";
+import type { OrderEditEntry } from "./order-history.ts";
 import type { PieceReturn } from "./order-returns.ts";
 import type { Shipment } from "./shipment.ts";
 import type { OrderDetails } from "./order-vault.ts";
@@ -70,6 +71,8 @@ export type OldOrder = {
   returns?: PieceReturn[];
   /** Shipping company, its extra charges and what it paid over (set from the admin only). */
   shipment?: Shipment;
+  /** What the order looked like before each edit from the dashboard (set by the server only; lib/order-history.ts). */
+  edits?: OrderEditEntry[];
 };
 
 export type ParsedOldOrder = { order: OldOrder; warnings: string[] };

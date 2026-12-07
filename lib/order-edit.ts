@@ -8,6 +8,7 @@ import type { OldOrder, OldOrderProduct } from "./old-orders.ts";
 import { categoryDetailLabel } from "./order-flow.ts";
 import type { OrderRecordProduct } from "./order-record.ts";
 import type { OrderDetails } from "./order-vault.ts";
+import type { OrderSnapshot } from "./order-history.ts";
 import { findProduct, hasWeightFit } from "./site-data.ts";
 
 export const MAX_EDIT_LINES = 40;
@@ -178,5 +179,61 @@ export function applyEditToOldOrder(order: OldOrder, edit: OrderEdit, now = new 
     shippingCost: edit.shippingCost,
     total: totals.total,
     updatedAt: now.toISOString(),
+  };
+}
+
+// ── Before / after, for the order's edit history (lib/order-history.ts) ──────
+
+type RecordLike = Pick<OrderDetails, "customerName" | "phone" | "alternatePhone" | "governorate" | "area" | "address" | "notes" | "offerName" | "shippingCost" | "total"> & { products: { name: string; fit: string; quantity: number; unitPrice: number | null }[] };
+
+/** A site order's customer details as they are now. */
+export function recordSnapshot(details: RecordLike): OrderSnapshot {
+  return {
+    customerName: details.customerName,
+    phone: details.phone,
+    alternatePhone: details.alternatePhone,
+    governorate: details.governorate,
+    area: details.area,
+    address: details.address,
+    notes: details.notes,
+    offer: details.offerName,
+    items: details.products.map((product) => ({ name: product.name, detail: product.fit, quantity: product.quantity, unitPrice: product.unitPrice })),
+    shipping: details.shippingCost,
+    total: details.total,
+  };
+}
+
+/** A site order with no stored customer details: only its pieces and totals are known. */
+export function siteSnapshot(order: AnalyticsOrder, details: OrderDetails | null): OrderSnapshot {
+  if (details) return recordSnapshot(details);
+  return {
+    customerName: "",
+    phone: "",
+    alternatePhone: "",
+    governorate: order.governorate,
+    area: "",
+    address: "",
+    notes: "",
+    offer: order.offerName,
+    items: order.products.map((product) => ({ name: findProduct(product.modelId)?.name ?? product.modelId, detail: product.fit ?? "", quantity: product.quantity, unitPrice: null })),
+    shipping: order.shippingCost,
+    total: order.total,
+  };
+}
+
+/** A Telegram (old) order as it is now. */
+export function oldOrderSnapshot(order: OldOrder): OrderSnapshot {
+  return {
+    customerName: order.customerName,
+    phone: order.phone,
+    alternatePhone: order.alternatePhone,
+    governorate: order.governorate,
+    area: order.area,
+    address: order.address,
+    notes: order.notes,
+    offer: order.offerName,
+    items: order.products.map((product) => ({ name: product.name, detail: [product.size, product.color].filter(Boolean).join(" · "), quantity: product.quantity, unitPrice: product.unitPrice })),
+    shipping: order.shippingCost,
+    total: order.total,
   };
 }

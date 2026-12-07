@@ -5,6 +5,7 @@
 // moved onto another order. Without the key nothing personal is stored (fails closed).
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
+import type { OrderEditEntry } from "./order-history.ts";
 import type { OrderRecord } from "./order-record.ts";
 import { isBm, STORE_ID_PATTERN, type StoreId } from "./store-keys.ts";
 
@@ -14,6 +15,8 @@ const VERSION = "v1";
 export type OrderDetails = Omit<OrderRecord, "attribution"> & {
   /** Set when the details were filled in later from the store's Telegram message (Old Orders import). */
   importedFrom?: "telegram";
+  /** What the order looked like before each edit from the dashboard (lib/order-history.ts). */
+  edits?: OrderEditEntry[];
 };
 
 function masterKey() {

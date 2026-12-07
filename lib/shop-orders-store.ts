@@ -5,6 +5,7 @@
 //   shop:orders:new        ZSET  the numbers still "new" (for the dashboard's count)
 //   shop:order:{number}    STR   JSON ShopOrder (customer details sealed inside)
 //   shop:rl:{ipHash}       STR   orders placed from one address in the last 10 minutes
+import { parseEdits, withEdit, type OrderEditEntry, type OrderSnapshot } from "./order-history.ts";
 import { openRecord, sealRecord } from "./order-vault.ts";
 import { redisPipeline, type RedisCommand } from "./redis.ts";
 import { canAwaitReply, parseShopOrder, stockChange, type OrderLine, type ShopCustomer, type ShopOrder, type ShopOrderStatus } from "./shop-orders.ts";
@@ -28,6 +29,8 @@ function own(storeId: StoreId) {
 
 /** The customer's sealed details are bound to the store and the order number. */
 export const customerAad = (number: number) => `shop-order:${number}`;
+/** Its edit history is sealed the same way, bound to the order too. */
+const historyAad = (number: number) => `shop-order:${number}:edits`;
 
 /** Counts one order attempt from this address; false when over the limit. */
 export async function allowOrder(storeId: StoreId, ipHash: string) {
@@ -60,7 +63,7 @@ export async function countNewOrders(storeId: StoreId) {
   return Number(count) || 0;
 }
 
-export type OpenedOrder = Omit<ShopOrder, "sealed"> & { customer: ShopCustomer | null };
+export type OpenedOrder = Omit<ShopOrder, "sealed" | "history"> & { customer: ShopCustomer | null; edits: OrderEditEntry[] };
 
 function parseStored(raw: unknown): ShopOrder | null {
   try {
@@ -70,9 +73,27 @@ function parseStored(raw: unknown): ShopOrder | null {
   }
 }
 
+const openEdits = (storeId: StoreId, order: ShopOrder) => (order.history ? parseEdits(openRecord<unknown>(storeId, historyAad(order.number), order.history)) : []);
+
 function open(storeId: StoreId, order: ShopOrder): OpenedOrder {
-  const { sealed, ...rest } = order;
-  return { ...rest, customer: openRecord<ShopCustomer>(storeId, customerAad(order.number), sealed) };
+  const { sealed, history: _history, ...rest } = order;
+  void _history;
+  return { ...rest, customer: openRecord<ShopCustomer>(storeId, customerAad(order.number), sealed), edits: openEdits(storeId, order) };
+}
+
+/** The editable part of an order, for its edit history. */
+function snapshot(order: Pick<ShopOrder, "lines" | "shippingFee" | "total" | "governorate">, customer: ShopCustomer | null): OrderSnapshot {
+  return {
+    customerName: customer?.name ?? "",
+    phone: customer?.phone ?? "",
+    governorate: customer?.governorate || order.governorate,
+    area: customer?.area ?? "",
+    address: customer?.address ?? "",
+    notes: customer?.notes ?? "",
+    items: order.lines.map((line) => ({ name: line.name, detail: [line.size, line.color].filter(Boolean).join(" · "), quantity: line.quantity, unitPrice: line.price })),
+    shipping: order.shippingFee,
+    total: order.total,
+  };
 }
 
 /** Newest first, customer details opened with the store's key (null when they cannot be opened). */
@@ -103,6 +124,7 @@ export async function ordersBetween(storeId: StoreId, from: number, to: number):
       if (order) {
         const rest: Omit<ShopOrder, "sealed"> & { sealed?: string } = { ...order };
         delete rest.sealed;
+        delete rest.history;
         orders.push(rest);
       }
     }
@@ -188,6 +210,7 @@ export async function updateOrder(
   storeId: StoreId,
   number: number,
   edit: { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; total: number },
+  by = "",
 ): Promise<OrderUpdate | { ok: false; reason: "VAULT" }> {
   own(storeId);
   const order = await loadOrder(storeId, number);
@@ -195,6 +218,10 @@ export async function updateOrder(
   if (order.returns?.length) return { ok: false, reason: "HAS_RETURNS" };
   const sealed = sealRecord(storeId, customerAad(number), edit.customer);
   if (!sealed) return { ok: false, reason: "VAULT" };
+  // What it was before this save (customer details included, so sealed too).
+  const before = openRecord<ShopCustomer>(storeId, customerAad(number), order.sealed);
+  const edits = withEdit(openEdits(storeId, order), snapshot(order, before), snapshot({ ...edit, governorate: edit.customer.governorate }, edit.customer), by);
+  const history = edits.length ? sealRecord(storeId, historyAad(number), edits) : null;
   if (piecesTaken(order) && order.status !== "cancelled") {
     const { take, give } = stockChange(order.lines, edit.lines);
     const short = await takeStock(storeId, take);
@@ -210,6 +237,7 @@ export async function updateOrder(
     governorate: edit.customer.governorate,
     note: edit.note,
     sealed,
+    ...(history ? { history } : {}),
     updatedAt: new Date().toISOString(),
   };
   await redisPipeline(writeOrder(storeId, updated), "write");

@@ -1,12 +1,13 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { dashboardDenied } from "@/lib/admin-users";
+import { requireDashboardAccess } from "@/lib/admin-users";
 import { applyCourierStep, canAwaitReply, isSaleStatus, parseAwaitingReply, parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
 import { isOrderStatus } from "@/lib/analytics-store";
 import { OLD_ORDER_ID_PATTERN, sanitizeOldOrder } from "@/lib/old-orders";
 import { VaultNotConfiguredError, deleteOldOrder, loadOldOrder, updateOldOrder } from "@/lib/old-orders-store";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { snapshotCosts } from "@/lib/finance";
-import { applyEditToOldOrder, sanitizeOrderEdit } from "@/lib/order-edit";
+import { applyEditToOldOrder, oldOrderSnapshot, sanitizeOrderEdit } from "@/lib/order-edit";
+import { withEdit } from "@/lib/order-history";
 import { sanitizeReturns } from "@/lib/order-returns";
 import { sanitizeShipment } from "@/lib/shipment";
 import { productCostsFor } from "@/lib/finance-store";
@@ -30,13 +31,13 @@ function storageError(error: unknown, action: string) {
 }
 
 async function guard(request: Request, context: Context) {
-  const denied = await dashboardDenied(request, ["orders"]);
-  if (denied) return { response: denied };
+  const access = await requireDashboardAccess(request, ["orders"]);
+  if (access instanceof Response) return { response: access };
   if (!isSameOrigin(request)) return { response: json(403, { success: false, error: { code: "FORBIDDEN" } }) };
   if (!isOrderVaultConfigured()) return { response: json(503, NO_KEY) };
   const { orderId } = await context.params;
   if (!OLD_ORDER_ID_PATTERN.test(orderId)) return { response: json(400, { success: false, error: { code: "INVALID_ORDER_ID" } }) };
-  return { orderId };
+  return { orderId, by: access.name };
 }
 
 /**
@@ -46,7 +47,7 @@ async function guard(request: Request, context: Context) {
 export async function PATCH(request: Request, context: Context) {
   const checked = await guard(request, context);
   if ("response" in checked) return checked.response;
-  const { orderId } = checked;
+  const { orderId, by } = checked;
 
   let body: Record<string, unknown>;
   try {
@@ -126,6 +127,8 @@ export async function PATCH(request: Request, context: Context) {
       if (typeof body.archived !== "boolean") return json(400, { success: false, error: { code: "INVALID_ARCHIVED" } });
       next = { ...next, archived: body.archived };
     }
+    // What it was before this edit (set by the server only; the browser's copy is ignored).
+    const edits = body.order !== undefined || body.edit !== undefined ? withEdit(current.edits, oldOrderSnapshot(current), oldOrderSnapshot(next), by, now) : current.edits ?? [];
     // Cost snapshot: never sent by the browser. Kept from the first confirmation; taken again only when
     // the pieces themselves were edited (the old snapshot would no longer match the lines).
     const sameLines = JSON.stringify(next.products.map((product) => [product.modelId, product.quantity])) === JSON.stringify(current.products.map((product) => [product.modelId, product.quantity]));
@@ -136,7 +139,8 @@ export async function PATCH(request: Request, context: Context) {
     }
     // Time it became a sale (inventory): kept while it stays a sale, cleared otherwise. Never from the browser.
     const soldAt = isSaleStatus(next.status) ? (isSaleStatus(current.status) ? current.soldAt : now.toISOString()) : undefined;
-    const { costSnapshot: _ignored, deposit: _ignoredDeposit, soldAt: _ignoredSoldAt, courier: _ignoredCourier, cancelReason: _ignoredReason, returns: _ignoredReturns, shipment: _ignoredShipment, awaitingReplyAt: _ignoredAwaiting, ...withoutSnapshot } = next;
+    const { costSnapshot: _ignored, deposit: _ignoredDeposit, soldAt: _ignoredSoldAt, courier: _ignoredCourier, cancelReason: _ignoredReason, returns: _ignoredReturns, shipment: _ignoredShipment, awaitingReplyAt: _ignoredAwaiting, edits: _ignoredEdits, ...withoutSnapshot } = next;
+    void _ignoredEdits;
     void _ignoredAwaiting;
     void _ignoredReason;
     void _ignoredReturns;
@@ -145,7 +149,7 @@ export async function PATCH(request: Request, context: Context) {
     void _ignoredDeposit;
     void _ignoredSoldAt;
     void _ignoredCourier;
-    const saved = await updateOldOrder(storeOf(request), { ...withoutSnapshot, ...(costSnapshot ? { costSnapshot } : {}), ...(soldAt ? { soldAt } : {}), ...(deposit ? { deposit } : {}), ...(courier ? { courier } : {}), ...(awaitingReplyAt ? { awaitingReplyAt } : {}), ...(cancelReason ? { cancelReason } : {}), ...(returns ? { returns } : {}), ...(shipment ? { shipment } : {}), updatedAt: now.toISOString() });
+    const saved = await updateOldOrder(storeOf(request), { ...withoutSnapshot, ...(costSnapshot ? { costSnapshot } : {}), ...(soldAt ? { soldAt } : {}), ...(deposit ? { deposit } : {}), ...(courier ? { courier } : {}), ...(awaitingReplyAt ? { awaitingReplyAt } : {}), ...(cancelReason ? { cancelReason } : {}), ...(returns ? { returns } : {}), ...(shipment ? { shipment } : {}), ...(edits.length ? { edits } : {}), updatedAt: now.toISOString() });
     if (saved && (body.order !== undefined || body.status !== undefined || body.returns !== undefined)) await syncStoreStock(storeOf(request));
     return saved ? json(200, { success: true, order: saved }) : json(404, NOT_FOUND);
   } catch (error) {

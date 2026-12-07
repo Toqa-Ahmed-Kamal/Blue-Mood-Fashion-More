@@ -42,7 +42,8 @@ import { parseJourney, type ClientJourneyEvent, type JourneyEntry } from "./jour
 import type { OrderRecord } from "./order-record.ts";
 import { snapshotCosts } from "./finance.ts";
 import { productCostsFor } from "./finance-store.ts";
-import { applyEditToSiteOrder, type OrderEdit } from "./order-edit.ts";
+import { applyEditToSiteOrder, recordSnapshot, siteSnapshot, type OrderEdit } from "./order-edit.ts";
+import { withEdit } from "./order-history.ts";
 import { sanitizeReturns } from "./order-returns.ts";
 import { sanitizeShipment } from "./shipment.ts";
 import { openOrderDetails, sealOrderDetails, type OrderDetails } from "./order-vault.ts";
@@ -493,12 +494,15 @@ export async function setOrderShipment(storeId: StoreId, orderId: string, raw: u
  * Saves an admin edit of a site order: the stats record and its encrypted customer details together.
  * "no_key" when ORDER_DATA_KEY is missing (customer details could not be stored encrypted).
  */
-export async function editSiteOrder(storeId: StoreId, orderId: string, edit: OrderEdit): Promise<AnalyticsOrder | null | "no_key"> {
+export async function editSiteOrder(storeId: StoreId, orderId: string, edit: OrderEdit, by = ""): Promise<AnalyticsOrder | null | "no_key"> {
   const [raw, sealed] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)], ["GET", key(storeId, `orderdetails:${orderId}`)]], "write");
   if (typeof raw !== "string") return null;
   const order = JSON.parse(raw) as AnalyticsOrder;
   const details = typeof sealed === "string" ? openOrderDetails(storeId, orderId, sealed) : null;
   const result = applyEditToSiteOrder(order, details, edit);
+  // What it was before this save, kept with the customer details (encrypted).
+  const edits = withEdit(details?.edits, siteSnapshot(order, details), recordSnapshot(result.details), by);
+  if (edits.length) result.details.edits = edits;
   let updated: AnalyticsOrder = result.order;
   // New pieces on a sold order: their factory cost is taken now.
   if (result.linesChanged && isSaleStatus(updated.status)) {

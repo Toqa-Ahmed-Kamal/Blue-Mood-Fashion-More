@@ -4,7 +4,11 @@
 // the shipping company's text, pieces given back, cancel reasons, and one row per customer. Texts are neutral.
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { OrderEditHistory } from "@/components/order-edit-history";
+import { InvoiceDialog } from "@/components/order-invoice";
 import { money, orderDate, send } from "@/components/platform/shop-admin-common";
+import type { OrderEditEntry } from "@/lib/order-history";
+import { shopInvoice } from "@/lib/order-invoice-data";
 import { CANCEL_REASONS, ORDER_STATUSES, STATUS_LABELS, canAwaitReply, isCancelReason, whatsappLink, type CancelReason, type OrderLine, type ShopCourier, type ShopCustomer, type ShopDeposit, type ShopOrderStatus, type ShopReturn } from "@/lib/shop-orders";
 import { NO_FILTERS, ORDER_FACTS, cancelReasonLabel, collectAmount, courierText, customerList, matchesOrder, orderMessages, returnedAmount, returnedByLine, type OrderFact, type OrderFilters } from "@/lib/shop-order-tools";
 
@@ -25,6 +29,8 @@ export type AdminOrder = {
   cancelReason?: CancelReason;
   returns?: ShopReturn[];
   customer: ShopCustomer | null;
+  /** What the order looked like before each edit (oldest first). */
+  edits?: OrderEditEntry[];
 };
 type ProductChoice = { id: string; name: string; price: number; sizes: string[]; colors: string[]; stock: number | null; soldOut: boolean };
 type OrdersData = { orders: AdminOrder[]; newCount: number; products: ProductChoice[]; governorates: string[] };
@@ -255,6 +261,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
   const collect = collectAmount(order);
   const messages = customer ? orderMessages(storeName, order, customer) : [];
   const piecesBack = (order.returns ?? []).reduce((sum, item) => sum + item.quantity, 0);
+  const [invoice, setInvoice] = useState(false);
   return (
     <li className={`shop-order shop-order-${order.status}`}>
       <div className="shop-order-head">
@@ -318,6 +325,8 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
           <strong>المطلوب تحصيله: {money(collect)}</strong>
         </div>
       )}
+      <OrderEditHistory edits={order.edits ?? []} />
+      {invoice && <InvoiceDialog data={shopInvoice(order, customer, storeName)} onClose={() => setInvoice(false)} />}
       <div className="shop-order-actions">
         <button type="button" className="platform-secondary" disabled={busy || Boolean(order.returns?.length)} title={order.returns?.length ? "على الطلب مرتجع: يلزم حذفه قبل التعديل." : undefined} onClick={onEdit}>تعديل</button>
         {open && (
@@ -334,6 +343,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
             <button type="button" className="platform-secondary" disabled={busy} aria-pressed={notified} onClick={() => onPatch({ courier: { step: "notified", done: !notified } })}>{notified ? "تم إبلاغ الشحن ✓" : "تم إبلاغ شركة الشحن"}</button>
           </>
         )}
+        <button type="button" className="platform-secondary" onClick={() => setInvoice(true)}>فاتورة</button>
         {customer && order.status !== "cancelled" && <button type="button" className="platform-secondary" disabled={busy} onClick={onCopy}>{copied ? "تم النسخ ✓" : "نسخ بيانات الشحن"}</button>}
         {order.status === "delivered" && <button type="button" className="platform-secondary" disabled={busy} onClick={onReturns}>{piecesBack ? `المرتجع (${piecesBack})` : "مرتجع"}</button>}
         {order.status === "cancelled" && (

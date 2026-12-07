@@ -75,7 +75,7 @@ export async function PUT(request: Request, context: Context) {
     if (!order) return notFound();
     const checked = checkOrderEdit(body, order, products);
     if ("error" in checked) return shopFail(400, "INVALID_ORDER", checked.error);
-    return answer(await updateOrder(gate.storeId, number, checked), products);
+    return answer(await updateOrder(gate.storeId, number, checked, gate.access.name), products);
   } catch {
     return storageFailed("حفظ الطلب");
   }

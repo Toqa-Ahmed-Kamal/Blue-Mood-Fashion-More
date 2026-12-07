@@ -1,5 +1,5 @@
 import { isSameOrigin } from "@/lib/admin-auth";
-import { dashboardDenied } from "@/lib/admin-users";
+import { dashboardDenied, requireDashboardAccess } from "@/lib/admin-users";
 import { parseAwaitingReply, parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
 import { editSiteOrder, isOrderStatus, loadOrderDetails, setOrderAwaitingReply, setOrderCancelReason, setOrderCourier, setOrderDeposit, setOrderReturns, setOrderShipment, setOrderStatus } from "@/lib/analytics-store";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
@@ -33,8 +33,8 @@ export async function GET(request: Request, context: { params: Promise<{ orderId
 
 /** Marks an order as confirmed sale / cancelled / back to submitted. Uses the write token. */
 export async function PATCH(request: Request, context: { params: Promise<{ orderId: string }> }) {
-  const denied = await dashboardDenied(request, ["orders"]);
-  if (denied) return denied;
+  const access = await requireDashboardAccess(request, ["orders"]);
+  if (access instanceof Response) return access;
   if (!isSameOrigin(request)) return json(403, { success: false, error: { code: "FORBIDDEN" } });
 
   const { orderId } = await context.params;
@@ -52,7 +52,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
     const checked = sanitizeOrderEdit(body.edit);
     if ("error" in checked) return json(400, { success: false, error: { code: "INVALID_EDIT", message: checked.error } });
     try {
-      const order = await editSiteOrder(storeOf(request), orderId, checked.edit);
+      const order = await editSiteOrder(storeOf(request), orderId, checked.edit, access.name);
       if (order === "no_key") return json(503, { success: false, error: { code: "ORDER_DATA_KEY_MISSING", message: "لازم ORDER_DATA_KEY يبقى متضاف علشان نحفظ بيانات العميلة." } });
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
       console.info("[admin] order edited", { orderId, lines: order.products.length });
