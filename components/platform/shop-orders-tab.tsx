@@ -10,7 +10,7 @@ import { money, orderDate, send } from "@/components/platform/shop-admin-common"
 import type { OrderEditEntry } from "@/lib/order-history";
 import { shopInvoice } from "@/lib/order-invoice-data";
 import { CANCEL_REASONS, ORDER_STATUSES, STATUS_LABELS, canAwaitReply, isCancelReason, whatsappLink, type CancelReason, type OrderLine, type ShopCourier, type ShopCustomer, type ShopDeposit, type ShopOrderStatus, type ShopReturn } from "@/lib/shop-orders";
-import { NO_FILTERS, ORDER_FACTS, cancelReasonLabel, collectAmount, courierText, customerList, matchesOrder, orderMessages, returnedAmount, returnedByLine, type OrderFact, type OrderFilters } from "@/lib/shop-order-tools";
+import { NO_FILTERS, ORDER_FACTS, cancelReasonLabel, collectAmount, courierText, customerList, matchesOrder, orderMessages, returnedAmount, returnedByLine, shopReturnDifference, swapAmount, type OrderFact, type OrderFilters } from "@/lib/shop-order-tools";
 
 export type AdminOrder = {
   number: number;
@@ -219,6 +219,7 @@ export function OrdersTab({ onCount, storeName }: { onCount: (count: number) => 
       {returning && (
         <ReturnsDialog
           order={returning}
+          products={data.products}
           onClose={() => setReturning(null)}
           onSave={async (returns) => {
             if (await patch(returning, { returns }, true)) setReturning(null);
@@ -258,6 +259,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
   const notified = Boolean(order.courier?.notifiedAt);
   const back = returnedByLine(order);
   const backAmount = returnedAmount(order);
+  const swapped = swapAmount(order);
   const collect = collectAmount(order);
   const messages = customer ? orderMessages(storeName, order, customer) : [];
   const piecesBack = (order.returns ?? []).reduce((sum, item) => sum + item.quantity, 0);
@@ -313,6 +315,22 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
           );
         })}
       </ul>
+      {(order.returns ?? []).length > 0 && (
+        <ul className="shop-return-notes" aria-label="المرتجع">
+          {(order.returns ?? []).map((item) => {
+            const line = order.lines.find((entry) => lineKey(entry) === lineKey(item));
+            const value = shopReturnDifference(order, item);
+            const swap = item.outcome === "exchange" ? item.swap : undefined;
+            return (
+              <li key={lineKey(item)}>
+                <strong>{line?.name ?? ""}</strong> × {item.quantity}:{" "}
+                {swap ? <>استُبدل بـ {swap.name}{optionsOf(swap) && ` (${optionsOf(swap)})`} × {swap.quantity} ({money(swap.price)})</> : "استرداد المبلغ"}
+                {value !== 0 && <> · {value > 0 ? `دفع العميل فرق ${money(value)}` : `رُد للعميل ${money(-value)}`} {item.via === "me" ? "(المتجر مباشرة)" : "(عن طريق شركة الشحن)"}</>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {order.note && <p className="shop-order-note">ملاحظة داخلية: {order.note}</p>}
       <div className="shop-order-total">
         <span>التوصيل: {order.shippingFee === null ? "يُحدد مع العميل" : order.shippingFee === 0 ? "مجاني" : money(order.shippingFee)}</span>
@@ -322,6 +340,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
         <div className="shop-order-total shop-collect">
           {order.deposit && <span>العربون: {money(order.deposit.amount)}</span>}
           {backAmount > 0 && <span>المرتجع: {money(backAmount)}</span>}
+          {swapped > 0 && <span>المنتجات البديلة: {money(swapped)}</span>}
           <strong>المطلوب تحصيله: {money(collect)}</strong>
         </div>
       )}
@@ -392,34 +411,157 @@ function DepositDialog({ order, onClose, onSave }: { order: AdminOrder; onClose:
   );
 }
 
-function ReturnsDialog({ order, onClose, onSave }: { order: AdminOrder; onClose: () => void; onSave: (returns: { productId: string; size: string; color: string; quantity: number }[]) => Promise<void> }) {
+type ReturnDraft = { count: string; outcome: "refund" | "exchange"; via: "courier" | "me"; productId: string; size: string; color: string; quantity: string; price: string; auto: boolean };
+type ReturnSave = { productId: string; size: string; color: string; quantity: number; outcome: "refund" | "exchange"; via: "courier" | "me"; swap?: { productId: string; size: string; color: string; quantity: number; price: number | null } };
+
+/**
+ * Pieces the customer gave back, per line, and what the customer got for them: the money back or other pieces from
+ * the store (the difference, more or less, and who handled it: the courier or the store directly).
+ */
+function ReturnsDialog({ order, products, onClose, onSave }: { order: AdminOrder; products: ProductChoice[]; onClose: () => void; onSave: (returns: ReturnSave[]) => Promise<void> }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
-  const [counts, setCounts] = useState<Record<string, string>>(() => Object.fromEntries([...returnedByLine(order)].map(([key, value]) => [key, String(value)])));
+  const [drafts, setDrafts] = useState<Record<string, ReturnDraft>>(() => Object.fromEntries(order.lines.map((line) => {
+    const saved = (order.returns ?? []).find((item) => lineKey(item) === lineKey(line));
+    const swap = saved?.outcome === "exchange" ? saved.swap : undefined;
+    return [lineKey(line), {
+      count: String(saved?.quantity ?? 0), outcome: swap ? "exchange" : "refund", via: saved?.via ?? "courier",
+      productId: swap?.productId ?? "", size: swap?.size ?? "", color: swap?.color ?? "", quantity: String(swap?.quantity ?? 1), price: swap ? String(swap.price) : "", auto: !swap,
+    } satisfies ReturnDraft];
+  })));
   const [busy, setBusy] = useState(false);
-  const amount = order.lines.reduce((sum, line) => sum + Math.min(line.quantity, Number(counts[lineKey(line)]) || 0) * line.price, 0);
+  const [error, setError] = useState("");
+  const countOf = (line: OrderLine) => Math.max(0, Math.min(line.quantity, Math.floor(Number(drafts[lineKey(line)]?.count) || 0)));
+  const autoPrice = (productId: string, quantity: string) => {
+    const product = products.find((item) => item.id === productId);
+    const count = Number(quantity);
+    return product && Number.isInteger(count) && count > 0 ? String(product.price * count) : "";
+  };
+  const set = (line: OrderLine, change: Partial<ReturnDraft>) => {
+    setError("");
+    setDrafts((current) => {
+      const next = { ...current[lineKey(line)], ...change };
+      if ("productId" in change) {
+        const product = products.find((item) => item.id === change.productId);
+        next.size = product?.sizes.length === 1 ? product.sizes[0] : "";
+        next.color = product?.colors.length === 1 ? product.colors[0] : "";
+      }
+      if (next.auto && ("productId" in change || "quantity" in change)) next.price = autoPrice(next.productId, next.quantity);
+      return { ...current, [lineKey(line)]: next };
+    });
+  };
+  const differenceOf = (line: OrderLine) => {
+    const draft = drafts[lineKey(line)];
+    const back = countOf(line) * line.price;
+    const price = draft.outcome === "exchange" ? Number(draft.price) || 0 : 0;
+    return price - back;
+  };
+  const amount = order.lines.reduce((sum, line) => sum + countOf(line) * line.price, 0);
+  const swapped = order.lines.reduce((sum, line) => sum + (countOf(line) > 0 && drafts[lineKey(line)].outcome === "exchange" ? Number(drafts[lineKey(line)].price) || 0 : 0), 0);
+  const difference = order.lines.reduce((sum, line) => sum + (countOf(line) > 0 ? differenceOf(line) : 0), 0);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const list: ReturnSave[] = [];
+    for (const line of order.lines) {
+      const count = countOf(line);
+      if (count === 0) continue;
+      const draft = drafts[lineKey(line)];
+      const item: ReturnSave = { productId: line.productId, size: line.size, color: line.color, quantity: count, outcome: draft.outcome, via: draft.via };
+      if (draft.outcome === "exchange") {
+        const product = products.find((entry) => entry.id === draft.productId);
+        if (!product) return setError(`يرجى اختيار المنتج البديل لـ "${line.name}".`);
+        if (product.sizes.length && !draft.size) return setError(`يرجى اختيار مقاس "${product.name}".`);
+        if (product.colors.length && !draft.color) return setError(`يرجى اختيار لون "${product.name}".`);
+        const quantity = Number(draft.quantity);
+        if (!Number.isInteger(quantity) || quantity < 1) return setError("كمية المنتج البديل غير صحيحة.");
+        const price = draft.price.trim() === "" ? null : Number(draft.price);
+        if (price !== null && !(price >= 0)) return setError("سعر المنتج البديل غير صحيح.");
+        item.swap = { productId: product.id, size: draft.size, color: draft.color, quantity, price };
+      }
+      list.push(item);
+    }
     setBusy(true);
-    await onSave(order.lines.map((line) => ({ productId: line.productId, size: line.size, color: line.color, quantity: Math.max(0, Math.min(line.quantity, Math.floor(Number(counts[lineKey(line)]) || 0))) })).filter((line) => line.quantity > 0));
+    await onSave(list);
     setBusy(false);
   }
   return (
     <dialog ref={ref} className="shop-dialog" onClose={closedItself(onClose)} aria-labelledby="shop-returns-title">
       <form className="neutral-form" onSubmit={submit}>
         <h2 id="shop-returns-title">مرتجع الطلب رقم {order.number}</h2>
-        <p className="neutral-muted">عدد القطع التي أرجعها العميل من كل منتج. ترجع القطع للمخزون، وتُخصم من المبيعات والمبلغ المطلوب تحصيله. اكتب 0 لإلغاء المرتجع.</p>
-        <ul className="shop-edit-lines">
-          {order.lines.map((line) => (
-            <li key={lineKey(line)}>
-              <span>{line.name}{optionsOf(line) && ` (${optionsOf(line)})`} · {line.quantity} × {money(line.price)}</span>
-              <input aria-label={`المرتجع من ${line.name}`} type="number" min={0} max={line.quantity} value={counts[lineKey(line)] ?? "0"} onChange={(event) => setCounts((current) => ({ ...current, [lineKey(line)]: event.target.value }))} />
-            </li>
-          ))}
+        <p className="neutral-muted">عدد القطع التي أرجعها العميل من كل منتج، وما حصل عليه بدلها: استرداد المبلغ أو استبدالها بمنتج آخر. ترجع القطع المرتجعة للمخزون، ويُخصم المنتج البديل من المخزون ويُحسب في المبيعات. اكتب 0 لإلغاء المرتجع.</p>
+        <ul className="shop-edit-lines shop-return-lines">
+          {order.lines.map((line) => {
+            const draft = drafts[lineKey(line)];
+            const count = countOf(line);
+            const product = products.find((item) => item.id === draft.productId);
+            const value = count > 0 ? differenceOf(line) : 0;
+            return (
+              <li key={lineKey(line)}>
+                <span>{line.name}{optionsOf(line) && ` (${optionsOf(line)})`} · {line.quantity} × {money(line.price)}</span>
+                <input aria-label={`المرتجع من ${line.name}`} type="number" min={0} max={line.quantity} value={draft.count} onChange={(event) => set(line, { count: event.target.value })} />
+                {count > 0 && (
+                  <fieldset className="shop-return-settle">
+                    <legend>ما حصل عليه العميل بدلها</legend>
+                    <div className="shop-return-choices">
+                      <label><input type="radio" name={`outcome-${lineKey(line)}`} checked={draft.outcome === "refund"} onChange={() => set(line, { outcome: "refund" })} /> استرداد المبلغ</label>
+                      <label><input type="radio" name={`outcome-${lineKey(line)}`} checked={draft.outcome === "exchange"} onChange={() => set(line, { outcome: "exchange" })} /> استبدال بمنتج آخر</label>
+                    </div>
+                    {draft.outcome === "exchange" && (
+                      <div className="shop-return-swap">
+                        <label>المنتج البديل
+                          <select value={draft.productId} onChange={(event) => set(line, { productId: event.target.value })}>
+                            <option value="">اختر منتجًا…</option>
+                            {products.map((item) => <option key={item.id} value={item.id}>{item.name} — {money(item.price)}{item.soldOut ? " (نفد)" : ""}</option>)}
+                          </select>
+                        </label>
+                        {product && product.sizes.length > 0 && (
+                          <label>المقاس
+                            <select value={draft.size} onChange={(event) => set(line, { size: event.target.value })}>
+                              <option value="">اختر…</option>
+                              {product.sizes.map((size) => <option key={size} value={size}>{size}</option>)}
+                            </select>
+                          </label>
+                        )}
+                        {product && product.colors.length > 0 && (
+                          <label>اللون
+                            <select value={draft.color} onChange={(event) => set(line, { color: event.target.value })}>
+                              <option value="">اختر…</option>
+                              {product.colors.map((color) => <option key={color} value={color}>{color}</option>)}
+                            </select>
+                          </label>
+                        )}
+                        <label>الكمية
+                          <input type="number" min={1} max={20} value={draft.quantity} onChange={(event) => set(line, { quantity: event.target.value })} />
+                        </label>
+                        <label>السعر (ج.م)
+                          <input type="number" min={0} value={draft.price} placeholder="سعر المتجر" onChange={(event) => set(line, { price: event.target.value, auto: false })} />
+                        </label>
+                      </div>
+                    )}
+                    {value !== 0 && (
+                      <>
+                        <p className={`shop-return-diff ${value > 0 ? "plus" : "minus"}`}>{value > 0 ? <>يدفع العميل فرقًا قدره <strong>{money(value)}</strong></> : <>يُرد للعميل <strong>{money(-value)}</strong></>}</p>
+                        <label className="shop-return-via">{value > 0 ? "دُفع الفرق إلى" : "رُد المبلغ عن طريق"}
+                          <select value={draft.via} onChange={(event) => set(line, { via: event.target.value === "me" ? "me" : "courier" })}>
+                            <option value="courier">{value > 0 ? "شركة الشحن (حصّله المندوب)" : "شركة الشحن (خُصم من التحصيل أو رده المندوب)"}</option>
+                            <option value="me">{value > 0 ? "المتجر مباشرة (نقدًا / تحويل)" : "المتجر مباشرة (نقدًا / تحويل)"}</option>
+                          </select>
+                        </label>
+                      </>
+                    )}
+                    {value === 0 && draft.outcome === "exchange" && product && <p className="shop-return-diff">نفس السعر: لا يوجد فرق.</p>}
+                  </fieldset>
+                )}
+              </li>
+            );
+          })}
         </ul>
         <p className="shop-order-total"><span>قيمة المرتجع</span><strong>{money(amount)}</strong></p>
+        {swapped > 0 && <p className="shop-order-total"><span>المنتجات البديلة</span><strong>{money(swapped)}</strong></p>}
+        {difference !== 0 && <p className="shop-order-total"><span>{difference > 0 ? "يدفع العميل فرقًا" : "يُرد للعميل"}</span><strong>{money(Math.abs(difference))}</strong></p>}
+        {error && <p className="neutral-error" role="alert">{error}</p>}
         <div className="platform-actions">
           <button type="submit" className="neutral-button" disabled={busy}>حفظ المرتجع</button>
           <button type="button" className="platform-secondary" onClick={() => ref.current?.close()}>إلغاء</button>

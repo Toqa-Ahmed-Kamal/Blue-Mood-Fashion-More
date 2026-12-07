@@ -11,6 +11,7 @@ import { redisPipeline, type RedisCommand } from "./redis.ts";
 import { canAwaitReply, parseShopOrder, stockChange, type OrderLine, type ShopCustomer, type ShopOrder, type ShopOrderStatus } from "./shop-orders.ts";
 import { applyOrderChange, type OrderChange } from "./shop-order-tools.ts";
 import { giveStock, takeStock } from "./shop-store.ts";
+import type { ShopProduct } from "./shop.ts";
 import { isBm, key, type StoreId } from "./store-keys.ts";
 
 const SEQ = (storeId: StoreId) => key(storeId, "shop:orderseq");
@@ -248,11 +249,11 @@ export async function updateOrder(
  * Deposit, shipping steps, cancel reason or pieces given back (lib/shop-order-tools.ts). Given-back pieces go
  * back to stock; taking them off the list takes them from stock again (refused when not enough are left).
  */
-export async function changeOrder(storeId: StoreId, number: number, change: OrderChange): Promise<OrderUpdate> {
+export async function changeOrder(storeId: StoreId, number: number, change: OrderChange, products: readonly ShopProduct[] = []): Promise<OrderUpdate> {
   own(storeId);
   const order = await loadOrder(storeId, number);
   if (!order) return { ok: false, reason: "NOT_FOUND" };
-  const applied = applyOrderChange(order, change);
+  const applied = applyOrderChange(order, change, new Date(), products);
   if ("error" in applied) return { ok: false, reason: "INVALID", message: applied.error };
   if (piecesTaken(order)) {
     const short = await takeStock(storeId, applied.take);

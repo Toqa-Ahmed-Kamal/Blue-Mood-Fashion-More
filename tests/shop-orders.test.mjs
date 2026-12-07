@@ -250,6 +250,54 @@ test("order tools: pieces given back go back to stock and come off the sale and 
   assert.ok(store.includes('if (order.returns?.length) return { ok: false, reason: "HAS_RETURNS" };'));
 });
 
+test("order tools: a returned piece exchanged for another product (stock, sale, cost, difference, invoice)", async () => {
+  const { applyOrderChange, parseOrderChange, collectAmount, swapAmount, valueAfterReturns, shopReturnDifference, settledByStore, withoutCosts } = await import("../lib/shop-order-tools.ts");
+  const { moneyReport } = await import("../lib/shop-money.ts");
+  const { shopInvoice } = await import("../lib/order-invoice-data.ts");
+  const catalog = [dress, { ...bag, cost: 120 }];
+  const order = toolsOrder();
+  // One dress (500) back, a bag (300) taken instead: 200 goes back to the customer, by the store itself.
+  const exchange = (extra = {}, swap = {}) => parseOrderChange({ returns: [{ productId: "p-a", size: "M", color: "", quantity: 1, outcome: "exchange", via: "me", swap: { productId: bag.id, size: "", color: "", quantity: 1, ...swap }, ...extra }] });
+  const done = applyOrderChange(order, exchange(), new Date("2026-12-07T10:00:00.000Z"), catalog);
+  assert.deepEqual(done.order.returns[0].swap, { productId: bag.id, size: "", color: "", quantity: 1, name: "شنطة", price: 300, cost: 120, at: "2026-12-07T10:00:00.000Z" });
+  assert.deepEqual(done.give, [{ productId: "p-a", quantity: 1 }]);
+  assert.deepEqual(done.take, [{ productId: bag.id, quantity: 1 }]);
+  assert.equal(swapAmount(done.order), 300);
+  assert.equal(valueAfterReturns(done.order), 1150);
+  assert.equal(shopReturnDifference(done.order, done.order.returns[0]), -200);
+  assert.equal(settledByStore(done.order), -200);
+  assert.equal(collectAmount(done.order), 1350, "the store gave the 200 back itself: the courier collected the whole order");
+  const report = moneyReport([done.order], [], "2026-12-01", "2026-12-31");
+  assert.equal(report.sold.revenue, 1100, "1300 − 500 + 300");
+  assert.equal(report.sold.pieces, 3);
+  assert.equal(report.cost, 320, "a dress kept (200) + the bag's saved 120");
+  const invoice = shopInvoice(done.order, buyer, "متجر");
+  assert.equal(invoice.lines.at(-1).name, "شنطة");
+  assert.deepEqual(invoice.rows.slice(-3).map((row) => [row.label, row.amount]), [["قطع مرتجعة", 500], ["قطع بديلة", 300], ["المتبقي", 1150]]);
+  assert.equal(withoutCosts(done.order).returns[0].swap.cost, null, "staff never see what it cost");
+  // Same product kept: its saved cost stays; changed price typed by hand.
+  const again = applyOrderChange(done.order, exchange({}, { price: 280 }), new Date("2026-12-08T10:00:00.000Z"), [dress, { ...bag, cost: 999 }]);
+  assert.equal(again.order.returns[0].swap.cost, 120);
+  assert.equal(again.order.returns[0].swap.price, 280);
+  assert.deepEqual([again.give, again.take], [[], []], "nothing moves in the stock");
+  // Dearer, paid through the courier: the courier collects it too.
+  const dearer = applyOrderChange(order, exchange({ via: "courier" }, { productId: dress.id, size: "S", color: "أسود", quantity: 2 }), new Date(), catalog);
+  assert.equal(dearer.order.returns[0].swap.price, 1000);
+  assert.equal(collectAmount(dearer.order), 1850);
+  // Back to a refund: the bag goes back to stock.
+  const undo = applyOrderChange(done.order, parseOrderChange({ returns: [{ productId: "p-a", size: "M", color: "", quantity: 1 }] }), new Date(), catalog);
+  assert.deepEqual(undo.give, [{ productId: bag.id, quantity: 1 }]);
+  assert.equal(undo.order.returns[0].swap, undefined);
+  assert.equal(undo.order.returns[0].outcome, "refund");
+  // Refused: unknown product, missing size, bad price or quantity.
+  assert.ok("error" in applyOrderChange(order, exchange({}, { productId: "p-none" }), new Date(), catalog));
+  assert.ok("error" in applyOrderChange(order, exchange({}, { productId: dress.id }), new Date(), catalog), "the dress needs a size and colour");
+  assert.ok("error" in exchange({}, { price: -1 }));
+  assert.ok("error" in exchange({}, { quantity: 0 }));
+  assert.ok("error" in parseOrderChange({ returns: [{ productId: "p-a", size: "M", color: "", quantity: 1, outcome: "exchange" }] }), "no product chosen");
+  assert.ok("error" in parseOrderChange({ returns: [{ productId: "p-a", size: "M", color: "", quantity: 1, via: "post" }] }));
+});
+
 test("order tools: shipping company text, ready messages, filters and the customers list", async () => {
   const { courierText, orderMessages, matchesOrder, NO_FILTERS, customerList } = await import("../lib/shop-order-tools.ts");
   const order = toolsOrder({ status: "confirmed", deposit: { amount: 350, at: "x" } });

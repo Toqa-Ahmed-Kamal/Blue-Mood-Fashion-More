@@ -1,6 +1,6 @@
 // Turns stored daily visit counters and order records into the dashboard report. Pure (no I/O) and tested.
 import type { Touch } from "./attribution.ts";
-import { returnedAmount, type PieceReturn } from "./order-returns.ts";
+import { netReturned, type PieceReturn } from "./order-returns.ts";
 import type { Shipment } from "./shipment.ts";
 import { catalog, categoryInfo } from "./site-data.ts";
 import { SOURCE_TYPES, TRAFFIC_SOURCES, isTrafficSource, sourceTypeOf, type SourceType, type TrafficSource } from "./traffic-source.ts";
@@ -170,10 +170,10 @@ export function orderValue(order: AnalyticsOrder) {
   return order.total ?? order.subtotal;
 }
 
-/** Collected amount (or the total), less what came off for pieces she gave back. */
+/** Collected amount (or the total), less what came off for pieces she gave back (plus pieces taken instead). */
 export function confirmedValueOf(order: AnalyticsOrder) {
   const value = order.confirmedValue ?? orderValue(order);
-  return order.returns?.length ? Math.max(0, value - returnedAmount(order.returns)) : value;
+  return order.returns?.length ? Math.max(0, value - netReturned(order.returns)) : value;
 }
 
 const rate = (count: number, sessions: number) => (sessions > 0 ? count / sessions : null);

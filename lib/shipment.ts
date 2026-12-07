@@ -17,7 +17,7 @@
 // - More collected than owed on a finished order (the company kept less shipping than the customer paid) is the
 //   store's gain from the shipping difference (`extra`): it adds to the order's and the period's net profit.
 import type { Courier, Deposit, OrderStatus } from "./analytics-report.ts";
-import { returnedAmount, type PieceReturn } from "./order-returns.ts";
+import { netReturned, settledDirectly, type PieceReturn } from "./order-returns.ts";
 import { governorateShippingFee } from "./shipping-rates.ts";
 
 export const CHARGE_KINDS = [
@@ -145,8 +145,10 @@ export function shipmentMoney(order: ShipOrder) {
   const self = order.shipment?.self === true;
   const guessed = order.shippingCost === null ? governorateShippingFee(order.governorate) : null;
   const shipping = order.shippingCost ?? guessed ?? 0;
-  const total = order.total !== null ? order.total - returnedAmount(order.returns) : order.value + shipping;
-  const collection = Math.max(0, round(total - (order.deposit?.amount ?? 0)));
+  // Pieces given back come off (pieces taken instead add); value already counts both.
+  const total = order.total !== null ? order.total - netReturned(order.returns) : order.value + shipping;
+  // A difference settled with the customer directly (not through the company): it collected that much less / more.
+  const collection = Math.max(0, round(total - (order.deposit?.amount ?? 0) - settledDirectly(order.returns)));
   const charges = round(chargesTotal(order.shipment) + (order.ledgerCharges ?? 0));
   // Delivered by the store: nobody keeps the shipping or the charges out of the collection.
   const fee = self ? 0 : shipping;

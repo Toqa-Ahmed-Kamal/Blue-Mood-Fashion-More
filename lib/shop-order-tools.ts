@@ -1,8 +1,8 @@
 // Order tools of a store other than Blue Mood (pure, tested): deposit, shipping steps, cancel reason, pieces
 // given back, what the courier collects, ready texts (shipping company, WhatsApp), the orders' filters and the
 // customers list. Storage applies the changes in lib/shop-orders-store.ts (changeOrder).
-import { cleanEgyptPhone, MAX_PRICE } from "./shop.ts";
-import { CANCEL_REASONS, isCancelReason, STATUS_LABELS, type CancelReason, type ShopCustomer, type ShopOrder, type ShopOrderStatus, type ShopReturn } from "./shop-orders.ts";
+import { cleanEgyptPhone, MAX_PRICE, type ShopProduct } from "./shop.ts";
+import { CANCEL_REASONS, isCancelReason, MAX_QUANTITY, STATUS_LABELS, type CancelReason, type ShopCustomer, type ShopOrder, type ShopOrderStatus, type ShopReturn, type ShopSwap } from "./shop-orders.ts";
 
 type Fail = { error: string };
 const fail = (error: string): Fail => ({ error });
@@ -11,7 +11,8 @@ const lineKey = (line: { productId: string; size: string; color: string }) => `$
 const egp = (value: number) => `${value.toLocaleString("en-US")} ج.م`;
 
 export type CourierStep = "packed" | "notified";
-export type ReturnInput = { productId: string; size: string; color: string; quantity: number };
+export type SwapInput = { productId: string; size: string; color: string; quantity: number; /** All the pieces; null = the catalog price. */ price: number | null };
+export type ReturnInput = { productId: string; size: string; color: string; quantity: number; outcome: "refund" | "exchange"; via: "courier" | "me"; swap?: SwapInput };
 export type OrderChange =
   | { kind: "deposit"; amount: number | null }
   | { kind: "courier"; step: CourierStep; done: boolean }
@@ -44,7 +45,20 @@ export function parseOrderChange(body: Record<string, unknown>): OrderChange | n
       const value = item as Record<string, unknown>;
       const quantity = Math.floor(Number(value.quantity));
       if (typeof value.productId !== "string" || !Number.isFinite(quantity) || quantity < 0) return fail("بيانات المرتجع غير صحيحة.");
-      if (quantity > 0) returns.push({ productId: value.productId, size: typeof value.size === "string" ? value.size : "", color: typeof value.color === "string" ? value.color : "", quantity });
+      const outcome = value.outcome === undefined || value.outcome === null || value.outcome === "" ? "refund" : value.outcome;
+      const via = value.via === undefined || value.via === null || value.via === "" ? "courier" : value.via;
+      if ((outcome !== "refund" && outcome !== "exchange") || (via !== "courier" && via !== "me")) return fail("بيانات المرتجع غير صحيحة.");
+      let swap: SwapInput | undefined;
+      if (outcome === "exchange") {
+        const raw = typeof value.swap === "object" && value.swap !== null ? (value.swap as Record<string, unknown>) : {};
+        const swapQuantity = Number(raw.quantity);
+        if (typeof raw.productId !== "string" || !raw.productId) return fail("يرجى اختيار المنتج البديل.");
+        if (!Number.isInteger(swapQuantity) || swapQuantity < 1 || swapQuantity > MAX_QUANTITY) return fail("كمية المنتج البديل غير صحيحة.");
+        const price = raw.price === undefined || raw.price === null || raw.price === "" ? null : Number(raw.price);
+        if (price !== null && (!Number.isFinite(price) || price < 0 || price > MAX_PRICE * MAX_QUANTITY)) return fail("سعر المنتج البديل غير صحيح.");
+        swap = { productId: raw.productId, size: typeof raw.size === "string" ? raw.size : "", color: typeof raw.color === "string" ? raw.color : "", quantity: swapQuantity, price: price === null ? null : Math.round(price * 100) / 100 };
+      }
+      if (quantity > 0) returns.push({ productId: value.productId, size: typeof value.size === "string" ? value.size : "", color: typeof value.color === "string" ? value.color : "", quantity, outcome, via, ...(swap ? { swap } : {}) });
     }
     return { kind: "returns", returns };
   }
@@ -55,7 +69,7 @@ export function parseOrderChange(body: Record<string, unknown>): OrderChange | n
  * Applies one change. Returns the new order and the pieces to give back to / take from stock (returns only),
  * or the reason it is refused.
  */
-export function applyOrderChange(order: ShopOrder, change: OrderChange, now = new Date()): { order: ShopOrder; give: StockLine[]; take: StockLine[] } | Fail {
+export function applyOrderChange(order: ShopOrder, change: OrderChange, now = new Date(), products: readonly ShopProduct[] = []): { order: ShopOrder; give: StockLine[]; take: StockLine[] } | Fail {
   const at = now.toISOString();
   const same = { give: [] as StockLine[], take: [] as StockLine[] };
   if (change.kind === "deposit") {
@@ -95,15 +109,41 @@ export function applyOrderChange(order: ShopOrder, change: OrderChange, now = ne
     merged.set(id, { ...item, quantity });
   }
   const before = new Map((order.returns ?? []).map((item) => [lineKey(item), item]));
-  const returns: ShopReturn[] = [...merged.values()].map((item) => {
+  const returns: ShopReturn[] = [];
+  for (const item of merged.values()) {
     const kept = before.get(lineKey(item));
-    return { ...item, at: kept && kept.quantity === item.quantity ? kept.at : at };
-  });
+    let swap: ShopSwap | undefined;
+    if (item.outcome === "exchange" && item.swap) {
+      const input = item.swap;
+      const product = products.find((entry) => entry.id === input.productId);
+      if (!product) return fail("المنتج البديل غير موجود في المتجر.");
+      if (product.sizes.length ? !product.sizes.includes(input.size) : input.size) return fail(`يرجى اختيار المقاس لـ "${product.name}".`);
+      if (product.colors.length ? !product.colors.includes(input.color) : input.color) return fail(`يرجى اختيار اللون لـ "${product.name}".`);
+      // Cost and time stay the ones taken when this product was first saved as the swap.
+      const previous = kept?.swap && kept.swap.productId === input.productId ? kept.swap : undefined;
+      swap = {
+        productId: product.id, size: input.size, color: input.color, quantity: input.quantity, name: product.name,
+        price: input.price ?? product.price * input.quantity, cost: previous ? previous.cost : product.cost, at: previous?.at ?? at,
+      };
+    } else if (item.outcome === "exchange") return fail("يرجى اختيار المنتج البديل.");
+    const { swap: _input, ...plain } = item;
+    void _input;
+    returns.push({ ...plain, at: kept && kept.quantity === item.quantity ? kept.at : at, ...(swap ? { swap } : {}) });
+  }
+  // Stock per product: pieces given back come in, pieces taken instead go out (netted, so one can cover the other).
+  const net = new Map<string, number>();
+  const add = (productId: string, quantity: number) => net.set(productId, (net.get(productId) ?? 0) + quantity);
+  for (const item of order.returns ?? []) {
+    add(item.productId, -item.quantity);
+    if (item.outcome === "exchange" && item.swap) add(item.swap.productId, item.swap.quantity);
+  }
+  for (const item of returns) {
+    add(item.productId, item.quantity);
+    if (item.swap) add(item.swap.productId, -item.swap.quantity);
+  }
   const give: StockLine[] = [];
   const take: StockLine[] = [];
-  for (const id of new Set([...before.keys(), ...merged.keys()])) {
-    const delta = (merged.get(id)?.quantity ?? 0) - (before.get(id)?.quantity ?? 0);
-    const productId = id.split("|")[0];
+  for (const [productId, delta] of net) {
     if (delta > 0) give.push({ productId, quantity: delta });
     if (delta < 0) take.push({ productId, quantity: -delta });
   }
@@ -131,9 +171,35 @@ export function returnedAmount(order: Pick<ShopOrder, "returns" | "lines">): num
   return amount;
 }
 
-/** What the courier collects from the customer: the total, less the given-back pieces and any deposit. */
+/** What the pieces taken instead were sold for. */
+export function swapAmount(order: Pick<ShopOrder, "returns">): number {
+  return Math.round((order.returns ?? []).reduce((sum, item) => sum + (item.outcome === "exchange" && item.swap ? item.swap.price : 0), 0) * 100) / 100;
+}
+
+/** The order's value after the returns: total, less the given-back pieces, plus the pieces taken instead. */
+export function valueAfterReturns(order: Pick<ShopOrder, "total" | "returns" | "lines">): number {
+  return Math.round((order.total - returnedAmount(order) + swapAmount(order)) * 100) / 100;
+}
+
+/** One return's money with the customer: + the customer pays the difference, − the customer gets money back. */
+export function shopReturnDifference(order: Pick<ShopOrder, "lines">, item: ShopReturn): number {
+  const lines = order.lines.filter((line) => lineKey(line) === lineKey(item));
+  const unit = lines[0]?.price ?? 0;
+  const back = unit * item.quantity;
+  return Math.round(((item.outcome === "exchange" && item.swap ? item.swap.price : 0) - back) * 100) / 100;
+}
+
+/** Settled with the customer by the store itself (+ paid to the store, − given back): not through the courier. */
+export function settledByStore(order: Pick<ShopOrder, "returns" | "lines">): number {
+  return Math.round((order.returns ?? []).filter((item) => item.via === "me").reduce((sum, item) => sum + shopReturnDifference(order, item), 0) * 100) / 100;
+}
+
+/**
+ * What the courier collects from the customer: the value after the returns, less any deposit and less what the
+ * store settled with the customer itself.
+ */
 export function collectAmount(order: Pick<ShopOrder, "total" | "returns" | "lines" | "deposit">): number {
-  return Math.max(0, order.total - returnedAmount(order) - (order.deposit?.amount ?? 0));
+  return Math.max(0, valueAfterReturns(order) - (order.deposit?.amount ?? 0) - settledByStore(order));
 }
 
 const pieces = (order: Pick<ShopOrder, "lines">) => order.lines.reduce((sum, line) => sum + line.quantity, 0);
@@ -239,11 +305,20 @@ export function customerList(orders: readonly (Pick<ShopOrder, "number" | "creat
     if (order.status === "cancelled") row.cancelled += 1;
     if (SOLD.includes(order.status)) {
       row.sold += 1;
-      row.spent += order.total - returnedAmount(order);
+      row.spent += valueAfterReturns(order);
     }
     row.lastOrderAt = order.createdAt;
     row.lastOrder = order.number;
     rows.set(phone, row);
   }
   return [...rows.values()].sort((a, b) => b.lastOrderAt.localeCompare(a.lastOrderAt));
+}
+
+/** An order without what pieces cost the store (for staff without the money screen): lines and pieces taken instead. */
+export function withoutCosts<T extends Pick<ShopOrder, "lines" | "returns">>(order: T): T {
+  return {
+    ...order,
+    lines: order.lines.map((line) => ({ ...line, cost: null })),
+    ...(order.returns ? { returns: order.returns.map((item) => (item.swap ? { ...item, swap: { ...item.swap, cost: null } } : item)) } : {}),
+  };
 }

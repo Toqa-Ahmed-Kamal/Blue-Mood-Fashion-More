@@ -48,7 +48,14 @@ export type ShopOrder = {
 
 export type ShopDeposit = { amount: number; at: string };
 export type ShopCourier = { packedAt?: string; notifiedAt?: string };
-export type ShopReturn = { productId: string; size: string; color: string; quantity: number; at: string };
+/**
+ * Pieces given back from one line. What the customer got for them (outcome, absent = refund): the money back, or
+ * other pieces from the store (`swap`, a sale: stock, price, cost). Who handled the money (via, absent = the
+ * shipping company): it collected less / the difference, or the store directly.
+ */
+export type ShopReturn = { productId: string; size: string; color: string; quantity: number; at: string; outcome?: "refund" | "exchange"; via?: "courier" | "me"; swap?: ShopSwap };
+/** Pieces taken instead: product and options, how many, their price (all of them), cost per piece when saved. */
+export type ShopSwap = { productId: string; size: string; color: string; quantity: number; name: string; price: number; cost: number | null; at: string };
 
 export const CANCEL_REASONS = [
   { id: "no-answer", label: "العميل لا يرد" },

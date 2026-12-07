@@ -63,9 +63,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
       return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نحفظ دلوقتي. جربي تاني." } });
     }
   }
-  // Pieces she gave back: { returns: [{ id?, modelId, quantity, amount, state, note }] } (the full list).
+  // Pieces she gave back: { returns: [{ id?, modelId, quantity, amount, state, note, outcome, via, swap? }] } (the full list).
   if (body.returns !== undefined) {
     try {
+      // A piece taken instead can be one of the store's own products.
+      await ensureCustomProducts(storeOf(request));
       const order = await setOrderReturns(storeOf(request), orderId, body.returns);
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
       if (order === "not_sold") return json(409, { success: false, error: { code: "NOT_SOLD", message: "المرتجع بيتسجل للأوردر المؤكد أو اللي اتسلم بس." } });

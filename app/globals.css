@@ -2214,6 +2214,25 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .order-returns-row { display: grid; grid-template-columns: minmax(0, 1.4fr) 70px 110px minmax(0, 1.3fr) minmax(0, 1fr) 36px; gap: 8px; align-items: end; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
 .order-returns-row .admin-field select, .order-returns-row .admin-field input { width: 100%; min-width: 0; }
 .order-returns-row .wide { grid-column: 1 / -1; margin: 0; }
+/* What she got for a returned piece: her money back or another piece, and the difference (who handled it). */
+.order-return-settle { display: grid; gap: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; background: #fbfcfe; min-width: 0; }
+.order-return-settle legend { padding: 0 4px; font-size: .84rem; font-weight: 700; }
+.order-return-choices { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .88rem; }
+.order-return-choices label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.order-return-swap { display: grid; grid-template-columns: minmax(0, 2fr) 70px 120px; gap: 8px; align-items: end; }
+.order-return-settle .via { max-width: 360px; }
+.order-return-settle .via select { width: 100%; }
+.order-return-diff { margin: 0; font-size: .88rem; }
+.order-return-diff.plus strong { color: #157a3e; }
+.order-return-diff.minus strong { color: #b42335; }
+.order-return-outcome { flex-basis: 100%; margin: 0; font-size: .8rem; line-height: 1.6; color: var(--muted, #6b7280); }
+.order-returns .order-return-outcome strong { display: inline; font-weight: 700; color: var(--navy, #1f2933); }
+.order-returns .order-return-outcome strong.admin-positive { color: #157a3e; }
+.order-returns .order-return-outcome strong.admin-negative { color: #b42335; }
+@media (max-width: 720px) {
+  .order-return-swap { grid-template-columns: 1fr 1fr; }
+  .order-return-swap .product { grid-column: 1 / -1; }
+}
 @media (max-width: 720px) {
   .order-returns-row { grid-template-columns: 1fr 1fr; }
   .order-returns-row .product, .order-returns-row .state, .order-returns-row .note { grid-column: 1 / -1; }
@@ -2546,6 +2565,21 @@ button.order-cost-missing { font: inherit; font-size: inherit; cursor: pointer; 
 .order-edits dd > span { display: inline-block; }
 .order-edits dd.order-edits-lines { flex-direction: column; }
 .order-edits-empty { color: #6b7280; font-style: italic; }
+/* Other stores: what the customer got for returned pieces (refund / other product) and the difference. */
+.shop-return-lines input[type="number"] { width: 72px; }
+.shop-return-settle { flex-basis: 100%; display: grid; gap: 8px; margin: 0; padding: 8px 10px; border: 1px dashed var(--line); border-radius: var(--radius); min-width: 0; }
+.shop-return-settle legend { padding: 0 4px; font-size: .88rem; font-weight: 600; }
+.shop-return-choices { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.shop-return-choices label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.shop-return-swap { display: flex; flex-wrap: wrap; gap: 8px; }
+.shop-return-swap label, .shop-return-via { display: grid; gap: 4px; font-size: .85rem; flex: 1 1 120px; min-width: 0; }
+.shop-return-swap label:first-child { flex-basis: 220px; }
+.shop-return-swap select, .shop-return-swap input, .shop-return-via select { width: 100% !important; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); }
+.shop-return-via { max-width: 380px; }
+.shop-return-diff { margin: 0; font-size: .92rem; }
+.shop-return-diff.plus strong { color: #157a3e; }
+.shop-return-diff.minus strong { color: #b42335; }
+.shop-return-notes { margin: 0; padding: 6px 10px; list-style: none; display: grid; gap: 4px; border-radius: var(--radius); background: #fff8ec; font-size: .88rem; }
 .shop-awaiting { padding: 2px 10px; border-radius: 999px; background: #eef0ff; color: #3d3fa8; font-size: .85rem; font-weight: 600; }
 /* Password field with an eye button (components/password-input.tsx), on every login / password screen. */
 .password-field { position: relative; display: block; }

@@ -1,6 +1,6 @@
 import { readShopBody, requireShopAccess, shopFail, shopJson, storageFailed } from "@/lib/platform/shop-access";
 import { checkOrderEdit, isOrderStatus } from "@/lib/shop-orders";
-import { parseOrderChange } from "@/lib/shop-order-tools";
+import { parseOrderChange, withoutCosts } from "@/lib/shop-order-tools";
 import { changeOrder, getOrder, setAwaitingReply, setOrderStatus, updateOrder, type OrderUpdate } from "@/lib/shop-orders-store";
 import { loadShop } from "@/lib/shop-store";
 import type { ShopProduct } from "@/lib/shop";
@@ -13,7 +13,7 @@ const numberOf = (raw: string) => (/^\d{4,9}$/.test(raw) ? Number(raw) : null);
 
 function answer(result: OrderUpdate | { ok: false; reason: "VAULT" } | { ok: false; reason: "CLOSED" }, products: readonly ShopProduct[]) {
   // Costs stay out of this answer (staff may edit orders); the money screen reads them itself.
-  if (result.ok) return shopJson(200, { success: true, order: { ...result.order, lines: result.order.lines.map((line) => ({ ...line, cost: null })) } });
+  if (result.ok) return shopJson(200, { success: true, order: withoutCosts(result.order) });
   if (result.reason === "NOT_FOUND") return notFound();
   if (result.reason === "VAULT") return shopFail(503, "NOT_READY", "تعذر حفظ بيانات العميل الآن.");
   if (result.reason === "CLOSED") return shopFail(409, "ORDER_CLOSED", "هذه العلامة للطلبات الجديدة أو المؤكدة فقط.");
@@ -48,7 +48,7 @@ export async function PATCH(request: Request, context: Context) {
   if (change) {
     try {
       const { products } = await loadShop(gate.storeId);
-      return answer(await changeOrder(gate.storeId, number, change), products);
+      return answer(await changeOrder(gate.storeId, number, change, products), products);
     } catch {
       return storageFailed("تحديث الطلب");
     }

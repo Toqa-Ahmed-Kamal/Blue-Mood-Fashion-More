@@ -7,7 +7,7 @@ import type { OrderMoney } from "./finance.ts";
 import { SHIPPING_SYSTEM_NOTES, type OldOrder } from "./old-orders.ts";
 import { editRecordProducts, editTotals, type OrderEdit } from "./order-edit.ts";
 import { parseEdits, type OrderEditEntry } from "./order-history.ts";
-import { returnedAmount, type PieceReturn } from "./order-returns.ts";
+import { netReturned, settledDirectly, type PieceReturn } from "./order-returns.ts";
 import type { OrderDetails } from "./order-vault.ts";
 import type { Shipment } from "./shipment.ts";
 import { governorateShippingFee } from "./shipping-rates.ts";
@@ -116,9 +116,9 @@ export function matchesFilter(order: Pick<UnifiedOrder, "status" | "deposit" | "
 export function courierCollection(order: Pick<UnifiedOrder, "total" | "value" | "shippingCost" | "governorate" | "deposit"> & { returns?: PieceReturn[] }) {
   const fee = order.shippingCost === null ? governorateShippingFee(order.governorate) : null;
   // Pieces she gave back come off (value already leaves them out).
-  const total = order.total !== null ? order.total - returnedAmount(order.returns) : fee !== null ? order.value + fee : null;
+  const total = order.total !== null ? order.total - netReturned(order.returns) : fee !== null ? order.value + fee : null;
   return {
-    amount: total === null ? null : Math.max(0, Math.round((total - (order.deposit?.amount ?? 0)) * 100) / 100),
+    amount: total === null ? null : Math.max(0, Math.round((total - (order.deposit?.amount ?? 0) - settledDirectly(order.returns)) * 100) / 100),
     shippingGuessed: order.shippingCost === null && fee !== null,
     shippingFee: order.shippingCost ?? fee,
   };
@@ -200,7 +200,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       products,
       shippingCost: order.shippingCost,
       total: order.total,
-      value: Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - returnedAmount(order.returns)),
+      value: Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - netReturned(order.returns)),
       origin: [order.source, order.campaign].filter(Boolean).join(" · "),
       trafficSource: order.source ?? "",
       campaign: order.campaign ?? "",
@@ -237,7 +237,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       products: order.products.map((product) => ({ modelId: product.modelId, name: product.name, quantity: product.quantity, size: product.size, unitPrice: product.unitPrice })),
       shippingCost: order.shippingCost,
       total: order.total,
-      value: Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - returnedAmount(order.returns)),
+      value: Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - netReturned(order.returns)),
       origin: order.source,
       trafficSource: order.source ?? "",
       campaign: "",
@@ -267,7 +267,7 @@ export function withEdit(order: UnifiedOrder, edit: OrderEdit): UnifiedOrder {
     products: editRecordProducts(edit).map((product) => ({ modelId: product.modelId, name: product.name, quantity: product.quantity, size: product.fit, unitPrice: product.unitPrice })),
     shippingCost: edit.shippingCost,
     total: totals.total,
-    value: Math.max(0, (totals.total ?? totals.subtotal) - returnedAmount(order.returns)),
+    value: Math.max(0, (totals.total ?? totals.subtotal) - netReturned(order.returns)),
     hasCustomer: true,
   };
 }

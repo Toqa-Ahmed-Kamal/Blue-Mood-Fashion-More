@@ -21,7 +21,7 @@
 import { confirmedValueOf, isSaleStatus, type AnalyticsOrder, type CostSnapshot, type OrderStatus } from "./analytics-report.ts";
 import { directSaleMoney, isPersonalTake, type DirectSale } from "./direct-sales.ts";
 import { type OldOrder } from "./old-orders.ts";
-import { keptLines, returnedAmount } from "./order-returns.ts";
+import { keptLines, netReturned, swapLines, type PieceReturn } from "./order-returns.ts";
 import { chargesTotal, companyChargesIn, shipmentMoney, type CompanyCharge } from "./shipment.ts";
 import { catalog, landingPromotion, offerPrice } from "./site-data.ts";
 
@@ -200,7 +200,8 @@ export type FinanceReport = {
 
 export type FinanceStage = { orders: number; pieces: number; sales: number; productsCost: number; netProfit: number };
 
-type OrderLine = { productId: string; quantity: number };
+/** `cost`: a piece taken instead of a returned one carries its own factory cost (saved when it was recorded). */
+type OrderLine = { productId: string; quantity: number; cost?: number | null };
 type Normalized = { orderId: string; source: "site" | "telegram"; day: string; status: OrderStatus; value: number; lines: OrderLine[]; snapshot?: CostSnapshot; charges: number; gain: number };
 
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -209,13 +210,13 @@ const piecesOf = (order: Normalized) => order.lines.reduce((sum, line) => sum + 
 
 /** A site order's sale without the customer's shipping: the pieces' subtotal, or the collected amount less shipping. */
 export function siteGoodsValue(order: AnalyticsOrder) {
-  if (order.confirmedValue === null && order.total === null) return Math.max(0, order.subtotal - returnedAmount(order.returns));
+  if (order.confirmedValue === null && order.total === null) return Math.max(0, order.subtotal - netReturned(order.returns));
   return Math.max(0, confirmedValueOf(order) - (order.shippingCost ?? 0));
 }
 
 /** An imported Telegram order's sale without shipping. */
 export function oldGoodsValue(order: OldOrder) {
-  const back = returnedAmount(order.returns);
+  const back = netReturned(order.returns);
   if (order.total === null) return Math.max(0, order.offerPrice + order.itemsTotal - back);
   return Math.max(0, order.total - (order.shippingCost ?? 0) - back);
 }
@@ -230,6 +231,17 @@ function shippingGainOf(order: AnalyticsOrder | OldOrder, value: number, transfe
   return round(money.extra + money.customerPaid);
 }
 
+/**
+ * Pieces sold by an order: its lines less the pieces she gave back (same lines, so the saved costs line up), then
+ * the pieces she took instead, each with its own saved cost.
+ */
+function soldLines(products: { modelId: string; quantity: number }[], returns: PieceReturn[] | undefined): OrderLine[] {
+  return [
+    ...keptLines(products, returns).map((product) => ({ productId: product.modelId, quantity: product.quantity })),
+    ...swapLines(returns).map((line) => ({ productId: line.modelId, quantity: line.quantity, cost: line.cost })),
+  ];
+}
+
 /** Site orders and imported Telegram orders, each once (a Telegram copy of a site order is the site order). */
 function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: Record<string, number> = {}, ledgerCharges: Record<string, number> = {}): Normalized[] {
   const siteIds = new Set(live.map((order) => order.orderId));
@@ -242,10 +254,10 @@ function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: R
       status: order.status,
       value: siteGoodsValue(order),
       // Pieces she gave back are not sold: same lines (the saved costs line up), fewer pieces.
-      lines: keptLines(order.products, order.returns).map((product) => ({ productId: product.modelId, quantity: product.quantity })),
+      lines: soldLines(order.products, order.returns),
       snapshot: order.costSnapshot,
       charges: round(chargesTotal(order.shipment) + (ledgerCharges[order.orderId] ?? 0)),
-      gain: shippingGainOf(order, Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - returnedAmount(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0),
+      gain: shippingGainOf(order, Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - netReturned(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0),
     })),
     ...old.flatMap((order) => {
       if (siteIds.has(order.orderId) || seenOld.has(order.orderId)) return [];
@@ -256,10 +268,10 @@ function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: R
         day: cairoDay(order.createdAt),
         status: order.status,
         value: oldGoodsValue(order),
-        lines: keptLines(order.products, order.returns).map((product) => ({ productId: product.modelId, quantity: product.quantity })),
+        lines: soldLines(order.products, order.returns),
         snapshot: order.costSnapshot,
         charges: round(chargesTotal(order.shipment) + (ledgerCharges[order.orderId] ?? 0)),
-        gain: shippingGainOf(order, Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - returnedAmount(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0),
+        gain: shippingGainOf(order, Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - netReturned(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0),
       }];
     }),
   ];
@@ -272,7 +284,8 @@ function productsCostOf(order: Normalized, costs: Record<string, ProductCost | u
   let missingLines = 0;
   const missingProducts: string[] = [];
   order.lines.forEach((line, index) => {
-    const saved = order.snapshot?.unitCosts[index];
+    // A piece taken instead of a returned one has its own saved cost (never the order's snapshot by position).
+    const saved = "cost" in line ? line.cost : order.snapshot?.unitCosts[index];
     if (typeof saved === "number") {
       cost += saved * line.quantity;
       return;

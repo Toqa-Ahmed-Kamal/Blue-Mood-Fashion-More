@@ -10,7 +10,7 @@ import type { AnalyticsOrder } from "./analytics-report.ts";
 import { isSaleStatus } from "./analytics-report.ts";
 import { isPersonalTake, type DirectSale } from "./direct-sales.ts";
 import type { OldOrder } from "./old-orders.ts";
-import { backInStock, type PieceReturn } from "./order-returns.ts";
+import { backInStock, swapLines, type PieceReturn } from "./order-returns.ts";
 import { findProduct } from "./site-data.ts";
 
 export const STOCK_MOVE_KINDS = [
@@ -95,6 +95,8 @@ function orderLines(live: AnalyticsOrder[], old: OldOrder[]) {
     }
     // A piece she gave back is in the stock again only from the time it reached us.
     if (isSaleStatus(status)) for (const back of backInStock(returns)) sold.push({ ...back, quantity: -back.quantity });
+    // A piece she took instead left the stock when the exchange was recorded.
+    if (isSaleStatus(status)) for (const swap of swapLines(returns)) sold.push({ productId: swap.modelId, quantity: swap.quantity, at: swap.at });
   };
   for (const order of live) add(order.status, soldTime(order), order.products, order.returns);
   for (const order of old) {

@@ -5,7 +5,7 @@
 //   cost        each line's cost as it was when ordered; lines without a cost are counted and shown
 //   gross       revenue − cost;  net = gross − the period's expenses
 //   returns     pieces given back from a delivered order come off its revenue and cost
-import { returnedAmount, returnedByLine } from "./shop-order-tools.ts";
+import { returnedAmount, returnedByLine, swapAmount } from "./shop-order-tools.ts";
 import type { ShopOrder, ShopOrderStatus } from "./shop-orders.ts";
 import { MAX_PRICE } from "./shop.ts";
 
@@ -89,8 +89,8 @@ export function moneyReport(orders: readonly ReportOrder[], expenses: readonly P
     }
     if (!SOLD.includes(order.status)) continue;
     sold.orders += 1;
-    // Pieces the customer gave back are out of the sale (their price and cost).
-    sold.revenue += order.subtotal - returnedAmount(order);
+    // Pieces the customer gave back are out of the sale (their price and cost); pieces taken instead are in.
+    sold.revenue += order.subtotal - returnedAmount(order) + swapAmount(order);
     sold.delivery += order.shippingFee ?? 0;
     const back = returnedByLine(order);
     for (const line of order.lines) {
@@ -105,6 +105,17 @@ export function moneyReport(orders: readonly ReportOrder[], expenses: readonly P
       entry.pieces += quantity;
       entry.revenue += line.price * quantity;
       products.set(line.productId, entry);
+    }
+    for (const item of order.returns ?? []) {
+      const swap = item.outcome === "exchange" ? item.swap : undefined;
+      if (!swap) continue;
+      sold.pieces += swap.quantity;
+      if (swap.cost === null || swap.cost === undefined) linesWithoutCost += 1;
+      else cost += swap.cost * swap.quantity;
+      const entry = products.get(swap.productId) ?? { productId: swap.productId, name: swap.name, pieces: 0, revenue: 0 };
+      entry.pieces += swap.quantity;
+      entry.revenue += swap.price;
+      products.set(swap.productId, entry);
     }
   }
   const spent = expenses.filter((expense) => inRange(expense.date)).reduce((sum, expense) => sum + expense.amount, 0);

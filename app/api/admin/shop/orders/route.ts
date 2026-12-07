@@ -1,6 +1,7 @@
 import { requireShopAccess, shopCan, shopJson, storageFailed } from "@/lib/platform/shop-access";
 import { isSoldOut, SHOP_GOVERNORATES } from "@/lib/shop";
 import { countNewOrders, listOrders } from "@/lib/shop-orders-store";
+import { withoutCosts } from "@/lib/shop-order-tools";
 import { loadShop } from "@/lib/shop-store";
 
 export const runtime = "nodejs";
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
     // What the edit window needs to add a product to an order (no costs: staff may open orders).
     const choices = products.map((product) => ({ id: product.id, name: product.name, price: product.price, sizes: product.sizes, colors: product.colors, stock: product.stock, soldOut: isSoldOut(product) }));
     // A line's cost is money data: only for members who may see the money.
-    const shown = shopCan(gate.access, "money") ? orders : orders.map((order) => ({ ...order, lines: order.lines.map((line) => ({ ...line, cost: null })) }));
+    const shown = shopCan(gate.access, "money") ? orders : orders.map(withoutCosts);
     return shopJson(200, { success: true, orders: shown, newCount, products: choices, governorates: SHOP_GOVERNORATES });
   } catch {
     return storageFailed("تحميل الطلبات");

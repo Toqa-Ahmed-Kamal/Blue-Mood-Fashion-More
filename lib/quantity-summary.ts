@@ -15,7 +15,7 @@
 //   a photo has image null.
 import type { AnalyticsOrder, CancelReason, Courier, Deposit, OrderStatus } from "./analytics-report.ts";
 import { factorySize, shortSize, sizeFromFit, type OldOrder } from "./old-orders.ts";
-import { keptLines } from "./order-returns.ts";
+import { keptLines, swapLines } from "./order-returns.ts";
 import { findProduct, type CatalogCategory, hasWeightFit } from "./site-data.ts";
 
 export { shortSize };
@@ -112,7 +112,12 @@ export function siteOrderLines({ order, fits }: LiveOrderForSummary): FactoryLin
     // with no saved note is "not recorded"; other categories have no size.
     const recordedSize = fit !== null ? sizeFromFit(fit) : hasWeightFit(product.category as never) && !findProduct(product.modelId) ? SIZE_NOT_RECORDED : "";
     return [line({ orderId: order.orderId, status: order.status, source: "site", productId: product.modelId, name: product.modelId, recordedSize, quantity: product.quantity })];
-  });
+  }).concat(swapSummaryLines(order.orderId, order.status, "site", order.returns));
+}
+
+/** Pieces she took instead of returned ones (no size note: the catalog's own size, if any). */
+function swapSummaryLines(orderId: string, status: OrderStatus, source: "site" | "telegram", returns: Parameters<typeof swapLines>[0]): FactoryLine[] {
+  return swapLines(returns).map((swap) => line({ orderId, status, source, productId: swap.modelId, name: findProduct(swap.modelId)?.name ?? swap.modelId, recordedSize: "", quantity: swap.quantity }));
 }
 
 /** An imported Telegram order's product lines. */
@@ -127,7 +132,7 @@ export function oldOrderLines(order: OldOrder): FactoryLine[] {
     color: product.color,
     quantity: product.quantity,
     image: product.image,
-  }));
+  })).concat(swapSummaryLines(order.orderId, order.status, "telegram", order.returns));
 }
 
 /** What an order filter looks at (status, deposit, shipping steps, cancel reason) — same for both sources. */

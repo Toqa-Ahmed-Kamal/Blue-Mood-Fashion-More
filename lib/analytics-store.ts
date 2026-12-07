@@ -44,7 +44,8 @@ import { snapshotCosts } from "./finance.ts";
 import { productCostsFor } from "./finance-store.ts";
 import { applyEditToSiteOrder, recordSnapshot, siteSnapshot, type OrderEdit } from "./order-edit.ts";
 import { withEdit } from "./order-history.ts";
-import { sanitizeReturns } from "./order-returns.ts";
+import { sanitizeReturns, type PieceReturn } from "./order-returns.ts";
+import { findProduct } from "./site-data.ts";
 import { sanitizeShipment } from "./shipment.ts";
 import { openOrderDetails, sealOrderDetails, type OrderDetails } from "./order-vault.ts";
 import { redisPipeline } from "./redis.ts";
@@ -458,6 +459,17 @@ export async function setOrderDeposit(storeId: StoreId, orderId: string, amount:
   return result === "OK" ? updated : null;
 }
 
+/** Pieces taken instead of returned ones get today's factory cost the first time they are saved (kept after). */
+export async function withSwapCosts(storeId: StoreId, returns: PieceReturn[]): Promise<PieceReturn[]> {
+  const ids = returns.flatMap((item) => (item.swap && item.swap.cost === null ? [item.swap.modelId] : []));
+  if (ids.length === 0) return returns;
+  const costs = await productCostsFor(storeId, ids);
+  return returns.map((item) => {
+    const cost = item.swap && item.swap.cost === null ? costs[item.swap.modelId]?.cost : undefined;
+    return item.swap && typeof cost === "number" ? { ...item, swap: { ...item.swap, cost } } : item;
+  });
+}
+
 /**
  * Saves the pieces she gave back (the full list; [] removes them all). Only for a confirmed or received order.
  * "not_sold" for any other order; { error } when the list does not fit the order's pieces.
@@ -467,8 +479,9 @@ export async function setOrderReturns(storeId: StoreId, orderId: string, raw: un
   if (typeof stored !== "string") return null;
   const order = JSON.parse(stored) as AnalyticsOrder;
   if (!isSaleStatus(order.status)) return "not_sold";
-  const checked = sanitizeReturns(raw, order.products, order.returns);
+  const checked = sanitizeReturns(raw, order.products, order.returns, undefined, undefined, (id) => Boolean(findProduct(id)));
   if ("error" in checked) return checked;
+  checked.returns = await withSwapCosts(storeId, checked.returns);
   const { returns: _previous, ...rest } = order;
   void _previous;
   const updated: AnalyticsOrder = checked.returns.length ? { ...rest, returns: checked.returns } : rest;

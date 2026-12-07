@@ -9,7 +9,7 @@ import { isSaleStatus, type AnalyticsOrder, type OrderStatus } from "./analytics
 import { isPersonalTake, type DirectSale } from "./direct-sales.ts";
 import type { StockMove, StockRow } from "./inventory.ts";
 import type { OldOrder } from "./old-orders.ts";
-import { keptLines, type PieceReturn } from "./order-returns.ts";
+import { keptLines, swapLines, type PieceReturn } from "./order-returns.ts";
 import { categoryInfo, categoryOrder, findProduct, type CatalogCategory } from "./site-data.ts";
 
 export type PieceProductRow = {
@@ -64,6 +64,11 @@ export type PiecesReport = {
 type Line = { productId: string; quantity: number };
 /** `back`: pieces she gave back from a sold order (`home`: already back in the stock). */
 type Order = { orderId: string; day: string; status: OrderStatus; handed: boolean; lines: Line[]; back: (Line & { home: boolean })[] };
+/** The order's pieces less those she gave back, plus those she took instead. */
+const soldPieces = (products: { modelId: string; quantity: number }[], returns: PieceReturn[] | undefined): Line[] => [
+  ...keptLines(products, returns).map((line) => ({ productId: line.modelId, quantity: line.quantity })),
+  ...swapLines(returns).map((line) => ({ productId: line.modelId, quantity: line.quantity })),
+];
 const backOf = (status: OrderStatus, returns: PieceReturn[] | undefined) =>
   isSaleStatus(status) ? (returns ?? []).map((item) => ({ productId: item.modelId, quantity: item.quantity, home: item.state === "in_stock" })) : [];
 
@@ -71,12 +76,12 @@ const isDay = (value: unknown): value is string => typeof value === "string" && 
 const cairoDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(iso));
 
 function ordersOnce(live: AnalyticsOrder[], old: OldOrder[]): Order[] {
-  const orders: Order[] = live.map((order) => ({ orderId: order.orderId, day: order.day, status: order.status, handed: Boolean(order.courier?.handedAt), lines: keptLines(order.products, order.returns).map((line) => ({ productId: line.modelId, quantity: line.quantity })), back: backOf(order.status, order.returns) }));
+  const orders: Order[] = live.map((order) => ({ orderId: order.orderId, day: order.day, status: order.status, handed: Boolean(order.courier?.handedAt), lines: soldPieces(order.products, order.returns), back: backOf(order.status, order.returns) }));
   const seen = new Set(orders.map((order) => order.orderId));
   for (const order of old) {
     if (seen.has(order.orderId)) continue;
     seen.add(order.orderId);
-    orders.push({ orderId: order.orderId, day: cairoDay(order.createdAt), status: order.status, handed: Boolean(order.courier?.handedAt), lines: keptLines(order.products, order.returns).map((line) => ({ productId: line.modelId, quantity: line.quantity })), back: backOf(order.status, order.returns) });
+    orders.push({ orderId: order.orderId, day: cairoDay(order.createdAt), status: order.status, handed: Boolean(order.courier?.handedAt), lines: soldPieces(order.products, order.returns), back: backOf(order.status, order.returns) });
   }
   return orders;
 }

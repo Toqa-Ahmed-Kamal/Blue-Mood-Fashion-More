@@ -15,7 +15,7 @@ import { CANCEL_REASONS, isCancelReason, type CancelReason, type CourierStep, ty
 import { confirmationMessage, orderMessage, unavailableMessage, weightMessage, whatsappChatUrl } from "@/lib/customer-whatsapp";
 import { formatEGP } from "@/lib/format";
 import { bmInvoice } from "@/lib/order-invoice-data";
-import { returnedAmount } from "@/lib/order-returns";
+import { netReturned, returnedAmount, swapValue } from "@/lib/order-returns";
 import { chargesTotal, knownCompanies } from "@/lib/shipment";
 import { productImage } from "@/lib/quantity-summary";
 import { findProduct, offerPieceCount, hasWeightFit } from "@/lib/site-data";
@@ -447,7 +447,7 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
           onSaved={(returns) => {
             setReturningId(null);
             // Shown at once; the reload brings the order's new value and profit.
-            setOrders((current) => current?.map((item) => (item.orderId === returning.orderId ? { ...item, value: Math.max(0, item.value + returnedAmount(item.returns) - returnedAmount(returns)), returns } : item)) ?? null);
+            setOrders((current) => current?.map((item) => (item.orderId === returning.orderId ? { ...item, value: Math.max(0, item.value + netReturned(item.returns) - netReturned(returns)), returns } : item)) ?? null);
             reload();
           }}
         />
@@ -609,7 +609,7 @@ function CourierCopyButton({ order }: { order: UnifiedOrder }) {
 function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onAwaiting, onCancelReason, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onCosts?: () => void; onAwaiting: (on: boolean) => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const chat = (text: string) => (order.phone ? whatsappChatUrl(order.phone, text) : null);
-  const remaining = order.deposit && order.total !== null ? Math.max(0, order.total - returnedAmount(order.returns) - order.deposit.amount) : null;
+  const remaining = order.deposit && order.total !== null ? Math.max(0, order.total - netReturned(order.returns) - order.deposit.amount) : null;
   const packed = Boolean(order.courier?.packedAt);
   const notified = Boolean(order.courier?.notifiedAt);
   const handed = Boolean(order.courier?.handedAt);
@@ -626,6 +626,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
     });
   })();
   const back = returnedAmount(order.returns);
+  const swapped = swapValue(order.returns);
   const [invoice, setInvoice] = useState(false);
   return (
     <article className={`admin-order status-${order.status}`}>
@@ -714,7 +715,8 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
             <div><dt>الشحن</dt><dd>{order.shippingCost === null ? "لسه هيتأكد" : formatEGP(order.shippingCost)}</dd></div>
             <div className="grand"><dt>الإجمالي</dt><dd>{order.total === null ? `${formatEGP(order.value)} + الشحن` : formatEGP(order.total)}</dd></div>
             {order.returns.length > 0 && <div><dt>قطع رجعت</dt><dd>− {formatEGP(back)}</dd></div>}
-            {order.returns.length > 0 && order.total !== null && <div className="grand"><dt>بعد المرتجع</dt><dd>{formatEGP(Math.max(0, order.total - back))}</dd></div>}
+            {swapped > 0 && <div><dt>قطع خدتها بدلها</dt><dd>+ {formatEGP(swapped)}</dd></div>}
+            {order.returns.length > 0 && order.total !== null && <div className="grand"><dt>بعد المرتجع</dt><dd>{formatEGP(Math.max(0, order.total - back + swapped))}</dd></div>}
             {order.deposit && <div><dt>ديبوزيت مدفوع</dt><dd>− {formatEGP(order.deposit.amount)}</dd></div>}
             {remaining !== null && <div className="grand"><dt>الباقي عند الاستلام</dt><dd>{formatEGP(remaining)}</dd></div>}
           </dl>

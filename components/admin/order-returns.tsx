@@ -6,7 +6,8 @@ import { Plus, Trash2, Undo2, X } from "lucide-react";
 
 import type { UnifiedOrder } from "@/lib/all-orders";
 import { formatEGP } from "@/lib/format";
-import { RETURN_STATES, isReturnState, returnStateLabel, returnedAmount, returnedByModel, returnedPieces, type PieceReturn, type ReturnState } from "@/lib/order-returns";
+import { RETURN_OUTCOMES, RETURN_STATES, RETURN_VIAS, isReturnOutcome, isReturnState, isReturnVia, netReturned, returnDifference, returnStateLabel, returnedAmount, returnedByModel, returnedPieces, swapLines, type PieceReturn, type ReturnOutcome, type ReturnState, type ReturnVia } from "@/lib/order-returns";
+import { catalog, categoryInfo, categoryOrder, findProduct, priceOf } from "@/lib/site-data";
 
 const cairoTime = (iso: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Cairo", dateStyle: "short", timeStyle: "short" }) : "—");
 const piecesText = (count: number) => (count === 1 ? "قطعة" : count === 2 ? "قطعتين" : `${count} قطع`);
@@ -27,10 +28,11 @@ export function ReturnsBox({ order }: { order: UnifiedOrder }) {
   const ordered = order.products.reduce((sum, line) => sum + line.quantity, 0);
   const back = returnedPieces(order.returns);
   const names = orderedPieces(order);
+  const swappedPieces = swapLines(order.returns).reduce((sum, line) => sum + line.quantity, 0);
   return (
     <section className="order-returns" aria-label="قطع رجعت">
       <h4><Undo2 size={15} aria-hidden="true" /> مرتجع جزئي</h4>
-      <p className="order-returns-story">طلبت {piecesText(ordered)} · خدت {piecesText(Math.max(0, ordered - back))} · رجّعت {piecesText(back)}</p>
+      <p className="order-returns-story">طلبت {piecesText(ordered)} · خدت {piecesText(Math.max(0, ordered - back))} · رجّعت {piecesText(back)}{swappedPieces > 0 && <> · خدت بدلها {piecesText(swappedPieces)}</>}</p>
       <ul>
         {order.returns.map((item) => (
           <li key={item.id} className={`state-${item.state}`}>
@@ -39,6 +41,7 @@ export function ReturnsBox({ order }: { order: UnifiedOrder }) {
             <span className={`order-return-state ${item.state}`} title={`من ${cairoTime(item.stateAt)}`}>{returnStateLabel(item.state, true)}</span>
             <span className="price">− {formatEGP(item.amount)}</span>
             <small className="admin-muted">اتسجل {cairoTime(item.at)}{item.note && ` · ${item.note}`}</small>
+            <ReturnOutcomeNote item={item} />
           </li>
         ))}
       </ul>
@@ -46,7 +49,34 @@ export function ReturnsBox({ order }: { order: UnifiedOrder }) {
   );
 }
 
-type Draft = { key: number; id: string; modelId: string; quantity: string; amount: string; state: ReturnState; note: string; auto: boolean };
+/** What she got for the piece (refund / another piece) and the money difference, with who handled it. */
+function ReturnOutcomeNote({ item }: { item: PieceReturn }) {
+  const difference = returnDifference(item);
+  const via = item.via === "me" ? "انتي مباشرة" : "عن طريق شركة الشحن";
+  const money = difference > 0 ? <>العميلة دفعت فرق <strong className="admin-positive">{formatEGP(difference)}</strong></> : difference < 0 ? <>رجعلها <strong className="admin-negative">{formatEGP(-difference)}</strong></> : <>من غير فرق فلوس</>;
+  return (
+    <p className="order-return-outcome">
+      {item.outcome === "exchange" && item.swap
+        ? <>استبدلتها بـ <strong>{findProduct(item.swap.modelId)?.name ?? item.swap.modelId}</strong> × {item.swap.quantity} ({formatEGP(item.swap.price)}) · </>
+        : <>رجّعتلها فلوسها · </>}
+      {money}{difference !== 0 && <> · {via}</>}
+    </p>
+  );
+}
+
+type Draft = { key: number; id: string; modelId: string; quantity: string; amount: string; state: ReturnState; note: string; auto: boolean; outcome: ReturnOutcome; via: ReturnVia; swapModel: string; swapQuantity: string; swapPrice: string; swapAuto: boolean };
+
+const swapPriceOf = (modelId: string, quantity: string) => {
+  const product = findProduct(modelId);
+  const price = product ? priceOf(product) : null;
+  const count = Number(quantity);
+  return price === null || !Number.isInteger(count) ? "" : String(price * count);
+};
+const draftDifference = (row: Pick<Draft, "outcome" | "amount" | "swapPrice">) => {
+  const amount = row.amount.trim() === "" ? 0 : Number(row.amount);
+  const price = row.swapPrice.trim() === "" ? 0 : Number(row.swapPrice);
+  return row.outcome === "exchange" ? price - amount : -amount;
+};
 
 /**
  * "قطع رجعت": she received the order and gave some pieces back. The order keeps all its pieces; these are
@@ -66,10 +96,10 @@ export function ReturnsDialog({ order, onClose, onSaved }: { order: UnifiedOrder
   };
   const blank = (key: number): Draft => {
     const modelId = choices.length === 1 ? choices[0][0] : "";
-    return { key, id: "", modelId, quantity: "1", amount: autoAmount(modelId, "1"), state: "with_customer", note: "", auto: true };
+    return { key, id: "", modelId, quantity: "1", amount: autoAmount(modelId, "1"), state: "with_customer", note: "", auto: true, outcome: "refund", via: "me", swapModel: "", swapQuantity: "1", swapPrice: "", swapAuto: true };
   };
   const [rows, setRows] = useState<Draft[]>(() => order.returns.length
-    ? order.returns.map((item, index) => ({ key: index, id: item.id, modelId: item.modelId, quantity: String(item.quantity), amount: String(item.amount), state: item.state, note: item.note, auto: false }))
+    ? order.returns.map((item, index) => ({ key: index, id: item.id, modelId: item.modelId, quantity: String(item.quantity), amount: String(item.amount), state: item.state, note: item.note, auto: false, outcome: item.outcome ?? "refund", via: item.via ?? "courier", swapModel: item.swap?.modelId ?? "", swapQuantity: String(item.swap?.quantity ?? 1), swapPrice: item.swap ? String(item.swap.price) : "", swapAuto: !item.swap }))
     : [blank(0)]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -83,15 +113,22 @@ export function ReturnsDialog({ order, onClose, onSaved }: { order: UnifiedOrder
     if (row.key !== key) return row;
     const next = { ...row, ...change };
     if (next.auto && ("modelId" in change || "quantity" in change)) next.amount = autoAmount(next.modelId, next.quantity);
+    if (next.swapAuto && ("swapModel" in change || "swapQuantity" in change)) next.swapPrice = swapPriceOf(next.swapModel, next.swapQuantity);
     return next;
   })); };
 
-  const list = rows.map((row) => ({ id: row.id || undefined, modelId: row.modelId, quantity: Number(row.quantity), amount: row.amount.trim() === "" ? 0 : Number(row.amount), state: row.state, note: row.note }));
+  const list = rows.map((row) => ({
+    id: row.id || undefined, modelId: row.modelId, quantity: Number(row.quantity), amount: row.amount.trim() === "" ? 0 : Number(row.amount), state: row.state, note: row.note,
+    outcome: row.outcome, via: row.via,
+    ...(row.outcome === "exchange" ? { swap: { modelId: row.swapModel, quantity: Number(row.swapQuantity), price: row.swapPrice.trim() === "" ? null : Number(row.swapPrice) } } : {}),
+  }));
   const back = returnedByModel(list.map((item) => ({ ...item, quantity: Number.isInteger(item.quantity) ? item.quantity : 0 })) as PieceReturn[]);
   const ordered = order.products.reduce((sum, line) => sum + line.quantity, 0);
   const backCount = [...back.values()].reduce((sum, count) => sum + count, 0);
   const amount = returnedAmount(list.map((item) => ({ ...item, amount: Number.isFinite(item.amount) ? item.amount : 0 })) as PieceReturn[]);
-  const before = Math.max(0, order.value + returnedAmount(order.returns));
+  const swapped = list.reduce((sum, item) => sum + ("swap" in item && item.swap && Number.isFinite(item.swap.price) ? Number(item.swap.price) : 0), 0);
+  const before = Math.max(0, order.value + netReturned(order.returns));
+  const difference = rows.reduce((sum, row) => sum + (Number.isFinite(draftDifference(row)) ? draftDifference(row) : 0), 0);
   const tooMany = [...back.entries()].find(([modelId, count]) => count > (pieces.get(modelId)?.quantity ?? 0));
 
   async function save() {
@@ -99,6 +136,8 @@ export function ReturnsDialog({ order, onClose, onSaved }: { order: UnifiedOrder
     if (list.some((item) => !Number.isInteger(item.quantity) || item.quantity < 1)) return setError("عدد القطع لازم يبقى ١ أو أكتر.");
     if (tooMany) return setError(`${pieces.get(tooMany[0])?.name ?? "القطعة"}: اللي رجع أكتر من اللي في الأوردر.`);
     if (list.some((item) => !Number.isFinite(item.amount) || item.amount < 0)) return setError("المبلغ اللي هيتخصم لازم يبقى رقم صفر أو أكتر.");
+    if (rows.some((row) => row.outcome === "exchange" && !row.swapModel)) return setError("اختاري القطعة اللي خدتها بدلها.");
+    if (rows.some((row) => row.outcome === "exchange" && (row.swapPrice.trim() === "" || !(Number(row.swapPrice) >= 0)))) return setError("اكتبي سعر القطعة اللي خدتها بدلها.");
     setSaving(true);
     setError("");
     try {
@@ -127,7 +166,7 @@ export function ReturnsDialog({ order, onClose, onSaved }: { order: UnifiedOrder
         <header className="admin-dialog-head">
           <div>
             <h2 id="order-returns-title">قطع رجعت <span dir="ltr" className="mono">{order.orderId}</span></h2>
-            <p className="admin-muted">القطع دي هتفضل مكتوبة في الأوردر (علشان تبقى عارفة طلبت إيه من الأول)، بس مش هتتحسب في البيع ولا المكسب، وترجع المخزن لما تختاري &quot;وصلتنا ورجعت المخزن&quot;.</p>
+            <p className="admin-muted">القطع دي هتفضل مكتوبة في الأوردر (علشان تبقى عارفة طلبت إيه من الأول)، بس مش هتتحسب في البيع ولا المكسب، وترجع المخزن لما تختاري &quot;وصلتنا ورجعت المخزن&quot;. لو استبدلتها بقطعة تانية، القطعة الجديدة بتتحسب بيع وتتخصم من المخزن، والفرق بيتحسب بالزيادة أو بالنقصان.</p>
           </div>
           <button type="button" className="admin-icon-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button>
         </header>
@@ -180,6 +219,55 @@ export function ReturnsDialog({ order, onClose, onSaved }: { order: UnifiedOrder
                     <input value={row.note} maxLength={200} placeholder="مثلاً: المقاس صغير" onChange={(event) => setRow(row.key, { note: event.target.value })} />
                   </label>
                   <button type="button" className="admin-icon-btn danger" onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))} aria-label={`امسحي القطعة ${index + 1} من المرتجع`}><Trash2 size={16} /></button>
+                  <fieldset className="order-return-settle wide">
+                    <legend>خدت إيه بدلها؟</legend>
+                    <div className="order-return-choices">
+                      {RETURN_OUTCOMES.map((item) => (
+                        <label key={item.id}><input type="radio" name={`outcome-${row.key}`} checked={row.outcome === item.id} onChange={() => { if (isReturnOutcome(item.id)) setRow(row.key, { outcome: item.id }); }} /> {item.label}</label>
+                      ))}
+                    </div>
+                    {row.outcome === "exchange" && (
+                      <div className="order-return-swap">
+                        <label className="admin-field product">
+                          <span>القطعة اللي خدتها بدلها</span>
+                          <select value={row.swapModel} onChange={(event) => setRow(row.key, { swapModel: event.target.value })}>
+                            <option value="">— اختاري من منتجات الموقع —</option>
+                            {categoryOrder.map((category) => (
+                              <optgroup key={category} label={categoryInfo[category].label}>
+                                {catalog.filter((item) => item.category === category && (!item.hidden || item.id === row.swapModel)).map((item) => {
+                                  const price = priceOf(item);
+                                  return <option key={item.id} value={item.id}>{item.name} — {price === null ? "ضمن العروض" : formatEGP(price)}</option>;
+                                })}
+                              </optgroup>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="admin-field qty">
+                          <span>العدد</span>
+                          <input type="number" inputMode="numeric" min={1} max={20} value={row.swapQuantity} onChange={(event) => setRow(row.key, { swapQuantity: event.target.value })} />
+                        </label>
+                        <label className="admin-field price">
+                          <span>سعرها (ج.م)</span>
+                          <input type="number" inputMode="decimal" min={0} value={row.swapPrice} placeholder="اكتبي السعر" onChange={(event) => setRow(row.key, { swapPrice: event.target.value, swapAuto: false })} />
+                        </label>
+                      </div>
+                    )}
+                    {(() => {
+                      const value = draftDifference(row);
+                      if (!Number.isFinite(value) || value === 0) return row.outcome === "exchange" && row.swapModel ? <p className="order-return-diff">نفس السعر: مفيش فرق فلوس.</p> : null;
+                      return (
+                        <>
+                          <p className={`order-return-diff ${value > 0 ? "plus" : "minus"}`}>{value > 0 ? <>العميلة هتدفع فرق <strong>{formatEGP(value)}</strong></> : <>هترجّعي للعميلة <strong>{formatEGP(-value)}</strong></>}</p>
+                          <label className="admin-field via">
+                            <span>{value > 0 ? "الفرق اتدفع لمين؟" : "الفلوس رجعتلها عن طريق مين؟"}</span>
+                            <select value={row.via} onChange={(event) => { if (isReturnVia(event.target.value)) setRow(row.key, { via: event.target.value }); }}>
+                              {RETURN_VIAS.map((item) => <option key={item.id} value={item.id}>{item.id === "me" ? (value > 0 ? "ليا أنا مباشرة (كاش / تحويل)" : item.label) : value > 0 ? "لشركة الشحن (حصّلته مع المندوب)" : "شركة الشحن (المندوب رجّعهالها / خصمها من التحصيل)"}</option>)}
+                            </select>
+                          </label>
+                        </>
+                      );
+                    })()}
+                  </fieldset>
                   {row.modelId && pieces.get(row.modelId)?.unitPrice === null && row.amount.trim() === "" && (
                     <p className="admin-flag warn wide">القطعة دي من العرض ومالهاش سعر لوحدها: اكتبي المبلغ اللي اتخصم من العميلة (أو صفر لو دفعت العرض كامل).</p>
                   )}
@@ -192,7 +280,9 @@ export function ReturnsDialog({ order, onClose, onSaved }: { order: UnifiedOrder
               <div><dt>رجّعت</dt><dd>{piecesText(backCount)}</dd></div>
               <div><dt>قيمة الأوردر قبل المرتجع</dt><dd>{formatEGP(before)}</dd></div>
               <div><dt>هيتخصم</dt><dd>− {formatEGP(amount)}</dd></div>
-              <div className="grand"><dt>قيمة الأوردر بعد المرتجع</dt><dd>{formatEGP(Math.max(0, before - amount))}</dd></div>
+              {swapped > 0 && <div><dt>قطع خدتها بدلها</dt><dd>+ {formatEGP(swapped)}</dd></div>}
+              <div className="grand"><dt>قيمة الأوردر بعد المرتجع</dt><dd>{formatEGP(Math.max(0, before - amount + swapped))}</dd></div>
+              {difference !== 0 && <div className="grand"><dt>{difference > 0 ? "العميلة تدفع فرق" : "يرجع للعميلة"}</dt><dd>{formatEGP(Math.abs(difference))}</dd></div>}
             </dl>
           </section>
         </div>

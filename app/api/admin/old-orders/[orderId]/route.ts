@@ -1,7 +1,7 @@
 import { isSameOrigin } from "@/lib/admin-auth";
 import { requireDashboardAccess } from "@/lib/admin-users";
 import { applyCourierStep, canAwaitReply, isSaleStatus, parseAwaitingReply, parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
-import { isOrderStatus } from "@/lib/analytics-store";
+import { isOrderStatus, withSwapCosts } from "@/lib/analytics-store";
 import { OLD_ORDER_ID_PATTERN, sanitizeOldOrder } from "@/lib/old-orders";
 import { VaultNotConfiguredError, deleteOldOrder, loadOldOrder, updateOldOrder } from "@/lib/old-orders-store";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
@@ -9,6 +9,7 @@ import { snapshotCosts } from "@/lib/finance";
 import { applyEditToOldOrder, oldOrderSnapshot, sanitizeOrderEdit } from "@/lib/order-edit";
 import { withEdit } from "@/lib/order-history";
 import { sanitizeReturns } from "@/lib/order-returns";
+import { findProduct } from "@/lib/site-data";
 import { sanitizeShipment } from "@/lib/shipment";
 import { productCostsFor } from "@/lib/finance-store";
 import { isOrderVaultConfigured } from "@/lib/order-vault";
@@ -112,9 +113,10 @@ export async function PATCH(request: Request, context: Context) {
     let returns = current.returns;
     if (body.returns !== undefined) {
       if (!isSaleStatus(next.status)) return json(409, { success: false, error: { code: "NOT_SOLD", message: "المرتجع بيتسجل للأوردر المؤكد أو اللي اتسلم بس." } });
-      const checkedReturns = sanitizeReturns(body.returns, next.products, current.returns, now);
+      await ensureCustomProducts(storeOf(request));
+      const checkedReturns = sanitizeReturns(body.returns, next.products, current.returns, now, undefined, (id) => Boolean(findProduct(id)));
       if ("error" in checkedReturns) return json(400, { success: false, error: { code: "INVALID_RETURNS", message: checkedReturns.error } });
-      returns = checkedReturns.returns.length ? checkedReturns.returns : undefined;
+      returns = checkedReturns.returns.length ? await withSwapCosts(storeOf(request), checkedReturns.returns) : undefined;
     }
     // Shipping company box: kept through edits; changed only by { shipment: {...} | null }.
     let shipment = current.shipment;
