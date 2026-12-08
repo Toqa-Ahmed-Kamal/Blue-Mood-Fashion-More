@@ -267,3 +267,35 @@ test("the customer paid me (cancelled order): outside the company's account, a g
   assert.equal(withPaid.totals.netProfit, without.totals.netProfit + 70);
   assert.equal(withPaid.totals.netProfit, -20);
 });
+
+test("the company already took a returned order's charges: ticked = nothing left, never taken twice, profit unchanged", () => {
+  // Kept when not sent (the couriers page saves the box without it), cleared when sent false.
+  const ticked = sanitizeShipment({ company: "بوسطة", charges: [{ kind: "return", amount: 35 }], collected: null, chargesTaken: true }, undefined, NOW, makeId).shipment;
+  assert.equal(ticked.chargesTaken, true);
+  assert.equal(sanitizeShipment({ company: "بوسطة", charges: ticked.charges, collected: null }, ticked, NOW, makeId).shipment.chargesTaken, true);
+  assert.equal(sanitizeShipment({ company: "بوسطة", charges: ticked.charges, collected: null, chargesTaken: false }, ticked, NOW, makeId).shipment.chargesTaken, undefined);
+
+  const order = (extra) => row(site("BM-AAAAAAAAAAAAAAAAAAA3", "returned", { shipment: box({ charges: [charge("return", 35)], customerPaid: 80, ...extra }) }));
+  const open = shipmentMoney(order({}));
+  assert.equal(open.remaining, -35);
+  assert.equal(open.taken, 0);
+  const taken = shipmentMoney(order({ chargesTaken: true }));
+  assert.equal(taken.owed, -35);
+  assert.equal(taken.taken, 35);
+  assert.equal(taken.remaining, 0);
+  // Already closed by a transfer's "due" deduction: the tick takes nothing more.
+  const viaTransfer = shipmentMoney({ ...order({ chargesTaken: true }), transferred: -35 });
+  assert.equal(viaTransfer.taken, 0);
+  assert.equal(viaTransfer.remaining, 0);
+  // A delivered order: the tick does nothing (its charges come off the collection anyway).
+  const delivered = shipmentMoney(row(site("BM-AAAAAAAAAAAAAAAAAAA1", "delivered", { shipment: box({ charges: [charge("weight", 20)], chargesTaken: true }) })));
+  assert.equal(delivered.taken, 0);
+  assert.equal(delivered.remaining, 680);
+
+  const [before] = companyTotals([order({})]);
+  const [after] = companyTotals([order({ chargesTaken: true })]);
+  assert.equal(before.remaining, -35);
+  assert.equal(after.remaining, 0);
+  assert.equal(after.openOrders, 0);
+  assert.equal(after.collected, -35);
+});

@@ -10,8 +10,9 @@ import { CHARGE_KINDS, COMPANY_CHARGE_KINDS, NEW_DEDUCTION_KINDS, SHIP_STAGES, c
 
 const cairoTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Cairo", dateStyle: "short", timeStyle: "short" }) : "—");
 const companyName = (company: string) => company || "من غير شركة";
-/** Below zero the store owes the company (a returned order's charges): said in words, not with a minus sign. */
-const owedText = (amount: number) => (amount < -0.005 ? `عليكي ${formatEGP(-amount)}` : formatEGP(amount));
+/** Below zero the company takes it back from a coming transfer (a returned order's charges): said in words, not with a minus sign. */
+const owedText = (amount: number) => (amount < -0.005 ? `الشركة تخصم ${formatEGP(-amount)}` : formatEGP(amount));
+const takenText = (amount: number) => `الشركة خصمت ${formatEGP(amount)} ✓`;
 /**
  * What is left: positive = still to come in; below zero = either the store owes the company (nothing owed to it,
  * a returned order's charges) or more came in than owed — the gain from the shipping difference, counted as profit.
@@ -21,7 +22,7 @@ const leftText = (value: { owed: number | null; remaining: number | null; extra?
   if (left >= -0.005) return formatEGP(left);
   if ((value.extra ?? 0) > 0) return `مكسب من فرق الشحن ${formatEGP(-left)}`;
   // A returned / cancelled order's charges (old wording), or money paid for it that goes back to the company.
-  return (value.owed ?? 0) < 0 ? `عليكي ${formatEGP(-left)}` : `مستحق للشركة ${formatEGP(-left)}`;
+  return (value.owed ?? 0) < 0 ? `الشركة هتخصم ${formatEGP(-left)}` : `مستحق للشركة ${formatEGP(-left)}`;
 };
 /**
  * A company's total left (gains already taken out, see companyTotals): below zero means its own charges, or a returned
@@ -66,12 +67,13 @@ function ShipmentMoneyLine({ value, collectedAt }: { value: ReturnType<typeof sh
   }
   const done = value.remaining !== null && (Math.abs(value.remaining) < 0.01 || value.extra > 0);
   if (value.self && value.owed === 0) return <p className="order-shipment-money">مفيش تحصيل؛ المصاريف اتخصمت من المكسب.</p>;
-  if (value.owed < 0 && !value.collected) return <p className="order-shipment-money open">مفيش تحصيل، وعليكي ليها <strong>{formatEGP(-value.owed)}</strong> (بتتخصم من تحويل جاي).</p>;
+  if (value.taken > 0) return <p className="order-shipment-money done">مفيش تحصيل · <strong className="admin-positive">{takenText(value.taken)}</strong></p>;
+  if (value.owed < 0 && !value.collected) return <p className="order-shipment-money open">مفيش تحصيل، و<strong>الشركة هتخصم {formatEGP(-value.owed)}</strong> من تحويل جاي.</p>;
   // Paid for, then returned or cancelled: the money goes back to the company (not a gain).
   if (value.stage !== "delivered" && (value.collected ?? 0) > 0) return <p className="order-shipment-money open">اتحصّل <strong>{formatEGP(value.collected ?? 0)}</strong> قبل ما {value.stage === "returned" ? "يرجع" : "يتلغي"} · مستحق للشركة <strong>{formatEGP(-(value.remaining ?? 0))}</strong> (بيتخصم من تحويل جاي).</p>;
   return (
     <p className={`order-shipment-money${done ? " done" : " open"}`}>
-      {value.owed < 0 ? "عليكي ليها" : value.self ? "المفروض يتحصّل" : "المفروض تحوّلك"} <strong>{formatEGP(Math.abs(value.owed))}</strong>
+      {value.owed < 0 ? "الشركة هتخصم" : value.self ? "المفروض يتحصّل" : "المفروض تحوّلك"} <strong>{formatEGP(Math.abs(value.owed))}</strong>
       {" · "}حصّلتي <strong>{formatEGP(value.collected ?? 0)}</strong>{value.collected !== null && <small className="admin-muted"> ({cairoTime(collectedAt)})</small>}
       {" · "}{done ? <strong className="admin-positive">خلصت ✓</strong> : <>فاضل <strong>{leftText(value)}</strong></>}
       {value.extra > 0 && <>{" · "}<strong className="admin-positive">{gainText(value.extra)}</strong></>}
@@ -132,6 +134,7 @@ export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney =
   const [self, setSelf] = useState(current?.self === true);
   const [collected, setCollected] = useState(current?.collected === null || current?.collected === undefined ? "" : String(current.collected));
   const [customerPaid, setCustomerPaid] = useState(current?.customerPaid ? String(current.customerPaid) : "");
+  const [chargesTaken, setChargesTaken] = useState(current?.chargesTaken === true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -151,7 +154,7 @@ export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney =
   const others = companies.filter((name) => !saved?.some((item) => sameCompany(item.name, name))).slice(0, 6);
 
   const list = charges.map((row) => ({ id: row.id || undefined, kind: row.kind, amount: Number(row.amount), note: row.note }));
-  const draft: Shipment = { company: company.trim(), tracking: tracking.trim(), charges: list.map((item, index) => ({ id: item.id ?? `new${index}`, kind: item.kind, amount: Number.isFinite(item.amount) ? item.amount : 0, note: item.note, at: "" })), collected: collected.trim() === "" || !Number.isFinite(Number(collected)) ? null : Number(collected), collectedAt: null, self, ...(Number(customerPaid) > 0 ? { customerPaid: Number(customerPaid) } : {}) };
+  const draft: Shipment = { company: company.trim(), tracking: tracking.trim(), charges: list.map((item, index) => ({ id: item.id ?? `new${index}`, kind: item.kind, amount: Number.isFinite(item.amount) ? item.amount : 0, note: item.note, at: "" })), collected: collected.trim() === "" || !Number.isFinite(Number(collected)) ? null : Number(collected), collectedAt: null, self, ...(Number(customerPaid) > 0 ? { customerPaid: Number(customerPaid) } : {}), ...(chargesTaken ? { chargesTaken: true } : {}) };
   const value = shipmentMoney({ ...order, shipment: draft });
   const setCharge = (key: number, change: Partial<ChargeDraft>) => { setError(""); setCharges((rows) => rows.map((row) => (row.key === key ? { ...row, ...change } : row))); };
 
@@ -162,7 +165,7 @@ export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney =
     setSaving(true);
     setError("");
     try {
-      const result = await saveShipment(order, { company: company.trim(), tracking: tracking.trim(), charges: list, collected: collected.trim() === "" ? null : Number(collected), self, customerPaid: customerPaid.trim() === "" ? null : Number(customerPaid) });
+      const result = await saveShipment(order, { company: company.trim(), tracking: tracking.trim(), charges: list, collected: collected.trim() === "" ? null : Number(collected), self, customerPaid: customerPaid.trim() === "" ? null : Number(customerPaid), chargesTaken });
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
       onSaved(result.shipment);
@@ -260,7 +263,7 @@ export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney =
               <div><dt>بيتحصّل من العميلة</dt><dd>{formatEGP(value.collection)}</dd></div>
               {!self && <div><dt>شحنها</dt><dd>− {formatEGP(value.fee)}</dd></div>}
               {!self && value.charges > 0 && <div><dt>الخصومات</dt><dd>− {formatEGP(value.charges)}</dd></div>}
-              <div className="grand"><dt>{value.owed === null ? (self ? "هيتحصّل لما يتسلم" : "هتحوّلك لما يتسلم") : value.owed < 0 ? "عليكي ليها" : self ? "المفروض يتحصّل" : "المفروض تحوّلك"}</dt><dd>{formatEGP(value.owed === null ? value.expected : Math.abs(value.owed))}</dd></div>
+              <div className="grand"><dt>{value.owed === null ? (self ? "هيتحصّل لما يتسلم" : "هتحوّلك لما يتسلم") : value.owed < 0 ? "الشركة تخصم" : self ? "المفروض يتحصّل" : "المفروض تحوّلك"}</dt><dd>{formatEGP(value.owed === null ? value.expected : Math.abs(value.owed))}</dd></div>
             </dl>}
             <div className="order-shipment-collect">
               <label className="admin-field">
@@ -272,7 +275,14 @@ export function ShipmentDialog({ order, companies, onClose, onSaved, showMoney =
             {showMoney && value.transferred > 0 && <p className="admin-muted small">+ {formatEGP(value.transferred)} اتحصّلوا للأوردر ده من تحويلات الشركة (من صفحة &quot;شركات الشحن&quot;).</p>}
             {showMoney && value.remaining !== null && (value.extra > 0
               ? <p className="admin-positive"><strong>{gainText(value.extra)}</strong> <small className="admin-muted">(الشركة خصمت شحن أقل من اللي العميلة دفعته؛ بيتحسب في مكسب الأوردر)</small></p>
+              : value.taken > 0 ? <p className="admin-positive"><strong>{takenText(value.taken)}</strong></p>
               : <p className="admin-muted">فاضل: <strong>{leftText(value)}</strong></p>)}
+            {showMoney && !self && (value.taken > 0 || chargesTaken || (value.owed !== null && value.owed < 0 && (value.remaining ?? 0) < -0.005)) && (
+              <label className="order-shipment-self">
+                <input type="checkbox" checked={chargesTaken} onChange={(event) => { setError(""); setChargesTaken(event.target.checked); }} />
+                <span><strong>الشركة خصمته خلاص</strong>: خصمت المبلغ ده من تحويل وصلك. سيبيها فاضية لو لسه هتخصمه من تحويل جاي.</span>
+              </label>
+            )}
             {(value.stage === "cancelled" || value.stage === "returned" || value.customerPaid > 0) && (
               <div className="order-shipment-collect">
                 <label className="admin-field">
@@ -781,6 +791,37 @@ function OrderChargeForm({ row, onClose, onSaved }: { row: ShipRow; onClose: () 
   );
 }
 
+/** On a returned / cancelled order the company charged: "the company already took it" (ticked straight in the table). */
+function TakenToggle({ row, onSaved, onError }: { row: ShipRow; onSaved: (shipment: Shipment | null) => void; onError: (message: string) => void }) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const shipment = row.order.shipment;
+  const { value } = row;
+  const checked = shipment?.chargesTaken === true;
+  if (!shipment || value.self || !(checked || (value.owed !== null && value.owed < 0 && (value.remaining ?? 0) < -0.005))) return null;
+
+  async function toggle(next: boolean) {
+    setSaving(true);
+    try {
+      const result = await saveShipment(row.order, { company: shipment!.company, tracking: shipment!.tracking, charges: shipment!.charges, collected: shipment!.collected, self: shipment!.self === true, chargesTaken: next });
+      if ("unauthorized" in result) return router.replace("/admin/login");
+      if ("error" in result) return onError(result.error ?? "تعذر الحفظ.");
+      onSaved(result.shipment);
+    } catch {
+      onError("مفيش اتصال. جربي تاني.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <label className="couriers-taken">
+      <input type="checkbox" checked={checked} disabled={saving} onChange={(event) => void toggle(event.target.checked)} />
+      <span>الشركة خصمته</span>
+    </label>
+  );
+}
+
 /** "حصّلتي" of one order, typed straight in the table (saved when leaving the box). Transfers are shown under it. */
 function CollectedCell({ row, onSaved, onError, showMoney }: { row: ShipRow; onSaved: (shipment: Shipment | null) => void; onError: (message: string) => void; showMoney: boolean }) {
   const router = useRouter();
@@ -1074,8 +1115,9 @@ export function CouriersTab({ showMoney = true, OrderWindow }: { showMoney?: boo
                         <td>{value.charges ? `− ${formatEGP(value.charges)}` : "—"}</td>
                         <td>{value.owed === null ? <small className="admin-muted">{value.stage === "with-courier" ? `هيبقى ${formatEGP(value.expected)}` : "—"}</small> : owedText(value.owed)}</td></>}
                         <td><CollectedCell key={`${order.orderId}-${value.manualCollected ?? ""}`} row={row} onSaved={saved} onError={setError} showMoney={showMoney} /></td>
-                        {showMoney && <td>{value.remaining === null ? "—" : value.extra > 0 ? <span className="admin-positive">✓ <small>{gainText(value.extra)}</small></span> : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}{value.customerPaid > 0 && <><br /><CustomerPaidNote value={value} /></>}</td>}
+                        {showMoney && <td>{value.remaining === null ? "—" : value.extra > 0 ? <span className="admin-positive">✓ <small>{gainText(value.extra)}</small></span> : value.taken > 0 ? <span className="admin-positive"><small>{takenText(value.taken)}</small></span> : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}{value.customerPaid > 0 && <><br /><CustomerPaidNote value={value} /></>}</td>}
                         <td className="couriers-actions">
+                          {showMoney && <TakenToggle row={row} onSaved={saved} onError={setError} />}
                           {showMoney && value.owed !== null && (value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === order.orderId} onClick={() => void settle(row)}><Check size={14} /> حصّلت</button>}
                           <button type="button" className="admin-chip" aria-expanded={chargeFor === order.orderId} onClick={() => setChargeFor((current) => (current === order.orderId ? null : order.orderId))}><Plus size={14} /> مصاريف</button>
                           <button type="button" className="admin-chip" onClick={() => setEditing(order)}>تعديل</button>

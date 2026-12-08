@@ -43,6 +43,11 @@ export type Shipment = {
   self?: boolean;
   /** Paid by the customer herself to the store for this order (cancelled / returned): a gain, outside the company's account. */
   customerPaid?: number;
+  /**
+   * The company already took what this order owed it (a returned / cancelled order's charges) out of a transfer, and
+   * she ticked it here instead of entering that transfer's deduction: nothing is left on the order.
+   */
+  chargesTaken?: boolean;
 };
 
 export function isChargeKind(value: unknown): value is ChargeKind {
@@ -90,8 +95,10 @@ export function sanitizeShipment(raw: unknown, current: Shipment | undefined, no
   const paid = input.customerPaid === undefined ? current?.customerPaid ?? null : money(input.customerPaid);
   if (paid === undefined) return { error: "المبلغ اللي العميلة دفعته لازم يبقى رقم صفر أو أكتر." };
   const customerPaid = paid && paid > 0 ? paid : null;
+  // Not sent = kept as it was, like customerPaid.
+  const chargesTaken = input.chargesTaken === undefined ? current?.chargesTaken === true : input.chargesTaken === true;
   if (!company && !tracking && charges.length === 0 && collected === null && !self && customerPaid === null) return { shipment: undefined };
-  return { shipment: { company, tracking, charges, collected, collectedAt, ...(self ? { self: true } : {}), ...(customerPaid ? { customerPaid } : {}) } };
+  return { shipment: { company, tracking, charges, collected, collectedAt, ...(self ? { self: true } : {}), ...(customerPaid ? { customerPaid } : {}), ...(chargesTaken ? { chargesTaken: true } : {}) } };
 }
 
 export const chargesTotal = (shipment: Shipment | null | undefined) => round((shipment?.charges ?? []).reduce((sum, charge) => sum + charge.amount, 0));
@@ -164,7 +171,11 @@ export function shipmentMoney(order: ShipOrder) {
   // The shipping-difference gain exists only on a received order.
   const extra = stage === "delivered" && owed !== null ? Math.max(0, round((collected ?? 0) - Math.max(owed, 0))) : 0;
   const customerPaid = round(order.shipment?.customerPaid ?? 0);
-  return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, customerPaid, remaining: owed === null ? null : round(owed - (collected ?? 0)) };
+  const open = owed === null ? null : round(owed - (collected ?? 0));
+  // Due to the company on a returned / cancelled order, and she ticked "the company took it": only what is still open
+  // (a deduction already entered in a transfer is not taken twice).
+  const taken = order.shipment?.chargesTaken === true && backToCompany && open !== null && open < 0 ? round(-open) : 0;
+  return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, customerPaid, taken, remaining: open === null ? null : round(open + taken) };
 }
 
 export type CompanyTotals = {
@@ -223,7 +234,8 @@ export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyC
     if (value.stage === "with-courier") row.onTheWay += value.expected;
     if (value.owed !== null) {
       row.owed += value.owed;
-      row.collected += value.collected ?? 0;
+      // What the company took back for an order counts as money that came back out (like a transfer deduction).
+      row.collected += (value.collected ?? 0) - value.taken;
       // The shipping-difference gain is not "left to collect" (it is counted as profit), so it is added back here.
       const left = round((value.remaining ?? 0) + value.extra);
       row.remaining += left;

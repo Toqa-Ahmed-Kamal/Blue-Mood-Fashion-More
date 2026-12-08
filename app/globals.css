@@ -2294,6 +2294,7 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .couriers-company-charge .admin-error { grid-column: 1 / -1; margin: 0; }
 .couriers-charge-row td { background: var(--brand-soft); }
 .couriers-collected { display: grid; gap: 2px; min-width: 96px; }
+.couriers-taken { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; white-space: nowrap; cursor: pointer; }
 .couriers-collected input { width: 100%; min-height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 .couriers-transfer-table input[type=number] { width: 110px; min-height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 .couriers-transfer-table tr.active { background: var(--brand-soft); }
