@@ -8,7 +8,7 @@ import type { UnifiedOrder } from "@/lib/all-orders";
 import { formatEGP } from "@/lib/format";
 import { returnDifference } from "@/lib/order-returns";
 import { findProduct } from "@/lib/site-data";
-import { CHARGE_KINDS, COMPANY_CHARGE_KINDS, NEW_DEDUCTION_KINDS, SHIP_STAGES, chargeLabel, closedChargeIds, companyChargeLabel, companyTotals, deductionLabel, isChargeKind, knownCompanies, ledgerEffects, sameCompany, shipEntries, shipmentMoney, stageLabel, tripMoney, tripStageLabel, TRIP_FEE_BY, TRIP_STAGES, type ChargeKind, type CompanyCharge, type ExchangeTrip, type ShipmentCharge, type TripFeeBy, type TripStage, type CompanyChargeKind, type CourierCompany, type CourierTransfer, type DeductionKind, type Shipment, type ShipStage } from "@/lib/shipment";
+import { CHARGE_KINDS, COMPANY_CHARGE_KINDS, NEW_DEDUCTION_KINDS, SHIP_STAGES, chargeLabel, closedChargeIds, companyChargeLabel, companyTotals, deductionLabel, isChargeKind, knownCompanies, ledgerEffects, sameCompany, shipEntries, shipmentMoney, stageLabel, tripCustomerShare, tripMoney, tripStageLabel, TRIP_FEE_BY, TRIP_STAGES, type ChargeKind, type CompanyCharge, type ExchangeTrip, type ShipmentCharge, type TripFeeBy, type TripStage, type CompanyChargeKind, type CourierCompany, type CourierTransfer, type DeductionKind, type Shipment, type ShipStage } from "@/lib/shipment";
 
 const cairoTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Cairo", dateStyle: "short", timeStyle: "short" }) : "—");
 const companyName = (company: string) => company || "من غير شركة";
@@ -87,7 +87,7 @@ function TripLines({ order, showMoney }: { order: UnifiedOrder; showMoney: boole
         return (
           <li key={trip.id}>
             <p><strong>مشوار تبديل {trips.length > 1 ? index + 1 : ""}</strong> · {companyName(trip.company)}{trip.self && <small className="admin-muted"> (بتاعنا)</small>} <span className={`ship-stage ${trip.stage}`}>{tripStageLabel(trip.stage)}</span>{trip.tracking && <small className="mono" dir="ltr"> #{trip.tracking}</small>}</p>
-            <p className="admin-muted small">شحن المشوار {formatEGP(trip.fee)} ({trip.feeBy === "customer" ? "العميلة دفعته" : "على حسابك"}){trip.charges.length > 0 && <> · خصومات − {formatEGP(value.charges)}</>}{trip.note && <> · {trip.note}</>}</p>
+            <p className="admin-muted small">شحن المشوار {formatEGP(trip.fee)} ({feeByText(trip)}){trip.charges.length > 0 && <> · خصومات − {formatEGP(value.charges)}</>}{trip.note && <> · {trip.note}</>}</p>
             {showMoney && (
               <p className={`order-shipment-money${left !== null && Math.abs(left) < 0.01 ? " done" : " open"}`}>
                 {value.collection < 0 ? <>بيرجّع للعميلة {formatEGP(-value.collection)}</> : <>بيتحصّل {formatEGP(value.collection)}</>}
@@ -102,7 +102,21 @@ function TripLines({ order, showMoney }: { order: UnifiedOrder; showMoney: boole
   );
 }
 
-type TripDraft = { key: number; id: string; company: string; tracking: string; self: boolean; stage: TripStage; fee: string; feeBy: TripFeeBy | ""; returnIds: string[]; charges: ChargeDraft[]; collected: string; note: string; chargesTaken: boolean };
+/** The other part of a split shipping (blank while the total or the part is not a number). */
+function rest(total: string, part: string) {
+  const left = Number(total) - Number(part);
+  return total.trim() === "" || part.trim() === "" || !Number.isFinite(left) ? "" : String(Math.max(0, Math.round(left * 100) / 100));
+}
+
+/** Who paid a trip's shipping, in words. */
+function feeByText(trip: Pick<ExchangeTrip, "fee" | "feeBy" | "customerShare">) {
+  if (trip.feeBy === "customer") return "العميلة دفعته";
+  if (trip.feeBy === "me") return "على حسابك";
+  const hers = tripCustomerShare(trip);
+  return `العميلة دفعت ${formatEGP(hers)} وانتي ${formatEGP(trip.fee - hers)}`;
+}
+
+type TripDraft = { key: number; id: string; company: string; tracking: string; self: boolean; stage: TripStage; fee: string; feeBy: TripFeeBy | ""; customerShare: string; myShare: string; returnIds: string[]; charges: ChargeDraft[]; collected: string; note: string; chargesTaken: boolean };
 
 /** The piece a return is about, and what she took instead (for the trip's piece list). */
 function returnLine(order: UnifiedOrder, item: UnifiedOrder["returns"][number]) {
@@ -125,13 +139,14 @@ export function TripsDialog({ order, onClose, onSaved, showMoney = true }: { ord
   const exchanges = order.returns.filter((item) => item.outcome === "exchange");
   const draftOf = (trip: ExchangeTrip, key: number): TripDraft => ({
     key, id: trip.id, company: trip.company, tracking: trip.tracking, self: trip.self === true, stage: trip.stage, fee: String(trip.fee), feeBy: trip.feeBy, returnIds: trip.returnIds,
+    customerShare: trip.feeBy === "split" ? String(tripCustomerShare(trip)) : "", myShare: trip.feeBy === "split" ? String(trip.fee - tripCustomerShare(trip)) : "",
     charges: trip.charges.map((charge, index) => ({ key: index, id: charge.id, kind: charge.kind, amount: String(charge.amount), note: charge.note })),
     collected: trip.collected === null ? "" : String(trip.collected), note: trip.note, chargesTaken: trip.chargesTaken === true,
   });
   const blank = (key: number, others: TripDraft[]): TripDraft => {
     const carried = new Set(others.flatMap((trip) => trip.returnIds));
     return {
-      key, id: "", company: order.shipment?.company ?? "", tracking: "", self: order.shipment?.self === true, stage: "with-courier", fee: order.shippingCost === null ? "" : String(order.shippingCost), feeBy: "",
+      key, id: "", company: order.shipment?.company ?? "", tracking: "", self: order.shipment?.self === true, stage: "with-courier", fee: order.shippingCost === null ? "" : String(order.shippingCost), feeBy: "", customerShare: "", myShare: "",
       returnIds: exchanges.filter((item) => !carried.has(item.id)).map((item) => item.id), charges: [], collected: "", note: "", chargesTaken: false,
     };
   };
@@ -154,7 +169,7 @@ export function TripsDialog({ order, onClose, onSaved, showMoney = true }: { ord
   };
   const toTrip = (draft: TripDraft): ExchangeTrip => ({
     id: draft.id || `tnew${draft.key}`, company: draft.company.trim(), tracking: draft.tracking.trim(), ...(draft.self ? { self: true } : {}), stage: draft.stage,
-    fee: Number(draft.fee) || 0, feeBy: draft.feeBy || "customer", returnIds: draft.returnIds,
+    fee: Number(draft.fee) || 0, feeBy: draft.feeBy || "customer", ...(draft.feeBy === "split" ? { customerShare: Number(draft.customerShare) || 0 } : {}), returnIds: draft.returnIds,
     charges: draft.charges.map((row) => ({ id: row.id || `new${row.key}`, kind: row.kind, amount: Number(row.amount) || 0, note: row.note, at: "" })),
     collected: draft.collected.trim() === "" || !Number.isFinite(Number(draft.collected)) ? null : Number(draft.collected), collectedAt: null, ...(draft.chargesTaken ? { chargesTaken: true } : {}), note: draft.note, at: "",
   });
@@ -165,6 +180,7 @@ export function TripsDialog({ order, onClose, onSaved, showMoney = true }: { ord
       const name = trips.length > 1 ? `مشوار ${index + 1}: ` : "";
       if (!trip.feeBy) return setError(`${name}مين دفع شحن المشوار؟`);
       if (trip.fee.trim() === "" || !(Number(trip.fee) >= 0)) return setError(`${name}اكتبي شحن المشوار (صفر لو ببلاش).`);
+      if (trip.feeBy === "split" && (trip.customerShare.trim() === "" || !(Number(trip.customerShare) >= 0) || Number(trip.customerShare) > Number(trip.fee))) return setError(`${name}اكتبي العميلة دفعت كام من الشحن (مش أكتر من الشحن كله).`);
       if (trip.charges.some((row) => !(Number(row.amount) > 0))) return setError(`${name}مبلغ كل خصم لازم يبقى أكبر من صفر.`);
       if (trip.collected.trim() !== "" && !(Number(trip.collected) >= 0)) return setError(`${name}المبلغ اللي حصّلتيه لازم يبقى رقم صفر أو أكتر.`);
     }
@@ -175,7 +191,7 @@ export function TripsDialog({ order, onClose, onSaved, showMoney = true }: { ord
       const result = await saveShipment(order, {
         company: shipment.company, tracking: shipment.tracking, charges: shipment.charges, collected: shipment.collected, self: shipment.self === true,
         trips: trips.map((trip) => ({
-          ...(trip.id ? { id: trip.id } : {}), company: trip.company.trim(), tracking: trip.tracking.trim(), self: trip.self, stage: trip.stage, fee: Number(trip.fee), feeBy: trip.feeBy, returnIds: trip.returnIds,
+          ...(trip.id ? { id: trip.id } : {}), company: trip.company.trim(), tracking: trip.tracking.trim(), self: trip.self, stage: trip.stage, fee: Number(trip.fee), feeBy: trip.feeBy, ...(trip.feeBy === "split" ? { customerShare: Number(trip.customerShare) } : {}), returnIds: trip.returnIds,
           charges: trip.charges.map((row) => ({ ...(row.id ? { id: row.id } : {}), kind: row.kind, amount: Number(row.amount), note: row.note })),
           collected: trip.collected.trim() === "" ? null : Number(trip.collected), chargesTaken: trip.chargesTaken, note: trip.note,
         })),
@@ -196,7 +212,7 @@ export function TripsDialog({ order, onClose, onSaved, showMoney = true }: { ord
         <header className="admin-dialog-head">
           <div>
             <h2 id="order-trips-title">مشوار تبديل <span dir="ltr" className="mono">{order.orderId}</span></h2>
-            <p className="admin-muted">مشوار تاني على نفس الأوردر: المندوب بياخد القطعة الجديدة للعميلة ويرجّع القديمة. فرق سعر القطع اللي في المشوار بيتحصّل عليه هو (مش على المشوار الأول)، وشحنه يا العميلة دفعته يا على حسابك (بيتخصم من مكسب الأوردر). بيظهر في &quot;شركات الشحن&quot; سطر لوحده.</p>
+            <p className="admin-muted">مشوار تاني على نفس الأوردر: المندوب بياخد القطعة الجديدة للعميلة ويرجّع القديمة. فرق سعر القطع اللي في المشوار بيتحصّل عليه هو (مش على المشوار الأول)، وشحنه يا العميلة دفعته، يا على حسابك، يا اتقسم بينكم (اللي عليكي بيتخصم من مكسب الأوردر). بيظهر في &quot;شركات الشحن&quot; سطر لوحده.</p>
           </div>
           <button type="button" className="admin-icon-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button>
         </header>
@@ -230,12 +246,18 @@ export function TripsDialog({ order, onClose, onSaved, showMoney = true }: { ord
                 </div>
                 <label className="order-shipment-self"><input type="checkbox" checked={trip.self} onChange={(event) => setTrip(trip.key, { self: event.target.checked })} /><span><strong>وصّلناه بنفسنا</strong> (اسكوتر / مندوب خاص)</span></label>
                 <div className="order-shipment-head">
-                  <label className="admin-field"><span>شحن المشوار (ج.م)</span><input type="number" inputMode="decimal" min={0} value={trip.fee} onChange={(event) => setTrip(trip.key, { fee: event.target.value })} /></label>
-                  <fieldset className="order-refusal-whole">
+                  <label className="admin-field"><span>شحن المشوار (ج.م)</span><input type="number" inputMode="decimal" min={0} value={trip.fee} onChange={(event) => setTrip(trip.key, { fee: event.target.value, ...(trip.feeBy === "split" && trip.customerShare !== "" ? { myShare: rest(event.target.value, trip.customerShare) } : {}) })} /></label>
+                </div>
+                <fieldset className="order-refusal-whole">
                     <legend>مين دفع الشحن؟</legend>
                     {TRIP_FEE_BY.map((item) => <label key={item.id}><input type="radio" name={`trip-fee-${trip.key}`} checked={trip.feeBy === item.id} onChange={() => setTrip(trip.key, { feeBy: item.id })} /> {item.label}</label>)}
-                  </fieldset>
-                </div>
+                </fieldset>
+                {trip.feeBy === "split" && (
+                  <div className="order-shipment-head">
+                    <label className="admin-field"><span>العميلة دفعت كام؟</span><input type="number" inputMode="decimal" min={0} value={trip.customerShare} onChange={(event) => setTrip(trip.key, { customerShare: event.target.value, myShare: rest(trip.fee, event.target.value) })} /></label>
+                    <label className="admin-field"><span>وانتي دفعتي كام؟ (بيتخصم من مكسبك)</span><input type="number" inputMode="decimal" min={0} value={trip.myShare} onChange={(event) => setTrip(trip.key, { myShare: event.target.value, customerShare: rest(trip.fee, event.target.value) })} /></label>
+                  </div>
+                )}
                 <h4>القطع اللي في المشوار</h4>
                 {order.returns.length === 0 ? <p className="admin-muted small">مفيش قطع مرتجعة أو متبدلة على الأوردر.</p> : (
                   <ul className="order-refusal-pieces">
@@ -278,7 +300,7 @@ export function TripsDialog({ order, onClose, onSaved, showMoney = true }: { ord
                 {showMoney && (
                   <dl className="admin-totals">
                     <div><dt>فرق القطع</dt><dd>{money.difference >= 0 ? formatEGP(money.difference) : `− ${formatEGP(-money.difference)}`}</dd></div>
-                    {trip.feeBy === "customer" && trip.stage !== "returned" && <div><dt>+ الشحن من العميلة</dt><dd>{formatEGP(Number(trip.fee) || 0)}</dd></div>}
+                    {trip.feeBy !== "me" && trip.feeBy !== "" && trip.stage !== "returned" && <div><dt>+ الشحن من العميلة</dt><dd>{formatEGP(tripCustomerShare(toTrip(trip)))}</dd></div>}
                     <div><dt>{money.collection < 0 ? "المندوب بيرجّع للعميلة" : "بيتحصّل من العميلة"}</dt><dd>{formatEGP(Math.abs(money.collection))}</dd></div>
                     <div><dt>الشركة بتاخد الشحن</dt><dd>− {formatEGP(money.fee)}</dd></div>
                     {money.charges > 0 && <div><dt>الخصومات</dt><dd>− {formatEGP(money.charges)}</dd></div>}

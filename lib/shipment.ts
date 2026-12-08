@@ -65,6 +65,7 @@ export type TripStage = (typeof TRIP_STAGES)[number]["id"];
 export const TRIP_FEE_BY = [
   { id: "customer", label: "العميلة دفعته (اتحصّل منها)" },
   { id: "me", label: "على حسابي" },
+  { id: "split", label: "اتقسم بيني وبينها" },
 ] as const;
 export type TripFeeBy = (typeof TRIP_FEE_BY)[number]["id"];
 export type ExchangeTrip = {
@@ -77,6 +78,8 @@ export type ExchangeTrip = {
   /** The trip's shipping and who paid it. */
   fee: number;
   feeBy: TripFeeBy;
+  /** feeBy "split": what she paid of the shipping (the rest is on the store). */
+  customerShare?: number;
   /** The order's piece returns this trip carries (their difference is collected on it). */
   returnIds: string[];
   charges: ShipmentCharge[];
@@ -86,6 +89,9 @@ export type ExchangeTrip = {
   note: string;
   at: string;
 };
+/** What she paid of the trip's shipping (the rest is on the store). */
+export const tripCustomerShare = (trip: Pick<ExchangeTrip, "fee" | "feeBy" | "customerShare">) =>
+  trip.feeBy === "customer" ? trip.fee : trip.feeBy === "split" ? Math.min(trip.fee, Math.max(0, trip.customerShare ?? 0)) : 0;
 export const tripStageLabel = (stage: TripStage) => TRIP_STAGES.find((item) => item.id === stage)?.label ?? stage;
 /** The key of a trip in the company ledger (transfers and deductions), next to the orders' own ids. */
 export const tripKey = (orderId: string, tripId: string) => `${orderId}--${tripId}`;
@@ -170,6 +176,8 @@ function sanitizeTrips(raw: unknown, current: ExchangeTrip[], now: Date, makeId:
     if (!feeBy) return { error: "مين دفع شحن مشوار التبديل؟" };
     const fee = money(row.fee);
     if (fee === undefined || fee === null) return { error: "شحن مشوار التبديل لازم يبقى رقم صفر أو أكتر." };
+    const share = feeBy === "split" ? money(row.customerShare) : null;
+    if (feeBy === "split" && (share === undefined || share === null || share > fee)) return { error: "اكتبي العميلة دفعت كام من الشحن (مش أكتر من الشحن كله)." };
     const ids = Array.isArray(row.returnIds) ? row.returnIds : [];
     if (ids.length > 40 || ids.some((id) => typeof id !== "string" || !RETURN_ID.test(id))) return { error: "القطع اللي في المشوار مش مظبوطة." };
     for (const id of ids as string[]) {
@@ -184,7 +192,7 @@ function sanitizeTrips(raw: unknown, current: ExchangeTrip[], now: Date, makeId:
     const chargesTaken = row.chargesTaken === undefined ? old?.chargesTaken === true : row.chargesTaken === true;
     trips.push({
       id: old?.id ?? newTripId(), company: text(row.company, 60), tracking: text(row.tracking, 60), ...(row.self === true ? { self: true } : {}),
-      stage, fee, feeBy, returnIds: ids as string[], charges: charges.charges, collected, collectedAt, ...(chargesTaken ? { chargesTaken: true } : {}),
+      stage, fee, feeBy, ...(feeBy === "split" ? { customerShare: share as number } : {}), returnIds: ids as string[], charges: charges.charges, collected, collectedAt, ...(chargesTaken ? { chargesTaken: true } : {}),
       note: text(row.note, 200), at: old?.at ?? now.toISOString(),
     });
   }
@@ -295,10 +303,10 @@ export function shipmentMoney(order: ShipOrder) {
 /**
  * Money of one exchange trip, in the same shape as shipmentMoney (so the company page treats it as a row of its own):
  * - collection: the difference of the pieces it carries (she pays more → collected; less → given back to her) plus
- *   the trip's shipping when she paid it; nothing when the trip came back (the exchange did not happen);
+ *   the part of the trip's shipping she paid (all of it, none, or her share when it was split); nothing when the trip came back (the exchange did not happen);
  * - owed = collection − shipping − charges (below zero = the store owes the company);
- * - cost: what the trip costs the order's profit: its charges, plus its shipping when the store paid it (or when the
- *   trip came back, as she paid nothing).
+ * - cost: what the trip costs the order's profit: its charges, plus the part of its shipping the store paid (all of it
+ *   when the trip came back, as she paid nothing).
  */
 export function tripMoney(order: Pick<ShipOrder, "returns">, trip: ExchangeTrip, ledger: TripLedger = { transferred: 0, charges: 0 }) {
   const stage: ShipStage = trip.stage;
@@ -306,7 +314,8 @@ export function tripMoney(order: Pick<ShipOrder, "returns">, trip: ExchangeTrip,
   const difference = round(carried.reduce((sum, item) => sum + returnDifference(item), 0));
   const fee = trip.fee;
   const charges = round(chargesTotal(trip) + ledger.charges);
-  const collection = stage === "returned" ? 0 : round(difference + (trip.feeBy === "customer" ? fee : 0));
+  const herShare = tripCustomerShare(trip);
+  const collection = stage === "returned" ? 0 : round(difference + herShare);
   const expected = round(collection - fee - charges);
   const manualCollected = trip.collected;
   const transferred = round(ledger.transferred);
@@ -315,7 +324,7 @@ export function tripMoney(order: Pick<ShipOrder, "returns">, trip: ExchangeTrip,
   const extra = stage === "delivered" && owed !== null ? Math.max(0, round((collected ?? 0) - Math.max(owed, 0))) : 0;
   const open = owed === null ? null : round(owed - (collected ?? 0));
   const taken = trip.chargesTaken === true && owed !== null && owed < 0 && open !== null && open < 0 ? round(-open) : 0;
-  const cost = round(charges + (trip.feeBy === "me" || stage === "returned" ? fee : 0));
+  const cost = round(charges + (stage === "returned" ? fee : fee - herShare));
   return { stage, self: trip.self === true, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, customerPaid: 0, taken, remaining: open === null ? null : round(open + taken), cost, difference };
 }
 

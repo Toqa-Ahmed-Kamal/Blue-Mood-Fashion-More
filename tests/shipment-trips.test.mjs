@@ -40,6 +40,11 @@ test("sanitize: trips kept when not sent, checked when sent, one piece on one tr
   assert.ok("error" in sanitizeShipment({ company: "x", trips: [{ stage: "nope", fee: 0, feeBy: "me" }] }, undefined, NOW, makeId));
   assert.ok("error" in sanitizeShipment({ company: "x", trips: [{ stage: "delivered", fee: -1, feeBy: "me" }] }, undefined, NOW, makeId));
   assert.ok("error" in sanitizeShipment({ company: "x", trips: [{ stage: "delivered", fee: 10 }] }, undefined, NOW, makeId), "who paid the shipping");
+  // Split: her part is kept, and needed, and not more than the whole shipping.
+  assert.equal(sanitizeShipment({ company: "x", trips: [{ stage: "delivered", fee: 60, feeBy: "split", customerShare: 20 }] }, undefined, NOW, makeId).shipment.trips[0].customerShare, 20);
+  assert.equal(sanitizeShipment({ company: "x", trips: [{ stage: "delivered", fee: 60, feeBy: "me", customerShare: 20 }] }, undefined, NOW, makeId).shipment.trips[0].customerShare, undefined);
+  assert.ok("error" in sanitizeShipment({ company: "x", trips: [{ stage: "delivered", fee: 60, feeBy: "split" }] }, undefined, NOW, makeId), "her part is needed");
+  assert.ok("error" in sanitizeShipment({ company: "x", trips: [{ stage: "delivered", fee: 60, feeBy: "split", customerShare: 70 }] }, undefined, NOW, makeId), "more than the shipping");
   const twice = { stage: "delivered", fee: 0, feeBy: "me", returnIds: [swap.id] };
   assert.ok("error" in sanitizeShipment({ company: "x", trips: [twice, twice] }, undefined, NOW, makeId), "same piece on two trips");
 });
@@ -62,6 +67,11 @@ test("the first delivery is not touched by the pieces the trip carries; the trip
   assert.equal(mine.collection, 100);
   assert.equal(mine.owed, 40);
   assert.equal(mine.cost, 60);
+  // Split: she paid 20 of the 60, the store 40 → collected 100 + 20, owes 120 − 60 = 60; 40 is a cost on the order.
+  const split = tripMoney(order, trip({ feeBy: "split", customerShare: 20 }));
+  assert.equal(split.collection, 120);
+  assert.equal(split.owed, 60);
+  assert.equal(split.cost, 40);
   // Still on the way: nothing owed yet.
   assert.equal(tripMoney(order, trip({ stage: "with-courier" })).owed, null);
   // Came back (no exchange): nothing collected, the company keeps the shipping and charges → owed below zero, a cost.
@@ -108,6 +118,8 @@ test("profit: the trip's cost comes off the order, its gain is added; nothing wh
   const paidByMe = profit(box({ trips: [trip({ feeBy: "me", collected: 40 })] }));
   assert.equal(paidByMe.courierCharges, base.courierCharges + 60);
   assert.equal(paidByMe.netProfit, base.netProfit - 60);
+  const split = profit(box({ trips: [trip({ feeBy: "split", customerShare: 20, collected: 60 })] }));
+  assert.equal(split.netProfit, base.netProfit - 40, "only the store's part of the shipping");
   // The company paid 30 more than the trip owed: gain.
   const over = profit(box({ trips: [trip({ collected: 130 })] }));
   assert.equal(over.shippingGain, base.shippingGain + 30);
