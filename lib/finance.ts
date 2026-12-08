@@ -22,7 +22,7 @@ import { confirmedValueOf, isSaleStatus, type AnalyticsOrder, type CostSnapshot,
 import { directSaleMoney, isPersonalTake, type DirectSale } from "./direct-sales.ts";
 import { type OldOrder } from "./old-orders.ts";
 import { keptLines, netReturned, swapLines, type PieceReturn } from "./order-returns.ts";
-import { chargesTotal, companyChargesIn, shipmentMoney, type CompanyCharge } from "./shipment.ts";
+import { chargesTotal, companyChargesIn, shipmentMoney, tripsTotals, type CompanyCharge } from "./shipment.ts";
 import { catalog, landingPromotion, offerPrice } from "./site-data.ts";
 
 /** Factory of every product that has none saved yet (all products at launch come from it). */
@@ -256,8 +256,8 @@ function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: R
       // Pieces she gave back are not sold: same lines (the saved costs line up), fewer pieces.
       lines: soldLines(order.products, order.returns),
       snapshot: order.costSnapshot,
-      charges: round(chargesTotal(order.shipment) + (ledgerCharges[order.orderId] ?? 0)),
-      gain: shippingGainOf(order, Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - netReturned(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0),
+      charges: round(chargesTotal(order.shipment) + (ledgerCharges[order.orderId] ?? 0) + tripsTotals(order, transferred, ledgerCharges).cost),
+      gain: round(shippingGainOf(order, Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - netReturned(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0) + tripsTotals(order, transferred, ledgerCharges).gain),
     })),
     ...old.flatMap((order) => {
       if (siteIds.has(order.orderId) || seenOld.has(order.orderId)) return [];
@@ -270,8 +270,8 @@ function normalizeOrders(live: AnalyticsOrder[], old: OldOrder[], transferred: R
         value: oldGoodsValue(order),
         lines: soldLines(order.products, order.returns),
         snapshot: order.costSnapshot,
-        charges: round(chargesTotal(order.shipment) + (ledgerCharges[order.orderId] ?? 0)),
-        gain: shippingGainOf(order, Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - netReturned(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0),
+        charges: round(chargesTotal(order.shipment) + (ledgerCharges[order.orderId] ?? 0) + tripsTotals(order, transferred, ledgerCharges).cost),
+        gain: round(shippingGainOf(order, Math.max(0, (order.total ?? order.offerPrice + order.itemsTotal + (order.shippingCost ?? 0)) - netReturned(order.returns)), transferred[order.orderId] ?? 0, ledgerCharges[order.orderId] ?? 0) + tripsTotals(order, transferred, ledgerCharges).gain),
       }];
     }),
   ];

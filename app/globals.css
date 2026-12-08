@@ -2222,6 +2222,14 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .order-return-swap { display: grid; grid-template-columns: minmax(0, 2fr) 70px 120px; gap: 8px; align-items: end; }
 .order-return-settle .via { max-width: 360px; }
 .order-return-settle .via select { width: 100%; }
+/* "مشوار تبديل": later trips of a delivered order */
+.order-trips { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.order-shipment .order-trips li { display: block; padding: 6px 10px; border: 1px dashed var(--line); border-radius: 10px; background: #fff; }
+.order-trips li p { margin: 2px 0; }
+.order-shipment .order-trips li strong { display: inline; }
+.couriers-trip-tag { display: inline-block; margin-inline-start: 6px; padding: 1px 8px; border-radius: 999px; background: #eef0ff; color: #3d3fa8; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.order-trip-form h4 { margin: 10px 0 4px; font-size: .9rem; }
+.order-trip-form .order-refusal-pieces li { flex-wrap: wrap; }
 /* "راح للعميلة ورفضت الاستلام" */
 .order-refusal-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0 0; padding: 6px 10px; border-radius: 10px; background: #fff4f2; color: #8a2a1c; font-size: .86rem; }
 .order-refusal-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }

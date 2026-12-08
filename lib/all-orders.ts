@@ -10,7 +10,7 @@ import { parseEdits, type OrderEditEntry } from "./order-history.ts";
 import { netReturned, settledDirectly, type PieceReturn } from "./order-returns.ts";
 import type { OrderDetails } from "./order-vault.ts";
 import type { Refusal } from "./order-refusal.ts";
-import type { Shipment } from "./shipment.ts";
+import type { Shipment, TripLedger } from "./shipment.ts";
 import { governorateShippingFee } from "./shipping-rates.ts";
 import { findProduct } from "./site-data.ts";
 
@@ -65,6 +65,8 @@ export type UnifiedOrder = {
   transferred?: number;
   /** Charges on this order entered as deductions in a company transfer (added by the API with "الفلوس"). */
   ledgerCharges?: number;
+  /** The same, per exchange trip (by trip id; "الفلوس" only). */
+  tripLedger?: Record<string, TripLedger>;
   /** Cost, margin, share of expenses and net profit (added by the API; none for cancelled/returned). */
   money?: OrderMoney | null;
 };
@@ -389,7 +391,9 @@ export function matchesCompany(order: Pick<UnifiedOrder, "shipment">, company: s
   if (!company) return true;
   const name = order.shipment?.company ?? "";
   if (company === "none") return name === "";
-  return name.replace(/\s+/g, " ").trim().toLowerCase() === company.replace(/\s+/g, " ").trim().toLowerCase();
+  // An exchange trip with that company counts too.
+  const wanted = company.replace(/\s+/g, " ").trim().toLowerCase();
+  return [name, ...(order.shipment?.trips ?? []).map((trip) => trip.company)].some((item) => item.replace(/\s+/g, " ").trim().toLowerCase() === wanted);
 }
 
 /** "" = any. "none" for the area = orders of that governorate without an area. */

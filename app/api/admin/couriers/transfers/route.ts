@@ -6,7 +6,7 @@ import { loadCourierLedger, saveCourierTransferOnce } from "@/lib/couriers-store
 import { loadOldOrders } from "@/lib/old-orders-store";
 import { isOrderVaultConfigured } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
-import { closedChargeIds, companyChargeLabel, sameCompany, sanitizeTransfer } from "@/lib/shipment";
+import { closedChargeIds, companyChargeLabel, sameCompany, sanitizeTransfer, shipEntries } from "@/lib/shipment";
 import { storeOf } from "@/lib/platform/store-header";
 
 export const runtime = "nodejs";
@@ -18,7 +18,8 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
  * Records one payment from a shipping company, split over the orders it pays for ("الفلوس" permission).
  * Body: { id: UUID (one per transfer window), company, amount, date: YYYY-MM-DD, note?, allocations: [{ orderId, amount }],
  *   deductions?: [{ kind, amount, orderId?, chargeId?, note? }] } — orders − deductions = amount (lib/shipment.ts).
- * The shares must add up to the amount, and every order must be one of this company's orders.
+ * The shares must add up to the amount, and every order must be one of this company's orders (an order's exchange trip
+ * counts under the trip's own company, by its key "orderId--tripId").
  * Idempotent: the same ID sent again (double click, retry) returns the transfer already saved and adds nothing.
  */
 export async function POST(request: Request) {
@@ -38,18 +39,19 @@ export async function POST(request: Request) {
   try {
     const vault = isOrderVaultConfigured();
     const [live, old] = await Promise.all([loadAllOrdersForSummary(storeOf(request)), vault ? loadOldOrders(storeOf(request)) : Promise.resolve({ orders: [], unreadable: 0 })]);
-    const orders = new Map(mergeAllOrders(live.map(({ order }) => ({ order, details: null })), old.orders).map((order) => [order.orderId, order]));
+    // Every line of a company's account (an order's delivery, or one of its exchange trips) → its company.
+    const companyOf = new Map(mergeAllOrders(live.map(({ order }) => ({ order, details: null })), old.orders).flatMap((order) => shipEntries(order).map((entry) => [entry.key, entry.company] as const)));
     const foreign = transfer.allocations.find((row) => {
-      const order = orders.get(row.orderId);
-      return !order?.shipment || !sameCompany(order.shipment.company, transfer.company);
+      const company = companyOf.get(row.orderId);
+      return company === undefined || !sameCompany(company, transfer.company);
     });
     if (foreign) return json(400, { success: false, error: { code: "NOT_THIS_COMPANY", message: `الأوردر ${foreign.orderId} مش مع ${transfer.company}.` } });
     // Deductions: an order must be this company's; a recorded company charge must be this company's, unclosed, same amount.
     const deductions = transfer.deductions ?? [];
     const strange = deductions.find((row) => {
       if (!row.orderId) return false;
-      const order = orders.get(row.orderId);
-      return !order?.shipment || !sameCompany(order.shipment.company, transfer.company);
+      const company = companyOf.get(row.orderId);
+      return company === undefined || !sameCompany(company, transfer.company);
     });
     if (strange) return json(400, { success: false, error: { code: "NOT_THIS_COMPANY", message: `الأوردر ${strange.orderId} مش مع ${transfer.company}.` } });
     const closing = deductions.filter((row) => row.kind === "charge");

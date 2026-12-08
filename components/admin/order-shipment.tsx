@@ -6,7 +6,9 @@ import { ArrowDownToLine, Check, Plus, Receipt, RefreshCw, Trash2, Truck, X } fr
 
 import type { UnifiedOrder } from "@/lib/all-orders";
 import { formatEGP } from "@/lib/format";
-import { CHARGE_KINDS, COMPANY_CHARGE_KINDS, NEW_DEDUCTION_KINDS, SHIP_STAGES, chargeLabel, closedChargeIds, companyChargeLabel, companyTotals, deductionLabel, isChargeKind, knownCompanies, ledgerEffects, sameCompany, shipmentMoney, stageLabel, type ChargeKind, type CompanyCharge, type CompanyChargeKind, type CourierCompany, type CourierTransfer, type DeductionKind, type Shipment, type ShipStage } from "@/lib/shipment";
+import { returnDifference } from "@/lib/order-returns";
+import { findProduct } from "@/lib/site-data";
+import { CHARGE_KINDS, COMPANY_CHARGE_KINDS, NEW_DEDUCTION_KINDS, SHIP_STAGES, chargeLabel, closedChargeIds, companyChargeLabel, companyTotals, deductionLabel, isChargeKind, knownCompanies, ledgerEffects, sameCompany, shipEntries, shipmentMoney, stageLabel, tripMoney, tripStageLabel, TRIP_FEE_BY, TRIP_STAGES, type ChargeKind, type CompanyCharge, type ExchangeTrip, type ShipmentCharge, type TripFeeBy, type TripStage, type CompanyChargeKind, type CourierCompany, type CourierTransfer, type DeductionKind, type Shipment, type ShipStage } from "@/lib/shipment";
 
 const cairoTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Cairo", dateStyle: "short", timeStyle: "short" }) : "—");
 const companyName = (company: string) => company || "من غير شركة";
@@ -40,6 +42,18 @@ async function saveShipment(order: Pick<UnifiedOrder, "source" | "orderId">, shi
   return { shipment: (result.order?.shipment ?? null) as Shipment | null };
 }
 
+/**
+ * Saves one line of a company's account with some fields changed: the order's own box, or one of its exchange trips
+ * (the box is sent whole each time; customerPaid and chargesTaken of the box are kept when not sent).
+ */
+async function saveEntry(row: { order: UnifiedOrder; trip: ExchangeTrip | null }, change: { collected?: number | null; charges?: (ShipmentCharge | { kind: ChargeKind; amount: number; note: string })[]; chargesTaken?: boolean }) {
+  const shipment = row.order.shipment ?? { company: "", tracking: "", charges: [], collected: null, collectedAt: null };
+  const base = { company: shipment.company, tracking: shipment.tracking, charges: shipment.charges, collected: shipment.collected, self: shipment.self === true };
+  if (!row.trip) return saveShipment(row.order, { ...base, ...change });
+  const id = row.trip.id;
+  return saveShipment(row.order, { ...base, trips: (shipment.trips ?? []).map((trip) => (trip.id === id ? { ...trip, ...change } : trip)) });
+}
+
 /** On the order card: the company, where the order is, what it kept and what it paid over. */
 /** `showMoney`: what the company owes / paid / the gain ("الفلوس" permission); tracking is shown to everyone with "الأوردرات". */
 export function ShipmentBox({ order, showMoney = true }: { order: UnifiedOrder; showMoney?: boolean }) {
@@ -56,7 +70,235 @@ export function ShipmentBox({ order, showMoney = true }: { order: UnifiedOrder; 
       )}
       {showMoney && <ShipmentMoneyLine value={value} collectedAt={shipment.collectedAt} />}
       {showMoney && <p className="order-shipment-money"><CustomerPaidNote value={value} /></p>}
+      <TripLines order={order} showMoney={showMoney} />
     </section>
+  );
+}
+
+/** Each exchange trip of the order: company, where it is, its shipping and who paid it, and its money. */
+function TripLines({ order, showMoney }: { order: UnifiedOrder; showMoney: boolean }) {
+  const trips = order.shipment?.trips ?? [];
+  if (trips.length === 0) return null;
+  return (
+    <ul className="order-trips">
+      {trips.map((trip, index) => {
+        const value = tripMoney(order, trip, order.tripLedger?.[trip.id]);
+        const left = value.remaining;
+        return (
+          <li key={trip.id}>
+            <p><strong>مشوار تبديل {trips.length > 1 ? index + 1 : ""}</strong> · {companyName(trip.company)}{trip.self && <small className="admin-muted"> (بتاعنا)</small>} <span className={`ship-stage ${trip.stage}`}>{tripStageLabel(trip.stage)}</span>{trip.tracking && <small className="mono" dir="ltr"> #{trip.tracking}</small>}</p>
+            <p className="admin-muted small">شحن المشوار {formatEGP(trip.fee)} ({trip.feeBy === "customer" ? "العميلة دفعته" : "على حسابك"}){trip.charges.length > 0 && <> · خصومات − {formatEGP(value.charges)}</>}{trip.note && <> · {trip.note}</>}</p>
+            {showMoney && (
+              <p className={`order-shipment-money${left !== null && Math.abs(left) < 0.01 ? " done" : " open"}`}>
+                {value.collection < 0 ? <>بيرجّع للعميلة {formatEGP(-value.collection)}</> : <>بيتحصّل {formatEGP(value.collection)}</>}
+                {" · "}{value.owed === null ? <>هتحوّلك لما يخلص: {owedText(value.expected)}</> : <>{value.owed < 0 ? "الشركة تخصم" : "المفروض تحوّلك"} <strong>{formatEGP(Math.abs(value.owed))}</strong> · حصّلتي <strong>{formatEGP(value.collected ?? 0)}</strong> · {left !== null && Math.abs(left) < 0.01 ? <strong className="admin-positive">خلصت ✓</strong> : value.extra > 0 ? <strong className="admin-positive">{gainText(value.extra)}</strong> : value.taken > 0 ? <strong className="admin-positive">{takenText(value.taken)}</strong> : <>فاضل <strong>{leftText(value)}</strong></>}</>}
+                {value.cost > 0 && <> · <span className="admin-negative">على مكسب الأوردر − {formatEGP(value.cost)}</span></>}
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+type TripDraft = { key: number; id: string; company: string; tracking: string; self: boolean; stage: TripStage; fee: string; feeBy: TripFeeBy | ""; returnIds: string[]; charges: ChargeDraft[]; collected: string; note: string; chargesTaken: boolean };
+
+/** The piece a return is about, and what she took instead (for the trip's piece list). */
+function returnLine(order: UnifiedOrder, item: UnifiedOrder["returns"][number]) {
+  const name = order.products.find((line) => line.modelId === item.modelId)?.name ?? findProduct(item.modelId)?.name ?? item.modelId;
+  const instead = item.outcome === "exchange" && item.swap ? findProduct(item.swap.modelId)?.name ?? item.swap.modelId : null;
+  const difference = returnDifference(item);
+  return { name, instead, difference };
+}
+
+/**
+ * "مشوار تبديل": later trips of a delivered order (the new piece to her, the old one back). Each has its company,
+ * its shipping and who paid it, the exchanged pieces it carries (their difference is collected on it), its charges and
+ * what came in for it. The whole list is saved at once.
+ */
+export function TripsDialog({ order, onClose, onSaved, showMoney = true }: { order: UnifiedOrder; onClose: () => void; onSaved: (shipment: Shipment | null) => void; showMoney?: boolean }) {
+  const router = useRouter();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const saved = useCourierCompanies().companies;
+  const nextKey = useRef(1000);
+  const exchanges = order.returns.filter((item) => item.outcome === "exchange");
+  const draftOf = (trip: ExchangeTrip, key: number): TripDraft => ({
+    key, id: trip.id, company: trip.company, tracking: trip.tracking, self: trip.self === true, stage: trip.stage, fee: String(trip.fee), feeBy: trip.feeBy, returnIds: trip.returnIds,
+    charges: trip.charges.map((charge, index) => ({ key: index, id: charge.id, kind: charge.kind, amount: String(charge.amount), note: charge.note })),
+    collected: trip.collected === null ? "" : String(trip.collected), note: trip.note, chargesTaken: trip.chargesTaken === true,
+  });
+  const blank = (key: number, others: TripDraft[]): TripDraft => {
+    const carried = new Set(others.flatMap((trip) => trip.returnIds));
+    return {
+      key, id: "", company: order.shipment?.company ?? "", tracking: "", self: order.shipment?.self === true, stage: "with-courier", fee: order.shippingCost === null ? "" : String(order.shippingCost), feeBy: "",
+      returnIds: exchanges.filter((item) => !carried.has(item.id)).map((item) => item.id), charges: [], collected: "", note: "", chargesTaken: false,
+    };
+  };
+  const [trips, setTrips] = useState<TripDraft[]>(() => {
+    const current = order.shipment?.trips ?? [];
+    return current.length ? current.map((trip, index) => draftOf(trip, index)) : [blank(0, [])];
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  const setTrip = (key: number, change: Partial<TripDraft>) => { setError(""); setTrips((rows) => rows.map((row) => (row.key === key ? { ...row, ...change } : row))); };
+  const pick = (key: number, name: string) => {
+    const match = saved?.find((item) => sameCompany(item.name, name));
+    setTrip(key, { company: name, ...(match ? { self: match.self } : {}) });
+  };
+  const toTrip = (draft: TripDraft): ExchangeTrip => ({
+    id: draft.id || `tnew${draft.key}`, company: draft.company.trim(), tracking: draft.tracking.trim(), ...(draft.self ? { self: true } : {}), stage: draft.stage,
+    fee: Number(draft.fee) || 0, feeBy: draft.feeBy || "customer", returnIds: draft.returnIds,
+    charges: draft.charges.map((row) => ({ id: row.id || `new${row.key}`, kind: row.kind, amount: Number(row.amount) || 0, note: row.note, at: "" })),
+    collected: draft.collected.trim() === "" || !Number.isFinite(Number(draft.collected)) ? null : Number(draft.collected), collectedAt: null, ...(draft.chargesTaken ? { chargesTaken: true } : {}), note: draft.note, at: "",
+  });
+
+  async function save() {
+    if (!order.shipment) return setError("حددي شركة الشحن للأوردر الأول (زرار \"شركة الشحن\").");
+    for (const [index, trip] of trips.entries()) {
+      const name = trips.length > 1 ? `مشوار ${index + 1}: ` : "";
+      if (!trip.feeBy) return setError(`${name}مين دفع شحن المشوار؟`);
+      if (trip.fee.trim() === "" || !(Number(trip.fee) >= 0)) return setError(`${name}اكتبي شحن المشوار (صفر لو ببلاش).`);
+      if (trip.charges.some((row) => !(Number(row.amount) > 0))) return setError(`${name}مبلغ كل خصم لازم يبقى أكبر من صفر.`);
+      if (trip.collected.trim() !== "" && !(Number(trip.collected) >= 0)) return setError(`${name}المبلغ اللي حصّلتيه لازم يبقى رقم صفر أو أكتر.`);
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const shipment = order.shipment;
+      const result = await saveShipment(order, {
+        company: shipment.company, tracking: shipment.tracking, charges: shipment.charges, collected: shipment.collected, self: shipment.self === true,
+        trips: trips.map((trip) => ({
+          ...(trip.id ? { id: trip.id } : {}), company: trip.company.trim(), tracking: trip.tracking.trim(), self: trip.self, stage: trip.stage, fee: Number(trip.fee), feeBy: trip.feeBy, returnIds: trip.returnIds,
+          charges: trip.charges.map((row) => ({ ...(row.id ? { id: row.id } : {}), kind: row.kind, amount: Number(row.amount), note: row.note })),
+          collected: trip.collected.trim() === "" ? null : Number(trip.collected), chargesTaken: trip.chargesTaken, note: trip.note,
+        })),
+      });
+      if ("unauthorized" in result) return router.replace("/admin/login");
+      if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
+      onSaved(result.shipment);
+    } catch {
+      setError("مفيش اتصال. جربي تاني.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialogRef} className="admin-dialog order-shipment-dialog order-trips-dialog" dir="rtl" aria-labelledby="order-trips-title" onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="admin-dialog-inner">
+        <header className="admin-dialog-head">
+          <div>
+            <h2 id="order-trips-title">مشوار تبديل <span dir="ltr" className="mono">{order.orderId}</span></h2>
+            <p className="admin-muted">مشوار تاني على نفس الأوردر: المندوب بياخد القطعة الجديدة للعميلة ويرجّع القديمة. فرق سعر القطع اللي في المشوار بيتحصّل عليه هو (مش على المشوار الأول)، وشحنه يا العميلة دفعته يا على حسابك (بيتخصم من مكسب الأوردر). بيظهر في &quot;شركات الشحن&quot; سطر لوحده.</p>
+          </div>
+          <button type="button" className="admin-icon-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button>
+        </header>
+
+        <div className="admin-dialog-body">
+          {!order.shipment && <p className="admin-flag warn">الأوردر لسه ملوش شركة شحن. حدديها الأول من زرار &quot;شركة الشحن&quot;.</p>}
+          {exchanges.length === 0 && <p className="admin-flag warn">مفيش قطع متسجل إنها اتبدلت. سجّلي التبديل من &quot;رجّعت قطعة&quot; ← &quot;استبدلتها بقطعة تانية&quot; علشان فرق السعر يتحسب على المشوار.</p>}
+          {trips.map((trip, index) => {
+            const money = tripMoney(order, toTrip(trip), order.tripLedger?.[trip.id]);
+            const others = new Set(trips.filter((row) => row.key !== trip.key).flatMap((row) => row.returnIds));
+            return (
+              <section key={trip.key} className="admin-detail order-trip-form" aria-label={`مشوار التبديل ${index + 1}`}>
+                <div className="couriers-ledger-head">
+                  <h3>مشوار تبديل {trips.length > 1 ? index + 1 : ""}</h3>
+                  <button type="button" className="admin-icon-btn danger" aria-label={`امسحي مشوار التبديل ${index + 1}`} onClick={() => { if (window.confirm("مسح مشوار التبديل ده؟")) setTrips((rows) => rows.filter((row) => row.key !== trip.key)); }}><Trash2 size={16} /></button>
+                </div>
+                <div className="order-shipment-companies" role="group" aria-label="اختاري الشركة">
+                  {saved?.map((item) => {
+                    const active = sameCompany(item.name, trip.company);
+                    return <button key={item.id} type="button" className={`order-shipment-company${active ? " active" : ""}`} aria-pressed={active} onClick={() => pick(trip.key, item.name)}><Truck size={15} aria-hidden="true" /><strong>{item.name}</strong>{item.self && <small>بتاعنا</small>}</button>;
+                  })}
+                </div>
+                <div className="order-shipment-head">
+                  <label className="admin-field"><span>الشركة</span><input value={trip.company} maxLength={60} placeholder="مثلاً: بوسطة" onChange={(event) => pick(trip.key, event.target.value)} /></label>
+                  <label className="admin-field"><span>رقم البوليصة (اختياري)</span><input dir="ltr" value={trip.tracking} maxLength={60} onChange={(event) => setTrip(trip.key, { tracking: event.target.value })} /></label>
+                  <label className="admin-field"><span>المشوار فين؟</span>
+                    <select value={trip.stage} onChange={(event) => setTrip(trip.key, { stage: event.target.value as TripStage })}>
+                      {TRIP_STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <label className="order-shipment-self"><input type="checkbox" checked={trip.self} onChange={(event) => setTrip(trip.key, { self: event.target.checked })} /><span><strong>وصّلناه بنفسنا</strong> (اسكوتر / مندوب خاص)</span></label>
+                <div className="order-shipment-head">
+                  <label className="admin-field"><span>شحن المشوار (ج.م)</span><input type="number" inputMode="decimal" min={0} value={trip.fee} onChange={(event) => setTrip(trip.key, { fee: event.target.value })} /></label>
+                  <fieldset className="order-refusal-whole">
+                    <legend>مين دفع الشحن؟</legend>
+                    {TRIP_FEE_BY.map((item) => <label key={item.id}><input type="radio" name={`trip-fee-${trip.key}`} checked={trip.feeBy === item.id} onChange={() => setTrip(trip.key, { feeBy: item.id })} /> {item.label}</label>)}
+                  </fieldset>
+                </div>
+                <h4>القطع اللي في المشوار</h4>
+                {order.returns.length === 0 ? <p className="admin-muted small">مفيش قطع مرتجعة أو متبدلة على الأوردر.</p> : (
+                  <ul className="order-refusal-pieces">
+                    {order.returns.map((item) => {
+                      const line = returnLine(order, item);
+                      const onOther = others.has(item.id);
+                      const on = trip.returnIds.includes(item.id);
+                      return (
+                        <li key={item.id}>
+                          <label>
+                            <input type="checkbox" checked={on} disabled={onOther} onChange={(event) => setTrip(trip.key, { returnIds: event.target.checked ? [...trip.returnIds, item.id] : trip.returnIds.filter((id) => id !== item.id) })} />
+                            <strong>{line.name}</strong> × {item.quantity}{line.instead ? <> ← بدلتها بـ <strong>{line.instead}</strong></> : <> (رجّعتلها فلوسها)</>}
+                          </label>
+                          <small className="admin-muted">{onOther ? "في مشوار تاني" : item.via === "me" ? "الفرق اتدفع ليكي مباشرة (مش على المشوار)" : line.difference > 0 ? `العميلة تدفع فرق ${formatEGP(line.difference)}` : line.difference < 0 ? `يرجعلها ${formatEGP(-line.difference)}` : "من غير فرق"}</small>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <h4>خصومات الشركة على المشوار</h4>
+                {trip.charges.map((row, chargeIndex) => (
+                  <div className="order-shipment-row" key={row.key}>
+                    <label className="admin-field"><span>النوع</span>
+                      <select value={row.kind} onChange={(event) => { if (isChargeKind(event.target.value)) setTrip(trip.key, { charges: trip.charges.map((item) => (item.key === row.key ? { ...item, kind: event.target.value as ChargeKind } : item)) }); }}>
+                        {CHARGE_KINDS.map((kind) => <option key={kind.id} value={kind.id}>{kind.label}</option>)}
+                      </select>
+                    </label>
+                    <label className="admin-field"><span>المبلغ (ج.م)</span><input type="number" inputMode="decimal" min={0} value={row.amount} onChange={(event) => setTrip(trip.key, { charges: trip.charges.map((item) => (item.key === row.key ? { ...item, amount: event.target.value } : item)) })} /></label>
+                    <label className="admin-field"><span>ملاحظة (اختياري)</span><input value={row.note} maxLength={200} onChange={(event) => setTrip(trip.key, { charges: trip.charges.map((item) => (item.key === row.key ? { ...item, note: event.target.value } : item)) })} /></label>
+                    <button type="button" className="admin-icon-btn danger" aria-label={`امسحي الخصم ${chargeIndex + 1}`} onClick={() => setTrip(trip.key, { charges: trip.charges.filter((item) => item.key !== row.key) })}><Trash2 size={16} /></button>
+                  </div>
+                ))}
+                <div className="order-shipment-picks">
+                  {CHARGE_KINDS.map((kind) => <button key={kind.id} type="button" className="admin-chip" onClick={() => setTrip(trip.key, { charges: [...trip.charges, { key: nextKey.current++, id: "", kind: kind.id, amount: "", note: "" }] })}><Plus size={14} /> {kind.label}</button>)}
+                </div>
+                <div className="order-shipment-head">
+                  <label className="admin-field"><span>حصّلتي كام للمشوار ده؟</span><input type="number" inputMode="decimal" min={0} value={trip.collected} placeholder="لسه محصّلتش" onChange={(event) => setTrip(trip.key, { collected: event.target.value })} /></label>
+                  <label className="admin-field"><span>ملاحظة (اختياري)</span><input value={trip.note} maxLength={200} onChange={(event) => setTrip(trip.key, { note: event.target.value })} /></label>
+                </div>
+                {showMoney && (
+                  <dl className="admin-totals">
+                    <div><dt>فرق القطع</dt><dd>{money.difference >= 0 ? formatEGP(money.difference) : `− ${formatEGP(-money.difference)}`}</dd></div>
+                    {trip.feeBy === "customer" && trip.stage !== "returned" && <div><dt>+ الشحن من العميلة</dt><dd>{formatEGP(Number(trip.fee) || 0)}</dd></div>}
+                    <div><dt>{money.collection < 0 ? "المندوب بيرجّع للعميلة" : "بيتحصّل من العميلة"}</dt><dd>{formatEGP(Math.abs(money.collection))}</dd></div>
+                    <div><dt>الشركة بتاخد الشحن</dt><dd>− {formatEGP(money.fee)}</dd></div>
+                    {money.charges > 0 && <div><dt>الخصومات</dt><dd>− {formatEGP(money.charges)}</dd></div>}
+                    <div className="grand"><dt>{money.expected < 0 ? "الشركة تخصم" : "المفروض تحوّلك"}</dt><dd>{formatEGP(Math.abs(money.expected))}</dd></div>
+                    {money.cost > 0 && <div><dt>على مكسب الأوردر</dt><dd className="admin-negative">− {formatEGP(money.cost)}</dd></div>}
+                  </dl>
+                )}
+              </section>
+            );
+          })}
+          <button type="button" className="admin-chip" onClick={() => setTrips((rows) => [...rows, blank(nextKey.current++, rows)])}><Plus size={14} /> مشوار تبديل تاني</button>
+        </div>
+
+        {error && <p className="admin-error" role="alert">{error}</p>}
+        <footer className="admin-dialog-actions actions">
+          <button type="button" onClick={onClose}>إلغاء</button>
+          <button type="button" className="admin-primary" disabled={saving || !order.shipment} onClick={() => void save()}>{saving ? "جاري الحفظ…" : "حفظ"}</button>
+        </footer>
+      </div>
+    </dialog>
   );
 }
 
@@ -422,7 +664,9 @@ function CompaniesTable({ orders, used }: { orders: UnifiedOrder[]; used: string
 const cairoToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date());
 const round2 = (value: number) => Math.round(value * 100) / 100;
 type Ledger = { transfers: CourierTransfer[]; charges: CompanyCharge[] };
-type ShipRow = { order: UnifiedOrder; value: ReturnType<typeof shipmentMoney> };
+/** One line of a company's account: the order's delivery (trip null) or one of its exchange trips; key = its ledger key. */
+type ShipRow = { order: UnifiedOrder; value: ReturnType<typeof shipmentMoney>; key: string; trip: ExchangeTrip | null };
+const rowName = (row: ShipRow) => (row.trip ? `${row.order.orderId} (تبديل)` : row.order.orderId);
 
 async function sendJson(url: string, method: "POST" | "DELETE", body?: object) {
   const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -439,12 +683,12 @@ type DeductionDraft = { key: string; kind: DeductionKind; amount: string; orderI
  * order already paid or charged, or a charge added after the order was paid) and company charges not closed yet.
  */
 function knownDeductions(rows: ShipRow[], openCharges: CompanyCharge[]): DeductionDraft[] {
-  const dues = rows.flatMap(({ order, value }): DeductionDraft[] => {
+  const dues = rows.flatMap(({ key, trip, value }): DeductionDraft[] => {
     const due = value.owed !== null && (value.remaining ?? 0) < -0.005 ? -(value.remaining ?? 0)
       : value.extra > 0.005 && value.charges > 0 ? Math.min(value.extra, value.charges) : 0;
     if (due < 0.01) return [];
-    const why = value.stage === "delivered" ? "مصاريف بعد التحصيل" : stageLabel(value.stage);
-    return [{ key: `due:${order.orderId}`, kind: "due", amount: String(round2(due)), orderId: order.orderId, chargeId: "", note: "", label: why }];
+    const why = trip ? `مشوار تبديل: ${tripStageLabel(trip.stage)}` : value.stage === "delivered" ? "مصاريف بعد التحصيل" : stageLabel(value.stage);
+    return [{ key: `due:${key}`, kind: "due", amount: String(round2(due)), orderId: key, chargeId: "", note: "", label: why }];
   });
   const charges = openCharges.map((charge): DeductionDraft => ({ key: `charge:${charge.id}`, kind: "charge", amount: String(charge.amount), orderId: "", chargeId: charge.id, note: "", label: `${companyChargeLabel(charge.kind)} ${charge.date}${charge.note ? ` (${charge.note})` : ""}` }));
   return [...dues, ...charges];
@@ -462,7 +706,7 @@ function TransferDialog({ company, rows, openCharges, onClose, onSaved }: { comp
   // Locks at once on the first click (state updates only after the next render).
   const busy = useRef(false);
   // Finished orders still waiting for money from this company, oldest first.
-  const open = rows.filter((row) => row.value.owed !== null && (row.value.remaining ?? 0) > 0.005).toSorted((a, b) => a.order.createdAt.localeCompare(b.order.createdAt));
+  const open = rows.filter((row) => row.value.owed !== null && (row.value.remaining ?? 0) > 0.005).toSorted((a, b) => a.order.createdAt.localeCompare(b.order.createdAt) || a.key.localeCompare(b.key));
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(cairoToday);
   const [note, setNote] = useState("");
@@ -484,7 +728,7 @@ function TransferDialog({ company, rows, openCharges, onClose, onSaved }: { comp
   // What should have come in: the orders less what the company kept.
   const net = round2(sum - kept);
   const diff = round2((Number.isFinite(total) ? total : 0) - net);
-  const orderChoices = rows.map((row) => row.order.orderId);
+  const orderChoices = rows.map((row) => ({ key: row.key, name: rowName(row) }));
 
   const toggleKnown = (item: DeductionDraft) => {
     setError("");
@@ -500,8 +744,8 @@ function TransferDialog({ company, rows, openCharges, onClose, onSaved }: { comp
     setError("");
     setShares((current) => {
       const next = { ...current };
-      if (next[row.order.orderId] !== undefined) delete next[row.order.orderId];
-      else next[row.order.orderId] = String(row.value.remaining ?? 0);
+      if (next[row.key] !== undefined) delete next[row.key];
+      else next[row.key] = String(row.value.remaining ?? 0);
       return next;
     });
   };
@@ -514,7 +758,7 @@ function TransferDialog({ company, rows, openCharges, onClose, onSaved }: { comp
     for (const row of open) {
       if (left <= 0.005) break;
       const share = round2(Math.min(row.value.remaining ?? 0, left));
-      next[row.order.orderId] = String(share);
+      next[row.key] = String(share);
       left = round2(left - share);
     }
     setShares(next);
@@ -532,7 +776,7 @@ function TransferDialog({ company, rows, openCharges, onClose, onSaved }: { comp
     // A share above what an order still waits for is extra money: it is counted as shipping-difference gain, so it is
     // confirmed first (with the orders and amounts). Cancelling saves nothing.
     const over = picked.flatMap(([orderId, share]) => {
-      const waiting = open.find((row) => row.order.orderId === orderId)?.value.remaining ?? 0;
+      const waiting = open.find((row) => row.key === orderId)?.value.remaining ?? 0;
       const extra = round2(Number(share) - waiting);
       return extra >= 0.01 ? [{ orderId, extra }] : [];
     });
@@ -600,14 +844,14 @@ function TransferDialog({ company, rows, openCharges, onClose, onSaved }: { comp
                   <thead><tr><th /><th>الأوردر</th><th>العميلة</th><th>فاضل</th><th>من التحويل ده</th></tr></thead>
                   <tbody>
                     {open.map((row) => {
-                      const on = shares[row.order.orderId] !== undefined;
+                      const on = shares[row.key] !== undefined;
                       return (
-                        <tr key={row.order.orderId} className={on ? "active" : undefined}>
-                          <td><input type="checkbox" checked={on} onChange={() => toggle(row)} aria-label={`الأوردر ${row.order.orderId}`} /></td>
-                          <td className="mono" dir="ltr">{row.order.orderId}</td>
+                        <tr key={row.key} className={on ? "active" : undefined}>
+                          <td><input type="checkbox" checked={on} onChange={() => toggle(row)} aria-label={`الأوردر ${rowName(row)}`} /></td>
+                          <td><span className="mono" dir="ltr">{row.order.orderId}</span>{row.trip && <small className="couriers-trip-tag">مشوار تبديل</small>}</td>
                           <td>{row.order.customerName || "—"}</td>
                           <td>{formatEGP(row.value.remaining ?? 0)}</td>
-                          <td><input type="number" inputMode="decimal" min={0} disabled={!on} value={shares[row.order.orderId] ?? ""} aria-label={`مبلغ الأوردر ${row.order.orderId}`} onChange={(event) => { setError(""); setShares((current) => ({ ...current, [row.order.orderId]: event.target.value })); }} /></td>
+                          <td><input type="number" inputMode="decimal" min={0} disabled={!on} value={shares[row.key] ?? ""} aria-label={`مبلغ الأوردر ${rowName(row)}`} onChange={(event) => { setError(""); setShares((current) => ({ ...current, [row.key]: event.target.value })); }} /></td>
                         </tr>
                       );
                     })}
@@ -632,7 +876,7 @@ function TransferDialog({ company, rows, openCharges, onClose, onSaved }: { comp
                       return (
                         <tr key={item.key} className={on ? "active" : undefined}>
                           <td><input type="checkbox" checked={on} onChange={() => toggleKnown(item)} aria-label={`خصم ${item.orderId ? `${item.orderId} ` : ""}${item.label}`} /></td>
-                          <td>{item.kind === "due" ? <><span className="mono" dir="ltr">{item.orderId}</span> — {item.label}</> : item.label}</td>
+                          <td>{item.kind === "due" ? <><span className="mono" dir="ltr">{item.orderId.split("--")[0]}</span> — {item.label}</> : item.label}</td>
                           <td>{formatEGP(Number(item.amount))}</td>
                         </tr>
                       );
@@ -653,7 +897,7 @@ function TransferDialog({ company, rows, openCharges, onClose, onSaved }: { comp
                   <span>على</span>
                   <select value={row.orderId} onChange={(event) => editDeduction(row.key, { orderId: event.target.value })}>
                     <option value="">الشركة (مش أوردر معيّن)</option>
-                    {orderChoices.map((orderId) => <option key={orderId} value={orderId}>{orderId}</option>)}
+                    {orderChoices.map((choice) => <option key={choice.key} value={choice.key}>{choice.name}</option>)}
                   </select>
                 </label>
                 <label className="admin-field">
@@ -755,7 +999,7 @@ function OrderChargeForm({ row, onClose, onSaved }: { row: ShipRow; onClose: () 
     setSaving(true);
     setError("");
     try {
-      const result = await saveShipment(row.order, { company: shipment.company, tracking: shipment.tracking, charges: [...shipment.charges, { kind, amount: Number(amount), note }], collected: shipment.collected, self: shipment.self === true });
+      const result = await saveEntry(row, { charges: [...(row.trip ?? shipment).charges, { kind, amount: Number(amount), note }] });
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) return setError(result.error ?? "تعذر الحفظ.");
       onSaved(result.shipment);
@@ -767,7 +1011,7 @@ function OrderChargeForm({ row, onClose, onSaved }: { row: ShipRow; onClose: () 
   }
 
   return (
-    <div className="couriers-company-charge" role="group" aria-label={`مصاريف على الأوردر ${row.order.orderId}`}>
+    <div className="couriers-company-charge" role="group" aria-label={`مصاريف على الأوردر ${rowName(row)}`}>
       <label className="admin-field">
         <span>النوع</span>
         <select value={kind} onChange={(event) => { if (isChargeKind(event.target.value)) setKind(event.target.value); }}>
@@ -797,13 +1041,13 @@ function TakenToggle({ row, onSaved, onError }: { row: ShipRow; onSaved: (shipme
   const [saving, setSaving] = useState(false);
   const shipment = row.order.shipment;
   const { value } = row;
-  const checked = shipment?.chargesTaken === true;
+  const checked = (row.trip ?? shipment)?.chargesTaken === true;
   if (!shipment || value.self || !(checked || (value.owed !== null && value.owed < 0 && (value.remaining ?? 0) < -0.005))) return null;
 
   async function toggle(next: boolean) {
     setSaving(true);
     try {
-      const result = await saveShipment(row.order, { company: shipment!.company, tracking: shipment!.tracking, charges: shipment!.charges, collected: shipment!.collected, self: shipment!.self === true, chargesTaken: next });
+      const result = await saveEntry(row, { chargesTaken: next });
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) return onError(result.error ?? "تعذر الحفظ.");
       onSaved(result.shipment);
@@ -841,17 +1085,16 @@ function CollectedCell({ row, onSaved, onError, showMoney }: { row: ShipRow; onS
     const extra = stage === "delivered" && owed !== null ? round2((value ?? 0) + transferred - Math.max(owed, 0)) : 0;
     if (extra >= 0.01) {
       const text = showMoney
-        ? `المبلغ المحصّل للأوردر ${row.order.orderId} هيبقى أكتر من المستحق بـ ${formatEGP(extra)}.\nالزيادة هتتحسب مكسب من فرق الشحن. تأكيد الحفظ؟`
-        : `المبلغ المحصّل للأوردر ${row.order.orderId} أكتر من المستحق. تأكيد الحفظ؟`;
+        ? `المبلغ المحصّل للأوردر ${rowName(row)} هيبقى أكتر من المستحق بـ ${formatEGP(extra)}.\nالزيادة هتتحسب مكسب من فرق الشحن. تأكيد الحفظ؟`
+        : `المبلغ المحصّل للأوردر ${rowName(row)} أكتر من المستحق. تأكيد الحفظ؟`;
       if (!window.confirm(text)) {
         setDraft(initial);
         return;
       }
     }
-    const shipment = row.order.shipment!;
     setSaving(true);
     try {
-      const result = await saveShipment(row.order, { company: shipment.company, tracking: shipment.tracking, charges: shipment.charges, collected: value, self: shipment.self === true });
+      const result = await saveEntry(row, { collected: value });
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) {
         setDraft(initial);
@@ -865,7 +1108,7 @@ function CollectedCell({ row, onSaved, onError, showMoney }: { row: ShipRow; onS
 
   return (
     <div className="couriers-collected">
-      <input type="number" inputMode="decimal" min={0} value={draft} disabled={saving} placeholder="—" aria-label={`المبلغ المحصّل للأوردر ${row.order.orderId}`}
+      <input type="number" inputMode="decimal" min={0} value={draft} disabled={saving} placeholder="—" aria-label={`المبلغ المحصّل للأوردر ${rowName(row)}`}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => void commit()}
         onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); if (event.key === "Escape") setDraft(initial); }} />
@@ -982,6 +1225,7 @@ export function CouriersTab({ showMoney = true, OrderWindow }: { showMoney?: boo
   const [transferOpen, setTransferOpen] = useState(false);
   const [companyChargeOpen, setCompanyChargeOpen] = useState(false);
   const [chargeFor, setChargeFor] = useState<string | null>(null);
+  const [tripsFor, setTripsFor] = useState<UnifiedOrder | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1022,16 +1266,15 @@ export function CouriersTab({ showMoney = true, OrderWindow }: { showMoney?: boo
   // With the shipping company but no company chosen for them yet.
   const unnamed = useMemo(() => (orders ?? []).filter((order) => !order.archived && !order.shipment?.company && shipmentMoney(order).stage === "with-courier").length, [orders]);
   const rows = useMemo(() => (orders ?? [])
-    .filter((order) => selected !== null && order.shipment !== null && order.shipment.company === selected)
-    .map((order) => ({ order, value: shipmentMoney(order) }))
+    .flatMap((order) => shipEntries(order).filter((entry) => selected !== null && entry.company === selected).map((entry): ShipRow => ({ order, value: entry.value, key: entry.key, trip: entry.trip })))
     .toSorted((a, b) => Number(Math.abs(b.value.remaining ?? 0) >= 0.01) - Number(Math.abs(a.value.remaining ?? 0) >= 0.01) || b.order.createdAt.localeCompare(a.order.createdAt)), [orders, selected]);
 
   // "حصّلت": what she typed on the order becomes the full amount still not covered by transfers.
-  async function settle({ order, value }: ShipRow) {
-    setBusyId(order.orderId);
+  async function settle(row: ShipRow) {
+    const { order, value } = row;
+    setBusyId(row.key);
     try {
-      const shipment = order.shipment ?? { company: "", tracking: "", charges: [], collected: null, collectedAt: null };
-      const result = await saveShipment(order, { company: shipment.company, tracking: shipment.tracking, charges: shipment.charges, collected: round2((value.manualCollected ?? 0) + (value.remaining ?? 0)), self: shipment.self === true });
+      const result = await saveEntry(row, { collected: round2((value.manualCollected ?? 0) + (value.remaining ?? 0)) });
       if ("unauthorized" in result) return router.replace("/admin/login");
       if ("error" in result) return setError(result.error ?? "مقدرناش نحفظ.");
       setOrders((current) => current?.map((item) => (item.orderId === order.orderId ? { ...item, shipment: result.shipment } : item)) ?? null);
@@ -1103,27 +1346,27 @@ export function CouriersTab({ showMoney = true, OrderWindow }: { showMoney?: boo
                   <thead><tr><th>الأوردر</th><th>العميلة</th><th>الحالة</th>{showMoney && <><th>بتحصّله</th><th>خصومات</th><th>المفروض يتحوّل</th></>}<th>حصّلتي</th>{showMoney && <th>فاضل</th>}<th /></tr></thead>
                   <tbody>
                     {rows.map((row) => {
-                      const { order, value } = row;
+                      const { order, value, trip } = row;
                       const saved = (shipment: Shipment | null) => { setChargeFor(null); setOrders((current) => current?.map((item) => (item.orderId === order.orderId ? { ...item, shipment } : item)) ?? null); };
                       return (
-                      <Fragment key={order.orderId}>
+                      <Fragment key={row.key}>
                       <tr>
-                        <td><button type="button" className="link mono couriers-order-link" dir="ltr" aria-label={`تفاصيل الأوردر ${order.orderId}`} onClick={() => setViewing(order.orderId)}>{order.orderId}</button>{order.shipment?.tracking && <small className="admin-muted"> #{order.shipment.tracking}</small>}</td>
+                        <td><button type="button" className="link mono couriers-order-link" dir="ltr" aria-label={`تفاصيل الأوردر ${order.orderId}`} onClick={() => setViewing(order.orderId)}>{order.orderId}</button>{trip && <small className="couriers-trip-tag">مشوار تبديل</small>}{(trip ? trip.tracking : order.shipment?.tracking) && <small className="admin-muted"> #{trip ? trip.tracking : order.shipment?.tracking}</small>}</td>
                         <td>{order.customerName || "—"}</td>
-                        <td><span className={`ship-stage ${value.stage}`}>{stageLabel(value.stage)}</span></td>
-                        {showMoney && <><td>{value.stage === "returned" || value.stage === "cancelled" ? "—" : formatEGP(value.collection)}</td>
+                        <td><span className={`ship-stage ${value.stage}`}>{trip ? tripStageLabel(trip.stage) : stageLabel(value.stage)}</span></td>
+                        {showMoney && <><td>{value.stage === "returned" || value.stage === "cancelled" ? "—" : value.collection < 0 ? <small>بيرجّع للعميلة {formatEGP(-value.collection)}</small> : formatEGP(value.collection)}</td>
                         <td>{value.charges ? `− ${formatEGP(value.charges)}` : "—"}</td>
                         <td>{value.owed === null ? <small className="admin-muted">{value.stage === "with-courier" ? `هيبقى ${formatEGP(value.expected)}` : "—"}</small> : owedText(value.owed)}</td></>}
-                        <td><CollectedCell key={`${order.orderId}-${value.manualCollected ?? ""}`} row={row} onSaved={saved} onError={setError} showMoney={showMoney} /></td>
+                        <td><CollectedCell key={`${row.key}-${value.manualCollected ?? ""}`} row={row} onSaved={saved} onError={setError} showMoney={showMoney} /></td>
                         {showMoney && <td>{value.remaining === null ? "—" : value.extra > 0 ? <span className="admin-positive">✓ <small>{gainText(value.extra)}</small></span> : value.taken > 0 ? <span className="admin-positive"><small>{takenText(value.taken)}</small></span> : Math.abs(value.remaining) < 0.01 ? <span className="admin-positive">✓</span> : <strong className="admin-negative">{leftText(value)}</strong>}{value.customerPaid > 0 && <><br /><CustomerPaidNote value={value} /></>}</td>}
                         <td className="couriers-actions">
                           {showMoney && <TakenToggle row={row} onSaved={saved} onError={setError} />}
-                          {showMoney && value.owed !== null && (value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === order.orderId} onClick={() => void settle(row)}><Check size={14} /> حصّلت</button>}
-                          <button type="button" className="admin-chip" aria-expanded={chargeFor === order.orderId} onClick={() => setChargeFor((current) => (current === order.orderId ? null : order.orderId))}><Plus size={14} /> مصاريف</button>
-                          <button type="button" className="admin-chip" onClick={() => setEditing(order)}>تعديل</button>
+                          {showMoney && value.owed !== null && (value.remaining ?? 0) >= 0.01 && <button type="button" className="admin-chip" disabled={busyId === row.key} onClick={() => void settle(row)}><Check size={14} /> حصّلت</button>}
+                          <button type="button" className="admin-chip" aria-expanded={chargeFor === row.key} onClick={() => setChargeFor((current) => (current === row.key ? null : row.key))}><Plus size={14} /> مصاريف</button>
+                          <button type="button" className="admin-chip" onClick={() => (trip ? setTripsFor(order) : setEditing(order))}>تعديل</button>
                         </td>
                       </tr>
-                      {chargeFor === order.orderId && <tr className="couriers-charge-row"><td colSpan={showMoney ? 9 : 5}><OrderChargeForm row={row} onClose={() => setChargeFor(null)} onSaved={saved} /></td></tr>}
+                      {chargeFor === row.key && <tr className="couriers-charge-row"><td colSpan={showMoney ? 9 : 5}><OrderChargeForm row={row} onClose={() => setChargeFor(null)} onSaved={saved} /></td></tr>}
                       </Fragment>
                       );
                     })}
@@ -1136,6 +1379,17 @@ export function CouriersTab({ showMoney = true, OrderWindow }: { showMoney?: boo
       )}
       {showMoney && transferOpen && selected !== null && <TransferDialog company={selected} rows={rows} openCharges={ledger.charges.filter((charge) => charge.company === selected && !effects.closed.has(charge.id))} onClose={() => setTransferOpen(false)} onSaved={() => { setTransferOpen(false); void load(); }} />}
       {viewing && orders && OrderWindow && <OrderWindow orderId={viewing} orders={orders} showMoney={showMoney} onClose={() => setViewing(null)} onOrdersChange={setOrders} onReload={() => void load()} />}
+      {tripsFor && (
+        <TripsDialog
+          order={tripsFor}
+          showMoney={showMoney}
+          onClose={() => setTripsFor(null)}
+          onSaved={(shipment) => {
+            setOrders((current) => current?.map((item) => (item.orderId === tripsFor.orderId ? { ...item, shipment } : item)) ?? null);
+            setTripsFor(null);
+          }}
+        />
+      )}
       {editing && (
         <ShipmentDialog
           order={editing}

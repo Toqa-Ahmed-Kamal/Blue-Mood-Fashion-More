@@ -9,7 +9,7 @@ import { isOrderVaultConfigured, type OrderDetails } from "@/lib/order-vault";
 import { RedisUnavailableError } from "@/lib/redis";
 import { storeOf } from "@/lib/platform/store-header";
 import { loadCourierLedger } from "@/lib/couriers-store";
-import { ledgerEffects } from "@/lib/shipment";
+import { ledgerEffects, tripKey, type TripLedger } from "@/lib/shipment";
 
 export const runtime = "nodejs";
 
@@ -40,7 +40,16 @@ export async function GET(request: Request) {
     // Each order's cost, margin, share of its month's expenses and net profit (same rules as الإدارة المالية).
     const money = orderFinance({ live: live.map(({ order }) => order), old: old.orders, costs, expenses, transferred, ledgerCharges });
     const orders = mergeAllOrders(live.map(({ order }) => ({ order, details: details[order.orderId] ?? null })), old.orders)
-      .map((order) => ({ ...order, ...(showMoney && transferred[order.orderId] ? { transferred: transferred[order.orderId] } : {}), ...(showMoney && ledgerCharges[order.orderId] ? { ledgerCharges: ledgerCharges[order.orderId] } : {}), money: showMoney ? money[order.orderId] ?? null : null }));
+      .map((order) => {
+        // Each exchange trip's share of transfers and its deductions, under its own key in the ledger.
+        const trips = order.shipment?.trips ?? [];
+        const tripLedger: Record<string, TripLedger> = {};
+        for (const trip of trips) {
+          const key = tripKey(order.orderId, trip.id);
+          if (transferred[key] || ledgerCharges[key]) tripLedger[trip.id] = { transferred: transferred[key] ?? 0, charges: ledgerCharges[key] ?? 0 };
+        }
+        return { ...order, ...(showMoney && transferred[order.orderId] ? { transferred: transferred[order.orderId] } : {}), ...(showMoney && ledgerCharges[order.orderId] ? { ledgerCharges: ledgerCharges[order.orderId] } : {}), ...(showMoney && Object.keys(tripLedger).length ? { tripLedger } : {}), money: showMoney ? money[order.orderId] ?? null : null };
+      });
     return json(200, { success: true, orders, vaultConfigured: vault, unreadableOldOrders: old.unreadable });
   } catch (error) {
     console.error("[admin] all orders read failed", { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });

@@ -75,7 +75,7 @@ test("typed amount above what is owed: confirmed first in the table (as in the t
   const cell = ui.slice(ui.indexOf("function CollectedCell"), ui.indexOf("function LedgerLists"));
   assert.match(cell, /const extra = stage === "delivered" && owed !== null \? round2\(\(value \?\? 0\) \+ transferred - Math\.max\(owed, 0\)\) : 0;/);
   assert.match(cell, /if \(!window\.confirm\(text\)\) \{\s*setDraft\(initial\);\s*return;/, "cancel: back to the old value, nothing saved");
-  assert.ok(cell.indexOf("window.confirm") < cell.indexOf("saveShipment("), "the question comes before the save");
+  assert.ok(cell.indexOf("window.confirm") < cell.indexOf("saveEntry("), "the question comes before the save");
 });
 
 test("an order returned after it was paid by a transfer: the payment is due back to the company, profit unchanged", () => {

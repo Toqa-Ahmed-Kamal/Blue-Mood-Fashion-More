@@ -17,7 +17,7 @@
 // - More collected than owed on a finished order (the company kept less shipping than the customer paid) is the
 //   store's gain from the shipping difference (`extra`): it adds to the order's and the period's net profit.
 import type { Courier, Deposit, OrderStatus } from "./analytics-report.ts";
-import { netReturned, settledDirectly, type PieceReturn } from "./order-returns.ts";
+import { netReturned, returnDifference, settledDirectly, type PieceReturn } from "./order-returns.ts";
 import { governorateShippingFee } from "./shipping-rates.ts";
 
 export const CHARGE_KINDS = [
@@ -48,7 +48,49 @@ export type Shipment = {
    * she ticked it here instead of entering that transfer's deduction: nothing is left on the order.
    */
   chargesTaken?: boolean;
+  /** Later trips on the same order (an exchange: the new piece out, the old one back), each with its own money. */
+  trips?: ExchangeTrip[];
 };
+
+// ── Exchange trips ───────────────────────────────────────────────────────────
+// A trip after the order was delivered: the company (or our scooter) takes the new piece to her and brings the old
+// one back. It carries some of the order's piece returns (returnIds): their money difference is collected on this
+// trip, not on the first one. Its shipping is paid by her (collected with the difference) or by the store (a cost).
+export const TRIP_STAGES = [
+  { id: "with-courier", label: "لسه مع الشركة" },
+  { id: "delivered", label: "اتبدلت واتسلمت" },
+  { id: "returned", label: "رجع (التبديل متمش)" },
+] as const;
+export type TripStage = (typeof TRIP_STAGES)[number]["id"];
+export const TRIP_FEE_BY = [
+  { id: "customer", label: "العميلة دفعته (اتحصّل منها)" },
+  { id: "me", label: "على حسابي" },
+] as const;
+export type TripFeeBy = (typeof TRIP_FEE_BY)[number]["id"];
+export type ExchangeTrip = {
+  id: string;
+  company: string;
+  tracking: string;
+  /** Our own scooter / courier. */
+  self?: boolean;
+  stage: TripStage;
+  /** The trip's shipping and who paid it. */
+  fee: number;
+  feeBy: TripFeeBy;
+  /** The order's piece returns this trip carries (their difference is collected on it). */
+  returnIds: string[];
+  charges: ShipmentCharge[];
+  collected: number | null;
+  collectedAt: string | null;
+  chargesTaken?: boolean;
+  note: string;
+  at: string;
+};
+export const tripStageLabel = (stage: TripStage) => TRIP_STAGES.find((item) => item.id === stage)?.label ?? stage;
+/** The key of a trip in the company ledger (transfers and deductions), next to the orders' own ids. */
+export const tripKey = (orderId: string, tripId: string) => `${orderId}--${tripId}`;
+/** Returns carried by a trip: they are settled on it, not on the first delivery. */
+export const tripReturnIds = (shipment: Shipment | null | undefined) => new Set((shipment?.trips ?? []).flatMap((trip) => trip.returnIds));
 
 export function isChargeKind(value: unknown): value is ChargeKind {
   return CHARGE_KINDS.some((kind) => kind.id === value);
@@ -97,8 +139,74 @@ export function sanitizeShipment(raw: unknown, current: Shipment | undefined, no
   const customerPaid = paid && paid > 0 ? paid : null;
   // Not sent = kept as it was, like customerPaid.
   const chargesTaken = input.chargesTaken === undefined ? current?.chargesTaken === true : input.chargesTaken === true;
-  if (!company && !tracking && charges.length === 0 && collected === null && !self && customerPaid === null) return { shipment: undefined };
-  return { shipment: { company, tracking, charges, collected, collectedAt, ...(self ? { self: true } : {}), ...(customerPaid ? { customerPaid } : {}), ...(chargesTaken ? { chargesTaken: true } : {}) } };
+  // Not sent (every window but the trip one) = kept as they were.
+  let trips = current?.trips ?? [];
+  if (input.trips !== undefined) {
+    const checked = sanitizeTrips(input.trips, current?.trips ?? [], now, makeId);
+    if ("error" in checked) return checked;
+    trips = checked.trips;
+  }
+  if (!company && !tracking && charges.length === 0 && collected === null && !self && customerPaid === null && trips.length === 0) return { shipment: undefined };
+  return { shipment: { company, tracking, charges, collected, collectedAt, ...(self ? { self: true } : {}), ...(customerPaid ? { customerPaid } : {}), ...(chargesTaken ? { chargesTaken: true } : {}), ...(trips.length ? { trips } : {}) } };
+}
+
+const TRIP_ID = /^t[\da-z]{4,24}$/;
+const RETURN_ID = /^r[\da-z]{4,24}$/;
+const newTripId = () => `t${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+
+/** The trips from the trip window (the whole list each time). A return can ride on one trip only. */
+function sanitizeTrips(raw: unknown, current: ExchangeTrip[], now: Date, makeId: () => string): { trips: ExchangeTrip[] } | { error: string } {
+  if (!Array.isArray(raw) || raw.length > 10) return { error: "مشاوير التبديل مش مظبوطة." };
+  const before = new Map(current.map((trip) => [trip.id, trip]));
+  const carried = new Set<string>();
+  const trips: ExchangeTrip[] = [];
+  for (const item of raw) {
+    const row = item && typeof item === "object" && !Array.isArray(item) ? (item as Record<string, unknown>) : null;
+    if (!row) return { error: "مشاوير التبديل مش مظبوطة." };
+    const old = typeof row.id === "string" && TRIP_ID.test(row.id) ? before.get(row.id) : undefined;
+    const stage = TRIP_STAGES.find((entry) => entry.id === row.stage)?.id;
+    if (!stage) return { error: "اختاري حالة مشوار التبديل." };
+    const feeBy = TRIP_FEE_BY.find((entry) => entry.id === row.feeBy)?.id;
+    if (!feeBy) return { error: "مين دفع شحن مشوار التبديل؟" };
+    const fee = money(row.fee);
+    if (fee === undefined || fee === null) return { error: "شحن مشوار التبديل لازم يبقى رقم صفر أو أكتر." };
+    const ids = Array.isArray(row.returnIds) ? row.returnIds : [];
+    if (ids.length > 40 || ids.some((id) => typeof id !== "string" || !RETURN_ID.test(id))) return { error: "القطع اللي في المشوار مش مظبوطة." };
+    for (const id of ids as string[]) {
+      if (carried.has(id)) return { error: "نفس القطعة في مشوارين تبديل." };
+      carried.add(id);
+    }
+    const charges = parseCharges(row.charges, old?.charges ?? [], now, makeId);
+    if ("error" in charges) return charges;
+    const collected = money(row.collected);
+    if (collected === undefined) return { error: "المبلغ اللي حصّلتيه لازم يبقى رقم صفر أو أكتر." };
+    const collectedAt = collected === null ? null : old?.collected === collected && old.collectedAt ? old.collectedAt : now.toISOString();
+    const chargesTaken = row.chargesTaken === undefined ? old?.chargesTaken === true : row.chargesTaken === true;
+    trips.push({
+      id: old?.id ?? newTripId(), company: text(row.company, 60), tracking: text(row.tracking, 60), ...(row.self === true ? { self: true } : {}),
+      stage, fee, feeBy, returnIds: ids as string[], charges: charges.charges, collected, collectedAt, ...(chargesTaken ? { chargesTaken: true } : {}),
+      note: text(row.note, 200), at: old?.at ?? now.toISOString(),
+    });
+  }
+  return { trips };
+}
+
+/** Extra money the company kept on a trip (the whole list each time): existing ones keep their id and time. */
+function parseCharges(raw: unknown, current: ShipmentCharge[], now: Date, makeId: () => string): { charges: ShipmentCharge[] } | { error: string } {
+  const list = raw === undefined ? [] : raw;
+  if (!Array.isArray(list) || list.length > 20) return { error: "الخصومات مش مظبوطة." };
+  const before = new Map(current.map((charge) => [charge.id, charge]));
+  const charges: ShipmentCharge[] = [];
+  for (const item of list) {
+    if (typeof item !== "object" || item === null) return { error: "الخصومات مش مظبوطة." };
+    const row = item as Record<string, unknown>;
+    if (!isChargeKind(row.kind)) return { error: "اختاري نوع الخصم." };
+    const amount = money(row.amount);
+    if (amount === undefined || amount === null || amount <= 0) return { error: "مبلغ الخصم لازم يبقى رقم أكبر من صفر." };
+    const old = typeof row.id === "string" ? before.get(row.id) : undefined;
+    charges.push({ id: old?.id ?? makeId(), kind: row.kind, amount, note: text(row.note, 200), at: old?.at ?? now.toISOString() });
+  }
+  return { charges };
 }
 
 export const chargesTotal = (shipment: Shipment | null | undefined) => round((shipment?.charges ?? []).reduce((sum, charge) => sum + charge.amount, 0));
@@ -128,7 +236,10 @@ type ShipOrder = {
   transferred?: number;
   /** Charges on this order entered as deductions in a transfer (see ledgerChargesByOrder). */
   ledgerCharges?: number;
+  /** The same two, per exchange trip (by trip id). */
+  tripLedger?: Record<string, TripLedger>;
 };
+export type TripLedger = { transferred: number; charges: number };
 
 export function shipStage(order: Pick<ShipOrder, "status" | "courier">): ShipStage {
   if (order.status === "cancelled") return "cancelled";
@@ -152,10 +263,13 @@ export function shipmentMoney(order: ShipOrder) {
   const self = order.shipment?.self === true;
   const guessed = order.shippingCost === null ? governorateShippingFee(order.governorate) : null;
   const shipping = order.shippingCost ?? guessed ?? 0;
-  // Pieces given back come off (pieces taken instead add); value already counts both.
-  const total = order.total !== null ? order.total - netReturned(order.returns) : order.value + shipping;
+  // Pieces given back come off (pieces taken instead add); value already counts both. Pieces carried by a later
+  // exchange trip are settled on that trip, not here (this delivery collected the order as it was).
+  const onTrips = tripReturnIds(order.shipment);
+  const own = onTrips.size ? (order.returns ?? []).filter((item) => !onTrips.has(item.id)) : order.returns;
+  const total = order.total !== null ? order.total - netReturned(own) : order.value + netReturned(order.returns) - netReturned(own) + shipping;
   // A difference settled with the customer directly (not through the company): it collected that much less / more.
-  const collection = Math.max(0, round(total - (order.deposit?.amount ?? 0) - settledDirectly(order.returns)));
+  const collection = Math.max(0, round(total - (order.deposit?.amount ?? 0) - settledDirectly(own)));
   const charges = round(chargesTotal(order.shipment) + (order.ledgerCharges ?? 0));
   // Delivered by the store: nobody keeps the shipping or the charges out of the collection.
   const fee = self ? 0 : shipping;
@@ -176,6 +290,59 @@ export function shipmentMoney(order: ShipOrder) {
   // (a deduction already entered in a transfer is not taken twice).
   const taken = order.shipment?.chargesTaken === true && backToCompany && open !== null && open < 0 ? round(-open) : 0;
   return { stage, self, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, customerPaid, taken, remaining: open === null ? null : round(open + taken) };
+}
+
+/**
+ * Money of one exchange trip, in the same shape as shipmentMoney (so the company page treats it as a row of its own):
+ * - collection: the difference of the pieces it carries (she pays more → collected; less → given back to her) plus
+ *   the trip's shipping when she paid it; nothing when the trip came back (the exchange did not happen);
+ * - owed = collection − shipping − charges (below zero = the store owes the company);
+ * - cost: what the trip costs the order's profit: its charges, plus its shipping when the store paid it (or when the
+ *   trip came back, as she paid nothing).
+ */
+export function tripMoney(order: Pick<ShipOrder, "returns">, trip: ExchangeTrip, ledger: TripLedger = { transferred: 0, charges: 0 }) {
+  const stage: ShipStage = trip.stage;
+  const carried = (order.returns ?? []).filter((item) => trip.returnIds.includes(item.id) && item.via !== "me");
+  const difference = round(carried.reduce((sum, item) => sum + returnDifference(item), 0));
+  const fee = trip.fee;
+  const charges = round(chargesTotal(trip) + ledger.charges);
+  const collection = stage === "returned" ? 0 : round(difference + (trip.feeBy === "customer" ? fee : 0));
+  const expected = round(collection - fee - charges);
+  const manualCollected = trip.collected;
+  const transferred = round(ledger.transferred);
+  const collected = manualCollected === null && transferred === 0 ? null : round((manualCollected ?? 0) + transferred);
+  const owed = stage === "with-courier" ? null : expected;
+  const extra = stage === "delivered" && owed !== null ? Math.max(0, round((collected ?? 0) - Math.max(owed, 0))) : 0;
+  const open = owed === null ? null : round(owed - (collected ?? 0));
+  const taken = trip.chargesTaken === true && owed !== null && owed < 0 && open !== null && open < 0 ? round(-open) : 0;
+  const cost = round(charges + (trip.feeBy === "me" || stage === "returned" ? fee : 0));
+  return { stage, self: trip.self === true, collection, fee, charges, expected, owed, collected, manualCollected, transferred, extra, customerPaid: 0, taken, remaining: open === null ? null : round(open + taken), cost, difference };
+}
+
+/** One line of a company's account: the order's first delivery, or one of its exchange trips. */
+export type ShipEntry = { key: string; company: string; trip: ExchangeTrip | null; value: ReturnType<typeof shipmentMoney> };
+
+/** The order's delivery and its exchange trips, each with its own money (nothing when it has no shipping box). */
+export function shipEntries(order: ShipOrder & { orderId?: string }): ShipEntry[] {
+  if (!order.shipment) return [];
+  const id = order.orderId ?? "";
+  return [
+    { key: id, company: order.shipment.company, trip: null, value: shipmentMoney(order) },
+    ...(order.shipment.trips ?? []).map((trip) => ({ key: tripKey(id, trip.id), company: trip.company, trip, value: tripMoney(order, trip, order.tripLedger?.[trip.id]) })),
+  ];
+}
+
+/** What the order's exchange trips add to its money: their cost (a charge on the profit) and their shipping gain. */
+export function tripsTotals(order: { orderId?: string; returns?: PieceReturn[]; shipment?: Shipment | null }, transferred: Record<string, number> = {}, ledgerCharges: Record<string, number> = {}) {
+  let cost = 0;
+  let gain = 0;
+  for (const trip of order.shipment?.trips ?? []) {
+    const key = tripKey(order.orderId ?? "", trip.id);
+    const money = tripMoney(order, trip, { transferred: transferred[key] ?? 0, charges: ledgerCharges[key] ?? 0 });
+    cost += money.cost;
+    gain += money.extra;
+  }
+  return { cost: round(cost), gain: round(gain) };
 }
 
 export type CompanyTotals = {
@@ -204,7 +371,7 @@ export const NO_COMPANY = "";
  * Totals per company, over the orders that have a shipping box (older orders, settled before this existed, stay out).
  * A box without a company name counts under "".
  */
-export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyCharge, "company" | "amount">[] = [], settled: Record<string, number> = {}): CompanyTotals[] {
+export function companyTotals(orders: (ShipOrder & { orderId?: string })[], companyCharges: Pick<CompanyCharge, "company" | "amount">[] = [], settled: Record<string, number> = {}): CompanyTotals[] {
   const map = new Map<string, CompanyTotals>();
   const rowOf = (company: string) => {
     if (!map.has(company)) map.set(company, { company, orders: 0, stages: { "not-handed": 0, "with-courier": 0, delivered: 0, returned: 0, cancelled: 0 }, onTheWay: 0, charges: 0, companyCharges: 0, owed: 0, collected: 0, remaining: 0, openOrders: 0, extra: 0 });
@@ -222,10 +389,7 @@ export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyC
     row.collected -= amount;
     row.remaining += amount;
   }
-  for (const order of orders) {
-    if (!order.shipment) continue;
-    const company = order.shipment.company;
-    const value = shipmentMoney(order);
+  for (const { company, value } of orders.flatMap(shipEntries)) {
     const row = rowOf(company);
     row.orders += 1;
     row.stages[value.stage] += 1;
@@ -250,7 +414,11 @@ export function companyTotals(orders: ShipOrder[], companyCharges: Pick<CompanyC
 /** Company names used before (for the picker), most used first. */
 export function knownCompanies(orders: { shipment: Shipment | null }[]) {
   const counts = new Map<string, number>();
-  for (const order of orders) if (order.shipment?.company) counts.set(order.shipment.company, (counts.get(order.shipment.company) ?? 0) + 1);
+  const add = (name: string) => { if (name) counts.set(name, (counts.get(name) ?? 0) + 1); };
+  for (const order of orders) {
+    add(order.shipment?.company ?? "");
+    for (const trip of order.shipment?.trips ?? []) add(trip.company);
+  }
   return [...counts.entries()].toSorted((a, b) => b[1] - a[1]).map(([name]) => name);
 }
 
