@@ -9,6 +9,7 @@ import { editRecordProducts, editTotals, type OrderEdit } from "./order-edit.ts"
 import { parseEdits, type OrderEditEntry } from "./order-history.ts";
 import { netReturned, settledDirectly, type PieceReturn } from "./order-returns.ts";
 import type { OrderDetails } from "./order-vault.ts";
+import type { Refusal } from "./order-refusal.ts";
 import type { Shipment } from "./shipment.ts";
 import { governorateShippingFee } from "./shipping-rates.ts";
 import { findProduct } from "./site-data.ts";
@@ -27,6 +28,8 @@ export type UnifiedOrder = {
   awaitingReplyAt: string | null;
   /** Why it was cancelled (cancelled orders only). */
   cancelReason: CancelReason | null;
+  /** Went to the customer and she refused it. */
+  refusal: Refusal | null;
   archived: boolean;
   /** false when neither the site nor a Telegram message has the customer's details. */
   hasCustomer: boolean;
@@ -185,6 +188,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       courier: order.courier ?? null,
       awaitingReplyAt: canAwaitReply(order.status) ? order.awaitingReplyAt ?? null : null,
       cancelReason: order.cancelReason ?? null,
+      refusal: order.refusal ?? null,
       archived: false,
       hasCustomer: customer !== null,
       customerName: customer?.customerName ?? "",
@@ -222,6 +226,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       courier: order.courier ?? null,
       awaitingReplyAt: canAwaitReply(order.status) ? order.awaitingReplyAt ?? null : null,
       cancelReason: order.cancelReason ?? null,
+      refusal: order.refusal ?? null,
       archived: order.archived,
       hasCustomer: Boolean(order.customerName || order.phone),
       customerName: order.customerName,

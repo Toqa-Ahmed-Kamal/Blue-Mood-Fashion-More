@@ -8,6 +8,7 @@ import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { snapshotCosts } from "@/lib/finance";
 import { applyEditToOldOrder, oldOrderSnapshot, sanitizeOrderEdit } from "@/lib/order-edit";
 import { withEdit } from "@/lib/order-history";
+import { canRefuse, keepRefusal, refusalStatus, sanitizeRefusal } from "@/lib/order-refusal";
 import { sanitizeReturns } from "@/lib/order-returns";
 import { findProduct } from "@/lib/site-data";
 import { sanitizeShipment } from "@/lib/shipment";
@@ -109,6 +110,17 @@ export async function PATCH(request: Request, context: Context) {
       cancelReason = reason ?? undefined;
     }
     if (next.status !== "cancelled") cancelReason = undefined;
+    // "Went to the customer and she refused it": { refusal: { reason, pieces, whole } }; it sets the status itself.
+    let refusal = current.refusal;
+    if (body.refusal !== undefined) {
+      if (!canRefuse(current.status)) return json(409, { success: false, error: { code: "CANNOT_REFUSE", message: "رفض الاستلام بيتسجل للأوردر اللي راح للعميلة (مؤكد أو اتسلم أو مرتجع)." } });
+      const checkedRefusal = sanitizeRefusal(body.refusal, next.products, now);
+      if ("error" in checkedRefusal) return json(400, { success: false, error: { code: "INVALID_REFUSAL", message: checkedRefusal.error } });
+      refusal = checkedRefusal.refusal;
+      const status = refusalStatus(refusal);
+      if (status !== next.status) next = { ...next, status, statusAt: now.toISOString() };
+    }
+    refusal = keepRefusal(refusal, next.status);
     // Pieces she gave back: kept through edits; changed only by { returns: [...] } (the full list).
     let returns = current.returns;
     if (body.returns !== undefined) {
@@ -141,18 +153,19 @@ export async function PATCH(request: Request, context: Context) {
     }
     // Time it became a sale (inventory): kept while it stays a sale, cleared otherwise. Never from the browser.
     const soldAt = isSaleStatus(next.status) ? (isSaleStatus(current.status) ? current.soldAt : now.toISOString()) : undefined;
-    const { costSnapshot: _ignored, deposit: _ignoredDeposit, soldAt: _ignoredSoldAt, courier: _ignoredCourier, cancelReason: _ignoredReason, returns: _ignoredReturns, shipment: _ignoredShipment, awaitingReplyAt: _ignoredAwaiting, edits: _ignoredEdits, ...withoutSnapshot } = next;
+    const { costSnapshot: _ignored, deposit: _ignoredDeposit, soldAt: _ignoredSoldAt, courier: _ignoredCourier, cancelReason: _ignoredReason, refusal: _ignoredRefusal, returns: _ignoredReturns, shipment: _ignoredShipment, awaitingReplyAt: _ignoredAwaiting, edits: _ignoredEdits, ...withoutSnapshot } = next;
     void _ignoredEdits;
     void _ignoredAwaiting;
     void _ignoredReason;
+    void _ignoredRefusal;
     void _ignoredReturns;
     void _ignoredShipment;
     void _ignored;
     void _ignoredDeposit;
     void _ignoredSoldAt;
     void _ignoredCourier;
-    const saved = await updateOldOrder(storeOf(request), { ...withoutSnapshot, ...(costSnapshot ? { costSnapshot } : {}), ...(soldAt ? { soldAt } : {}), ...(deposit ? { deposit } : {}), ...(courier ? { courier } : {}), ...(awaitingReplyAt ? { awaitingReplyAt } : {}), ...(cancelReason ? { cancelReason } : {}), ...(returns ? { returns } : {}), ...(shipment ? { shipment } : {}), ...(edits.length ? { edits } : {}), updatedAt: now.toISOString() });
-    if (saved && (body.order !== undefined || body.status !== undefined || body.returns !== undefined)) await syncStoreStock(storeOf(request));
+    const saved = await updateOldOrder(storeOf(request), { ...withoutSnapshot, ...(costSnapshot ? { costSnapshot } : {}), ...(soldAt ? { soldAt } : {}), ...(deposit ? { deposit } : {}), ...(courier ? { courier } : {}), ...(awaitingReplyAt ? { awaitingReplyAt } : {}), ...(cancelReason ? { cancelReason } : {}), ...(refusal ? { refusal } : {}), ...(returns ? { returns } : {}), ...(shipment ? { shipment } : {}), ...(edits.length ? { edits } : {}), updatedAt: now.toISOString() });
+    if (saved && (body.order !== undefined || body.status !== undefined || body.refusal !== undefined || body.returns !== undefined)) await syncStoreStock(storeOf(request));
     return saved ? json(200, { success: true, order: saved }) : json(404, NOT_FOUND);
   } catch (error) {
     return storageError(error, "update");

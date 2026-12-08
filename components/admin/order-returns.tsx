@@ -82,13 +82,14 @@ const draftDifference = (row: Pick<Draft, "outcome" | "amount" | "swapPrice">) =
  * "قطع رجعت": she received the order and gave some pieces back. The order keeps all its pieces; these are
  * marked as returned (not counted), with what comes off the order and where each piece is now.
  */
-export function ReturnsDialog({ order, onClose, onSaved }: { order: UnifiedOrder; onClose: () => void; onSaved: (returns: PieceReturn[]) => void }) {
+/** `start`: pieces to add as new rows when it opens (she refused them at the door: back with the shipping company, refunded through it). */
+export function ReturnsDialog({ order, onClose, onSaved, start }: { order: UnifiedOrder; onClose: () => void; onSaved: (returns: PieceReturn[]) => void; start?: { pieces: { modelId: string; quantity: number }[]; note: string } }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pieces = orderedPieces(order);
   const choices = [...pieces.entries()];
   // Keys for new rows start after the rows the dialog opens with.
-  const nextKey = useRef(order.returns.length + 1);
+  const nextKey = useRef(order.returns.length + (start?.pieces.length ?? 0) + 1);
   const autoAmount = (modelId: string, quantity: string) => {
     const price = pieces.get(modelId)?.unitPrice;
     const count = Number(quantity);
@@ -98,7 +99,12 @@ export function ReturnsDialog({ order, onClose, onSaved }: { order: UnifiedOrder
     const modelId = choices.length === 1 ? choices[0][0] : "";
     return { key, id: "", modelId, quantity: "1", amount: autoAmount(modelId, "1"), state: "with_customer", note: "", auto: true, outcome: "refund", via: "me", swapModel: "", swapQuantity: "1", swapPrice: "", swapAuto: true };
   };
-  const [rows, setRows] = useState<Draft[]>(() => order.returns.length
+  const [rows, setRows] = useState<Draft[]>(() => start
+    ? [
+      ...order.returns.map((item, index) => ({ key: index, id: item.id, modelId: item.modelId, quantity: String(item.quantity), amount: String(item.amount), state: item.state, note: item.note, auto: false, outcome: item.outcome ?? "refund", via: item.via ?? "courier", swapModel: item.swap?.modelId ?? "", swapQuantity: String(item.swap?.quantity ?? 1), swapPrice: item.swap ? String(item.swap.price) : "", swapAuto: !item.swap }) as Draft),
+      ...start.pieces.map((piece, index): Draft => ({ ...blank(order.returns.length + index), modelId: piece.modelId, quantity: String(piece.quantity), amount: autoAmount(piece.modelId, String(piece.quantity)), state: "with_courier", via: "courier", note: start.note })),
+    ]
+    : order.returns.length
     ? order.returns.map((item, index) => ({ key: index, id: item.id, modelId: item.modelId, quantity: String(item.quantity), amount: String(item.amount), state: item.state, note: item.note, auto: false, outcome: item.outcome ?? "refund", via: item.via ?? "courier", swapModel: item.swap?.modelId ?? "", swapQuantity: String(item.swap?.quantity ?? 1), swapPrice: item.swap ? String(item.swap.price) : "", swapAuto: !item.swap }))
     : [blank(0)]);
   const [saving, setSaving] = useState(false);

@@ -1,6 +1,7 @@
 // Turns stored daily visit counters and order records into the dashboard report. Pure (no I/O) and tested.
 import type { Touch } from "./attribution.ts";
 import { netReturned, type PieceReturn } from "./order-returns.ts";
+import type { Refusal } from "./order-refusal.ts";
 import type { Shipment } from "./shipment.ts";
 import { catalog, categoryInfo } from "./site-data.ts";
 import { SOURCE_TYPES, TRAFFIC_SOURCES, isTrafficSource, sourceTypeOf, type SourceType, type TrafficSource } from "./traffic-source.ts";
@@ -151,6 +152,8 @@ export type AnalyticsOrder = {
   awaitingReplyAt?: string;
   /** Why it was cancelled (cancelled orders only). */
   cancelReason?: CancelReason;
+  /** Went to the customer and she refused it (see order-refusal.ts). */
+  refusal?: Refusal;
   /** Last time the admin edited the order (pieces, customer, shipping). */
   editedAt?: string;
   /** Pieces she gave back from the order (the order keeps all its pieces; these are taken out of the sale). */

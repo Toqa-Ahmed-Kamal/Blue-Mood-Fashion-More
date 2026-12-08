@@ -9,6 +9,7 @@ import { ORDER_STATUSES, type CancelReason, type CostSnapshot, type Courier, typ
 import { categoryDetailLabel, fitNoteFor } from "./order-flow.ts";
 import type { OrderEditEntry } from "./order-history.ts";
 import type { PieceReturn } from "./order-returns.ts";
+import type { Refusal } from "./order-refusal.ts";
 import type { Shipment } from "./shipment.ts";
 import type { OrderDetails } from "./order-vault.ts";
 import { findProduct, type CatalogCategory, hasWeightFit } from "./site-data.ts";
@@ -65,6 +66,8 @@ export type OldOrder = {
   awaitingReplyAt?: string;
   /** Why it was cancelled (cancelled orders only; set from the admin). */
   cancelReason?: CancelReason;
+  /** Went to the customer and she refused it (set from the admin; see order-refusal.ts). */
+  refusal?: Refusal;
   /** Booking confirmed with a deposit (set from the admin only). */
   deposit?: Deposit;
   /** Pieces she gave back from the order (set from the admin only). */

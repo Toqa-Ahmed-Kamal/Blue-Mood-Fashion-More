@@ -2222,6 +2222,18 @@ p.admin-flag { display: block; margin: 8px 0; padding: 6px 10px; }
 .order-return-swap { display: grid; grid-template-columns: minmax(0, 2fr) 70px 120px; gap: 8px; align-items: end; }
 .order-return-settle .via { max-width: 360px; }
 .order-return-settle .via select { width: 100%; }
+/* "راح للعميلة ورفضت الاستلام" */
+.order-refusal-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0 0; padding: 6px 10px; border-radius: 10px; background: #fff4f2; color: #8a2a1c; font-size: .86rem; }
+.order-refusal-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.order-refusal-choices label { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 600; }
+.order-refusal-choices label.active { border-color: #c0392b; background: #fff4f2; }
+.order-refusal-pieces { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.order-refusal-pieces li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.order-refusal-pieces li > label:first-child { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.order-refusal-pieces .qty { max-width: 110px; }
+.order-refusal-whole { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 0; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; font-size: .9rem; }
+.order-refusal-whole legend { padding: 0 4px; font-weight: 700; }
+.order-refusal-whole label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .order-return-diff { margin: 0; font-size: .88rem; }
 .order-return-diff.plus strong { color: #157a3e; }
 .order-return-diff.minus strong { color: #b42335; }

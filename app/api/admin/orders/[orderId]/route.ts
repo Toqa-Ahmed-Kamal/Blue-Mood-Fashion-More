@@ -145,6 +145,20 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
       return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نحفظ دلوقتي. جربي تاني." } });
     }
   }
+  // "Went to the customer and she refused it": { refusal: { reason, pieces, whole } }; it sets the status itself.
+  if (body.refusal !== undefined) {
+    try {
+      const order = await setOrderStatus(storeOf(request), orderId, "returned", null, body.refusal);
+      if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
+      if (order === "cannot_refuse") return json(409, { success: false, error: { code: "CANNOT_REFUSE", message: "رفض الاستلام بيتسجل للأوردر اللي راح للعميلة (مؤكد أو اتسلم أو مرتجع)." } });
+      if ("error" in order) return json(400, { success: false, error: { code: "INVALID_REFUSAL", message: order.error } });
+      await syncStoreStock(storeOf(request));
+      return json(200, { success: true, order: { orderId: order.orderId, status: order.status, statusAt: order.statusAt, refusal: order.refusal ?? null } });
+    } catch (error) {
+      console.error("[admin] order refusal update failed", { orderId, reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
+      return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مش قادرين نحفظ دلوقتي. جربي تاني." } });
+    }
+  }
   if (!isOrderStatus(body.status)) return json(400, { success: false, error: { code: "INVALID_STATUS" } });
 
   let confirmedValue: number | null = null;
@@ -157,6 +171,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
   try {
     const order = await setOrderStatus(storeOf(request), orderId, body.status, confirmedValue);
     if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });
+    if (order === "cannot_refuse" || "error" in order) return json(400, { success: false, error: { code: "INVALID_STATUS" } });
     await syncStoreStock(storeOf(request));
     return json(200, { success: true, order: { orderId: order.orderId, status: order.status, statusAt: order.statusAt, confirmedValue: order.confirmedValue } });
   } catch (error) {

@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, Check, CheckCircle2, Copy, FileText, Package, PhoneCall, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
+import { BadgeCheck, Check, CheckCircle2, Copy, FileText, Package, PackageX, PhoneCall, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
 
 import { OrderEditDialog } from "@/components/admin/order-edit-dialog";
 import { OrderEditHistory } from "@/components/order-edit-history";
 import { InvoiceDialog } from "@/components/order-invoice";
+import { RefusalDialog, RefusalNote } from "@/components/admin/order-refusal";
 import { ReturnsBox, ReturnsDialog } from "@/components/admin/order-returns";
 import { ShipmentBox, ShipmentDialog, type OrderWindowProps } from "@/components/admin/order-shipment";
 import { WhatsAppLink, WhatsAppMenu } from "@/components/admin/whatsapp-link";
@@ -15,6 +16,7 @@ import { CANCEL_REASONS, isCancelReason, type CancelReason, type CourierStep, ty
 import { confirmationMessage, orderMessage, unavailableMessage, weightMessage, whatsappChatUrl } from "@/lib/customer-whatsapp";
 import { formatEGP } from "@/lib/format";
 import { bmInvoice } from "@/lib/order-invoice-data";
+import { refusalReasonLabel } from "@/lib/order-refusal";
 import { netReturned, returnedAmount, swapValue } from "@/lib/order-returns";
 import { chargesTotal, knownCompanies } from "@/lib/shipment";
 import { productImage } from "@/lib/quantity-summary";
@@ -365,11 +367,15 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
   const [busyId, setBusyId] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [returningId, setReturningId] = useState<string | null>(null);
+  // Pieces refused at the door (she kept the rest): "قطع رجعت" opens with them.
+  const [returnStart, setReturnStart] = useState<{ pieces: { modelId: string; quantity: number }[]; note: string } | undefined>(undefined);
+  const [refusingId, setRefusingId] = useState<string | null>(null);
   const [shippingId, setShippingId] = useState<string | null>(null);
   const [costingId, setCostingId] = useState<string | null>(null);
   const costing = costingId ? orders?.find((order) => order.orderId === costingId) ?? null : null;
   const editing = editingId ? orders?.find((order) => order.orderId === editingId) ?? null : null;
   const returning = returningId ? orders?.find((order) => order.orderId === returningId) ?? null : null;
+  const refusing = refusingId ? orders?.find((order) => order.orderId === refusingId) ?? null : null;
 
   /** Sends a status or deposit change to the right API (site order or imported Telegram order), then updates the row. */
   async function change(order: UnifiedOrder, body: { status?: OrderStatus; awaitingReply?: boolean; deposit?: number | null; courier?: { step: CourierStep; done: boolean }; cancelReason?: CancelReason | null }) {
@@ -421,7 +427,7 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
     void change(order, { deposit: null });
   }
 
-  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => setReturningId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onAwaiting={(on) => void change(order, { awaitingReply: on })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onCosts={() => setCostingId(order.orderId)} />;
+  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => { setReturnStart(undefined); setReturningId(order.orderId); }} onRefuse={() => setRefusingId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onAwaiting={(on) => void change(order, { awaitingReply: on })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onCosts={() => setCostingId(order.orderId)} />;
   const dialogs = (
     <>
       {costing && <FactoryCostDialog order={costing} onClose={() => setCostingId(null)} onSaved={() => { setCostingId(null); reload(); }} />}
@@ -440,12 +446,30 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
           }}
         />
       )}
+      {refusing && (
+        <RefusalDialog
+          order={refusing}
+          onClose={() => setRefusingId(null)}
+          onSaved={({ status, refusal }) => {
+            setRefusingId(null);
+            setOrders((current) => current?.map((item) => (item.orderId === refusing.orderId ? { ...item, status, refusal, cancelReason: null } : item)) ?? null);
+            // Only some pieces came back: record them as piece returns now.
+            if (refusal && !refusal.whole) {
+              setReturnStart({ pieces: refusal.pieces, note: `رفضت الاستلام: ${refusalReasonLabel(refusal.reason)}` });
+              setReturningId(refusing.orderId);
+            }
+            reload();
+          }}
+        />
+      )}
       {returning && (
         <ReturnsDialog
           order={returning}
-          onClose={() => setReturningId(null)}
+          start={returnStart}
+          onClose={() => { setReturningId(null); setReturnStart(undefined); }}
           onSaved={(returns) => {
             setReturningId(null);
+            setReturnStart(undefined);
             // Shown at once; the reload brings the order's new value and profit.
             setOrders((current) => current?.map((item) => (item.orderId === returning.orderId ? { ...item, value: Math.max(0, item.value + netReturned(item.returns) - netReturned(returns)), returns } : item)) ?? null);
             reload();
@@ -606,7 +630,7 @@ function CourierCopyButton({ order }: { order: UnifiedOrder }) {
   );
 }
 
-function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onAwaiting, onCancelReason, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onCosts?: () => void; onAwaiting: (on: boolean) => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
+function UnifiedOrderCard({ order, busy, showMoney, onRefuse, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onAwaiting, onCancelReason, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onRefuse: () => void; onCosts?: () => void; onAwaiting: (on: boolean) => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const chat = (text: string) => (order.phone ? whatsappChatUrl(order.phone, text) : null);
   const remaining = order.deposit && order.total !== null ? Math.max(0, order.total - netReturned(order.returns) - order.deposit.amount) : null;
@@ -720,6 +744,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
             {order.deposit && <div><dt>ديبوزيت مدفوع</dt><dd>− {formatEGP(order.deposit.amount)}</dd></div>}
             {remaining !== null && <div className="grand"><dt>الباقي عند الاستلام</dt><dd>{formatEGP(remaining)}</dd></div>}
           </dl>
+          <RefusalNote order={order} />
           <ReturnsBox order={order} />
           <ShipmentBox order={order} showMoney={showMoney} />
           <OrderMoneyBox order={order} onCosts={onCosts} />
@@ -735,7 +760,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onStatus, onDeposit, onRemov
         {order.status !== "confirmed" && order.status !== "delivered" && <button type="button" disabled={busy} onClick={() => onStatus("confirmed")} title="بيع مؤكد"><CheckCircle2 size={16} /> تأكيد</button>}
         {order.status === "confirmed" && <button type="button" disabled={busy} className="good" onClick={() => onStatus("delivered")} title="العميلة استلمت"><PackageCheck size={16} /> تم الاستلام</button>}
         {sold && <button type="button" disabled={busy} className={order.returns.length ? "courier-on returned" : undefined} onClick={onReturns} title="العميلة رجّعت قطعة أو أكتر وخدت الباقي"><Undo2 size={16} /> {order.returns.length ? `قطع رجعت (${order.returns.reduce((sum, item) => sum + item.quantity, 0)})` : "رجّعت قطعة"}</button>}
-        {sold && <button type="button" disabled={busy} className="danger" onClick={() => onStatus("returned")} title="الأوردر كله رجع"><Undo2 size={16} /> مرتجع</button>}
+        {(sold || order.status === "returned") && <button type="button" disabled={busy} className={order.refusal ? "danger courier-on returned" : "danger"} onClick={onRefuse} title="الأوردر راح للعميلة ورفضت تستلمه (مش إلغاء): السبب، والقطعة لو السبب فيها"><PackageX size={16} /> {order.refusal ? "رفضت الاستلام ✓" : order.status === "returned" ? "سبب رفض الاستلام" : "راح للعميلة ورفضت الاستلام"}</button>}
         {order.status !== "cancelled" && order.status !== "returned" && order.status !== "delivered" && <button type="button" disabled={busy} className="danger" onClick={() => onStatus("cancelled")} title="إلغاء"><XCircle size={16} /> إلغاء</button>}
         {order.status === "cancelled" && (
           <select className={`admin-cancel-reason${order.cancelReason ? "" : " empty"}`} disabled={busy} value={order.cancelReason ?? ""} onChange={(event) => onCancelReason(isCancelReason(event.target.value) ? event.target.value : null)} aria-label="سبب الإلغاء">

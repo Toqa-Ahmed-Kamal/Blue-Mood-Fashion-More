@@ -44,6 +44,7 @@ import { snapshotCosts } from "./finance.ts";
 import { productCostsFor } from "./finance-store.ts";
 import { applyEditToSiteOrder, recordSnapshot, siteSnapshot, type OrderEdit } from "./order-edit.ts";
 import { withEdit } from "./order-history.ts";
+import { canRefuse, keepRefusal, refusalStatus, sanitizeRefusal, type Refusal } from "./order-refusal.ts";
 import { sanitizeReturns, type PieceReturn } from "./order-returns.ts";
 import { findProduct } from "./site-data.ts";
 import { sanitizeShipment } from "./shipment.ts";
@@ -376,18 +377,29 @@ export async function backfillOrderDetails(storeId: StoreId, entries: { orderId:
   return missing.filter((_, index) => results[index] === "OK").map((entry) => entry.orderId);
 }
 
-export async function setOrderStatus(storeId: StoreId, orderId: string, status: OrderStatus, confirmedValue: number | null) {
+export async function setOrderStatus(storeId: StoreId, orderId: string, status: OrderStatus, confirmedValue: number | null, refusalInput?: unknown) {
   const [raw] = await redisPipeline([["GET", key(storeId, `order:${orderId}`)]], "write");
   if (typeof raw !== "string") return null;
   const order = JSON.parse(raw) as AnalyticsOrder;
+  // "Went to her and she refused it": checked against the order, and it sets the status itself (whole → returned,
+  // only some pieces → delivered).
+  let newRefusal: Refusal | undefined;
+  if (refusalInput !== undefined) {
+    if (!canRefuse(order.status)) return "cannot_refuse" as const;
+    const checked = sanitizeRefusal(refusalInput, order.products, new Date());
+    if ("error" in checked) return checked;
+    newRefusal = checked.refusal;
+    status = refusalStatus(newRefusal);
+  }
   // The factory cost of each piece is kept from the first confirmation on, so later price changes
   // never change the profit of an order that was already confirmed.
   const costSnapshot = order.costSnapshot ?? (isSaleStatus(status)
     ? snapshotCosts(order.products.map((product) => product.modelId), await productCostsFor(storeId, order.products.map((product) => product.modelId)))
     : undefined);
   const now = new Date().toISOString();
-  const { soldAt: _soldAt, cancelReason: _reason, awaitingReplyAt: _awaiting, ...withoutSoldAt } = order;
+  const { soldAt: _soldAt, cancelReason: _reason, awaitingReplyAt: _awaiting, refusal: _refusal, ...withoutSoldAt } = order;
   void _soldAt;
+  const refusal = newRefusal ?? keepRefusal(_refusal, status);
   // "Called, waiting for the reply" ends when the status changes (confirmed, cancelled, ...).
   const awaitingReplyAt = status === order.status ? _awaiting : undefined;
   // The cancel reason stays only while the order stays cancelled.
@@ -398,6 +410,7 @@ export async function setOrderStatus(storeId: StoreId, orderId: string, status: 
     ...withoutSoldAt,
     ...(soldAt ? { soldAt } : {}),
     ...(cancelReason ? { cancelReason } : {}),
+    ...(refusal ? { refusal } : {}),
     ...(awaitingReplyAt ? { awaitingReplyAt } : {}),
     status,
     statusAt: now,
