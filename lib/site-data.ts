@@ -154,6 +154,7 @@ export const catalog: CatalogProduct[] = [
   { id: "bm-winter-pajama-053", name: "بيجاما قطيفة سودا ببنطلون بيج بقلوب", category: "winter-pajamas", image: "/images/bejama/black-fleece-heart-pocket-pajama.jpg", imageAlt: "بلوزة قطيفة سودا بكم طويل وجيب بيج بقلوب ونجوم سودا، وبنطلون قطيفة بيج واسع مطبوع عليه قلوب ونجوم سودا برباط", hidden: true },
   { id: "bm-winter-pajama-054", name: "بيجاما لبني بطبعة أرانب", category: "winter-pajamas", image: "/images/bejama/blue-rabbit-print-pajama.jpg", imageAlt: "بلوزة لبني بكم طويل وياقة V كحلي بزراير مطبوع عليها أرانب وقلوب كحلي، وبنطلون لبني واسع بنفس الطبعة", hidden: true },
   { id: "bm-winter-pajama-055", name: "بيجاما خضرا بطبعة أرانب", category: "winter-pajamas", image: "/images/bejama/green-rabbit-print-pajama.jpg", imageAlt: "بلوزة خضرا فاتحة بكم طويل وياقة V خضرا غامقة بزراير مطبوع عليها أرانب وقلوب، وبنطلون أخضر واسع بنفس الطبعة", hidden: true },
+  { id: "bm-winter-pajama-056", name: "بيجاما بينك بطبعة ستيتش بزراير", category: "winter-pajamas", image: "/images/bejama/pink-stitch-button-pajama.jpg", imageAlt: "قميص بيجاما بينك بكم طويل وياقة وزراير مطبوع عليه ستيتش، وبنطلون بينك بنفس الطبعة", hidden: true },
 
   // ── سالوبيت ──
   { id: "bm-onesie-001", name: "سالوبيت فرو ستيتش بكابشون", category: "onesies", image: "/images/onesies/stitch-fleece-onesie.jpg", imageAlt: "سالوبيت فرو أزرق بكابشون وسوستة كاملة مطبوع عليه رسومات ستيتش وقلوب وردي، بجيوب وأساور عند الكاحل", price: 270, maxWeightKg: 70 },
@@ -185,6 +186,10 @@ export const catalog: CatalogProduct[] = [
   { id: "bm-winter-blanket-008", name: "بلانكيت قطيفة بكابشون · بني شوكولاتة", category: "wearable-blankets", image: "/images/blanket/velvet-hooded-blanket-brown.jpg", imageAlt: "بلانكيت قطيفة واسع بلون بني شوكولاتة بكابشون يُلبس فوق الملابس" },
   { id: "bm-winter-blanket-009", name: "بلانكيت قطيفة بكابشون · رمادي", category: "wearable-blankets", image: "/images/blanket/velvet-hooded-blanket-gray.jpg", imageAlt: "بلانكيت قطيفة واسع رمادي غامق بكابشون يُلبس فوق الملابس" },
   { id: "bm-winter-blanket-010", name: "بلانكيت هودي زيبرا أسود وأبيض", category: "wearable-blankets", image: "/images/blanket/zebra-hoodie-blanket.jpg", imageAlt: "بلانكيت هودي فرو واسع بخطوط زيبرا سوداء وبيضاء بجيب أمامي كبير وكابشون" },
+  // Added hidden: the owner sets the price from the dashboard, then shows them.
+  { id: "bm-winter-blanket-014", name: "بلانكيت بينك بطبعة ستيتش وودان", category: "wearable-blankets", image: "/images/blanket/pink-stitch-eared-blanket.jpg", imageAlt: "بلانكيت فرو بينك واسع بكابشون بودان ورباط، مطبوع عليه ستيتش وقلوب", hidden: true },
+  { id: "bm-winter-blanket-015", name: "بلانكيت هودي أبيض بدباديب وفيونكات", category: "wearable-blankets", image: "/images/blanket/cream-teddy-bow-hoodie-blanket.jpg", imageAlt: "بلانكيت هودي فرو أبيض كريمي واسع بكابشون وجيب كانجارو، مطبوع عليه دباديب وفيونكات بني", hidden: true },
+  { id: "bm-winter-blanket-016", name: "بلانكيت لبني بطبعة ستيتش وودان", category: "wearable-blankets", image: "/images/blanket/blue-stitch-eared-blanket.jpg", imageAlt: "بلانكيت فرو لبني واسع بكابشون بودان ورباط، مطبوع عليه ستيتش وقلوب", hidden: true },
 ];
 
 // Sections taken off the store (their products stay in the catalog for past orders, stock and finance).
