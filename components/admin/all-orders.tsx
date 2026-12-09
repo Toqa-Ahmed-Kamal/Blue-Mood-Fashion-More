@@ -46,6 +46,8 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
   const [loading, setLoading] = useState(false);
   // Status: any of the ticked ones. Steps: each "has" / "has not" / either. All filters work together.
   const [statuses, setStatuses] = useState<OrderStatus[]>([]);
+  // Status pressed twice: every order but that status.
+  const [notStatuses, setNotStatuses] = useState<OrderStatus[]>([]);
   const [facts, setFacts] = useState<FactChoice>({});
   const [reason, setReason] = useState<ReasonFilter>("");
   const [source, setSource] = useState<"" | "site" | "telegram">("");
@@ -138,16 +140,24 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
   const netActive = netRange.min !== null || netRange.max !== null;
   const marginActive = marginRange.min !== null || marginRange.max !== null || netActive;
   const cancelledOnly = statuses.length > 0 && statuses.every((status) => status === "cancelled");
-  const rows = scoped.filter((order) => matchesChoice(order, statuses, facts) && (!cancelledOnly || matchesReason(order, reason)));
+  const rows = scoped.filter((order) => matchesChoice(order, statuses, facts) && !notStatuses.includes(order.status) && (!cancelledOnly || matchesReason(order, reason)));
   const shown = rows.slice(0, limit);
   const actions = useOrderActions({ orders, setOrders, reload: () => void load(), setError, showMoney });
-  const statusCount = (status: OrderStatus) => scoped.filter((order) => order.status === status && matchesChoice(order, [], facts)).length;
-  const factCount = (fact: OrderFact, wanted: boolean) => scoped.filter((order) => matchesChoice(order, statuses, { ...facts, [fact]: wanted })).length;
-  const activeCount = statuses.length + Object.values(facts).filter((value) => value !== undefined).length
+  const statusCount = (status: OrderStatus) => scoped.filter((order) => (notStatuses.includes(status) ? order.status !== status : order.status === status) && matchesChoice(order, [], facts)).length;
+  const factCount = (fact: OrderFact, wanted: boolean) => scoped.filter((order) => matchesChoice(order, statuses, { ...facts, [fact]: wanted }) && !notStatuses.includes(order.status)).length;
+  const activeCount = statuses.length + notStatuses.length + Object.values(facts).filter((value) => value !== undefined).length
     + [query.trim(), dateFrom || dateTo, hourFrom || hourTo, trafficSource, campaign, offerKind, courierCompany, governorate, area, source, marginPreset, netPreset, cancelledOnly ? reason : ""].filter(Boolean).length;
 
+  /** Either → this status → every status but it → either (like the shipping and payment chips). */
   function toggleStatus(status: OrderStatus) {
-    setStatuses((current) => (current.includes(status) ? current.filter((item) => item !== status) : [...current, status]));
+    if (statuses.includes(status)) {
+      setStatuses((current) => current.filter((item) => item !== status));
+      setNotStatuses((current) => [...current, status]);
+    } else if (notStatuses.includes(status)) {
+      setNotStatuses((current) => current.filter((item) => item !== status));
+    } else {
+      setStatuses((current) => [...current, status]);
+    }
     resetPage();
   }
   /** Either → has → has not → either. */
@@ -165,11 +175,12 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
     const shortcut = ORDER_SHORTCUTS.find((item) => item.id === id);
     if (!shortcut) return;
     setStatuses(shortcut.statuses);
+    setNotStatuses([]);
     setFacts(shortcut.facts);
     resetPage();
   }
   function clearAll() {
-    setStatuses([]); setFacts({}); setReason(""); setSource(""); setQuery("");
+    setStatuses([]); setNotStatuses([]); setFacts({}); setReason(""); setSource(""); setQuery("");
     setDateFrom(""); setDateTo(""); setHourFrom(""); setHourTo(""); setTrafficSource(""); setCampaign(""); setOfferKind(""); setCourierCompany("");
     setGovernorate(""); setArea(""); setMarginPreset(""); setMarginMin(""); setMarginMax(""); setNetPreset(""); setNetMin(""); setNetMax("");
     resetPage();
@@ -186,15 +197,20 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
         <input type="search" className="admin-search orders-search" placeholder="بحث: رقم الطلب، الاسم، الموبايل، العنوان، المنتج" value={query} onChange={(event) => { setQuery(event.target.value); resetPage(); }} aria-label="بحث" />
 
         <div className="orders-filter-row">
-          <span className="orders-filter-title">الحالة <small>اختاري واحدة أو أكتر</small></span>
+          <span className="orders-filter-title">الحالة <small>دوسة: الحالة دي · دوستين: كل الحالات إلا هي · تالت دوسة: تتشال</small></span>
           <div className="orders-chips" role="group" aria-label="الحالة">
-            {STATUS_CHOICES.map((item) => (
-              <button key={item.id} type="button" className={`orders-chip status-${item.id}${statuses.includes(item.id) ? " on" : ""}`} aria-pressed={statuses.includes(item.id)} onClick={() => toggleStatus(item.id)}>
-                {statuses.includes(item.id) && <Check size={14} aria-hidden="true" />}
-                <span className="orders-chip-label">{item.label}</span>
-                <span className="orders-chip-count">{statusCount(item.id)}</span>
-              </button>
-            ))}
+            {STATUS_CHOICES.map((item) => {
+              const on = statuses.includes(item.id);
+              const not = notStatuses.includes(item.id);
+              return (
+                <button key={item.id} type="button" className={`orders-chip status-${item.id}${on ? " on" : not ? " off" : ""}`} aria-pressed={on || not} onClick={() => toggleStatus(item.id)}>
+                  {on && <Check size={14} aria-hidden="true" />}
+                  {not && <X size={14} aria-hidden="true" />}
+                  <span className="orders-chip-label">{not ? `مش ${item.label}` : item.label}</span>
+                  <span className="orders-chip-count">{statusCount(item.id)}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
