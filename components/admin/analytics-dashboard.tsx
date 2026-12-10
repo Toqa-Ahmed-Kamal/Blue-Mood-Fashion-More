@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, BadgeCheck, MessageSquareHeart, Settings, ShieldCheck, ChartLine, ChevronDown, LayoutDashboard, Megaphone, ShoppingCart, Store, UsersRound, Boxes, Calculator, ChartColumn, ChartPie, ClipboardList, Contact, Gift, HandCoins, Receipt, Tags, TrendingUp, Users, CheckCircle2, PackageCheck, ExternalLink, Eye, LogOut, Menu, Package, PanelRightClose, Pencil, RefreshCw, RotateCcw, Route, ShoppingBag, Truck, Undo2, Wallet, X, XCircle } from "lucide-react";
+import { Archive, BadgeCheck, MessageSquareHeart, Settings, ShieldCheck, ChartLine, ChevronDown, LayoutDashboard, Megaphone, ShoppingCart, Store, UsersRound, Boxes, Calculator, ChartColumn, ChartPie, ClipboardList, Contact, Gift, HandCoins, Link2, Receipt, Tags, TrendingUp, Users, CheckCircle2, PackageCheck, ExternalLink, Eye, LogOut, Menu, Package, PanelRightClose, Pencil, RefreshCw, RotateCcw, Route, ShoppingBag, Truck, Undo2, Wallet, X, XCircle } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -35,6 +35,7 @@ import { QuantitySummaryTab } from "@/components/admin/quantity-summary";
 import { TeamAdminTab } from "@/components/admin/team-admin";
 import { UsersAdminTab } from "@/components/admin/users-admin";
 import { ReviewsAdminTab } from "@/components/admin/reviews-admin";
+import { TrackedLinksTab } from "@/components/admin/tracked-links";
 import type { Touch } from "@/lib/attribution";
 import type { AnalyticsOrder, AnalyticsReport, OrderRow, OrderStatus } from "@/lib/analytics-report";
 import { confirmationMessage, orderMessage, unavailableMessage, weightMessage, whatsappChatUrl } from "@/lib/customer-whatsapp";
@@ -76,6 +77,7 @@ const TABS = [
   { id: "contacts", label: "أسماء وأرقام العملاء", icon: Contact },
   { id: "traffic", label: "الزيارات", icon: ChartColumn },
   { id: "journey", label: "رحلة العميلة والمنتجات", icon: Route },
+  { id: "links", label: "لينكات المتابعة", icon: Link2 },
   { id: "orders", label: "أوردرات الموقع", icon: ShoppingBag },
   { id: "old", label: "الأوردرات القديمة", icon: Archive },
   { id: "quantities", label: "حصر كميات المصنع", icon: Package },
@@ -125,6 +127,7 @@ const NAV_GROUPS: NavGroup[] = [
   { id: "marketing", title: "التسويق", icon: Megaphone, items: [
     { tab: "traffic", label: "الزيارات", icon: ChartColumn },
     { tab: "journey", label: "رحلة العميلة والمنتجات", icon: Users },
+    { tab: "links", label: "لينكات المتابعة", icon: Link2 },
   ] },
   { id: "settings", title: "الإعدادات", icon: Settings, items: [
     { tab: "users", label: "المستخدمين والصلاحيات", icon: ShieldCheck },
@@ -141,7 +144,7 @@ function itemNeeds(item: NavItem): string[] | "owner" {
   if (item.tab === "all" || item.tab === "orders" || item.tab === "old" || item.tab === "couriers" || item.tab === "contacts") return ["orders"];
   if (item.tab === "inventory" || item.tab === "quantities" || item.tab === "pieces") return ["stock"];
   if (item.tab === "team" || item.tab === "reviews") return ["products"];
-  if (item.tab === "traffic" || item.tab === "journey") return ["marketing"];
+  if (item.tab === "traffic" || item.tab === "journey" || item.tab === "links") return ["marketing"];
   if (item.anchor === "fin-products") return ["products"];
   if (item.anchor === "fin-calculator") return ["products", "money"];
   return ["money"];
@@ -449,6 +452,7 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
       {tab === "contacts" && has("orders") && <ContactsTab />}
             {tab === "traffic" && report && <TrafficTab report={report} />}
             {tab === "journey" && report && <JourneyTab report={report} />}
+            {tab === "links" && has("marketing") && <TrackedLinksTab describe={journeyText} />}
             {tab === "orders" && report && <OrdersPanel report={report} onOrderUpdated={applyOrderUpdate} onDepositUpdated={applyDeposit} onEdited={() => void load(range.from, range.to)} />}
             {oldOpened && <div hidden={tab !== "old"}><OldOrdersTab active={tab === "old"} /></div>}
             {tab === "quantities" && <QuantitySummaryTab />}
