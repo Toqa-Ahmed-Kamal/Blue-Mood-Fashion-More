@@ -1030,18 +1030,76 @@ function PersonalTakes({ takes, products, range, onChanged }: { takes: DirectSal
 
 // ── Profit per order ──────────────────────────────────────────────────────
 
+type OrderRow = FinanceReport["orders"][number];
+/** "مكسب كل أوردر" filters: what each one keeps. */
+const PROFIT_FLAGS: { id: string; label: string; test: (row: OrderRow) => boolean }[] = [
+  { id: "missing", label: "ناقص سعر مصنع", test: (row) => row.costState === "missing" },
+  { id: "estimated", label: "تكلفة تقديرية", test: (row) => row.costState === "estimated" },
+  { id: "no-expenses", label: "من غير نصيب مصروفات", test: (row) => row.status !== "returned" && row.expenseShare === 0 },
+  { id: "courier", label: "عليه خصومات شركة شحن", test: (row) => row.courierCharges > 0 },
+  { id: "gain", label: "فيه مكسب من فرق الشحن", test: (row) => row.shippingGain > 0 },
+];
+
 function OrdersProfit({ report }: { report: FinanceReport }) {
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState<"" | OrderRow["source"]>("");
+  const [status, setStatus] = useState("");
+  const [result, setResult] = useState<"" | "loss" | "profit">("");
+  const [flag, setFlag] = useState("");
+  const words = query.trim().toLowerCase();
+  const test = PROFIT_FLAGS.find((item) => item.id === flag)?.test;
+  const rows = report.orders.filter((row) =>
+    (!words || row.orderId.toLowerCase().includes(words))
+    && (!source || row.source === source)
+    && (!status || row.status === status)
+    && (!result || (result === "loss" ? row.netProfit < 0 : row.netProfit > 0))
+    && (!test || test(row)));
+  const filtered = Boolean(words || source || status || result || flag);
+  const sum = (pick: (row: OrderRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  const net = sum((row) => row.netProfit);
+  const clear = () => { setQuery(""); setSource(""); setStatus(""); setResult(""); setFlag(""); };
   return (
     <section className="admin-panel" id="fin-orders">
       <div className="admin-panel-head">
-        <h2>الأوردرات المحسوبة ({report.orders.length})</h2>
+        <h2>الأوردرات المحسوبة ({filtered ? `${rows.length} من ${report.orders.length}` : report.orders.length})</h2>
       </div>
-      {report.orders.length === 0 ? <p className="admin-muted empty">مفيش أوردرات مؤكدة أو مرتجعة في الفترة دي.</p> : (
+      {report.orders.length > 0 && (
+        <div className="admin-filters">
+          <input type="search" className="admin-search" placeholder="بحث برقم الأوردر" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="بحث برقم الأوردر" />
+          <select className="admin-select" value={source} onChange={(event) => setSource(event.target.value as typeof source)} aria-label="المصدر">
+            <option value="">كل المصادر</option>
+            <option value="site">الموقع</option>
+            <option value="telegram">تيليجرام</option>
+          </select>
+          <select className="admin-select" value={status} onChange={(event) => setStatus(event.target.value)} aria-label="الحالة">
+            <option value="">كل الحالات</option>
+            <option value="confirmed">بيع مؤكد</option>
+            <option value="delivered">تم الاستلام</option>
+            <option value="returned">مرتجع</option>
+          </select>
+          <select className="admin-select" value={result} onChange={(event) => setResult(event.target.value as typeof result)} aria-label="مكسب أو خسارة">
+            <option value="">مكسب وخسارة</option>
+            <option value="profit">كسبانة بس</option>
+            <option value="loss">خسرانة بس</option>
+          </select>
+          <select className="admin-select" value={flag} onChange={(event) => setFlag(event.target.value)} aria-label="حالات تانية">
+            <option value="">من غير شرط تاني</option>
+            {PROFIT_FLAGS.map((item) => <option key={item.id} value={item.id}>{item.label} ({report.orders.filter(item.test).length})</option>)}
+          </select>
+          {filtered && <button type="button" className="admin-chip" onClick={clear}><X size={14} /> شيلي الفلاتر</button>}
+        </div>
+      )}
+      {filtered && rows.length > 0 && (
+        <p className="admin-muted small">
+          مجموع الأوردرات دي: {rows.length} أوردر · {sum((row) => row.pieces)} قطعة · مبيعات <strong>{money(sum((row) => (row.status === "returned" ? 0 : row.sales)))}</strong> · تكلفة المنتجات <strong>{money(sum((row) => (row.status === "returned" ? 0 : row.productsCost)))}</strong> · المكسب الصافي <strong className={net < 0 ? "admin-negative" : ""}>{money(net)}</strong>
+        </p>
+      )}
+      {report.orders.length === 0 ? <p className="admin-muted empty">مفيش أوردرات مؤكدة أو مرتجعة في الفترة دي.</p> : rows.length === 0 ? <p className="admin-muted empty">مفيش أوردرات بالفلاتر دي.</p> : (
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead><tr><th>رقم الطلب</th><th>التاريخ</th><th>المصدر</th><th>الحالة</th><th>القطع</th><th>المبيعات</th><th>تكلفة المنتجات</th><th>هامش الربح</th><th>نصيبه من المصروفات</th><th>المكسب الصافي</th></tr></thead>
             <tbody>
-              {report.orders.map((row) => (
+              {rows.map((row) => (
                 <tr key={row.orderId} className={row.status === "returned" ? "dim" : ""}>
                   <td dir="ltr" className="mono">{row.orderId}</td>
                   <td dir="ltr">{row.day}</td>
