@@ -236,7 +236,8 @@ function ProductsPricing({ products, factories, onSaved }: { products: ProductRo
     }
   }
   const [query, setQuery] = useState("");
-  const [showHidden, setShowHidden] = useState(false);
+  // Which products: on the store, hidden from it only, or all of them.
+  const [shown, setShown] = useState<"all" | "visible" | "hidden">("all");
   const [showDeleted, setShowDeleted] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, { factory: string; cost: string }>>({});
   // A saved factory price is locked; "تعديل" opens it again (e.g. the factory changed its price).
@@ -313,7 +314,8 @@ function ProductsPricing({ products, factories, onSaved }: { products: ProductRo
   const words = query.trim().toLowerCase();
   const deletedCount = products.filter((product) => product.deleted).length;
   const listed = products.filter((product) => (showDeleted ? product.deleted : !product.deleted));
-  const rows = listed.filter((product) => (showDeleted || showHidden || !product.hidden || product.cost !== null) && (!words || `${product.name} ${product.productId}`.toLowerCase().includes(words)));
+  const hiddenCount = listed.filter((product) => product.hidden).length;
+  const rows = listed.filter((product) => (showDeleted || shown === "all" || (shown === "hidden") === product.hidden) && (!words || `${product.name} ${product.productId}`.toLowerCase().includes(words)));
   const active = products.filter((product) => !product.deleted);
   const priced = active.filter((product) => product.cost !== null).length;
 
@@ -360,7 +362,13 @@ function ProductsPricing({ products, factories, onSaved }: { products: ProductRo
       </div>
       <div className="admin-filters">
         <input type="search" className="admin-search" placeholder="بحث باسم المنتج أو الكود" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="بحث" />
-        <label className="admin-check"><input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} /> اعرضي المنتجات المخفية من الموقع</label>
+        {!showDeleted && (
+          <select className="admin-select" value={shown} onChange={(event) => setShown(event.target.value as typeof shown)} aria-label="المنتجات المخفية">
+            <option value="all">كل المنتجات</option>
+            <option value="visible">اللي ظاهرة على الموقع بس</option>
+            <option value="hidden">المخفية من الموقع بس ({hiddenCount})</option>
+          </select>
+        )}
         {(deletedCount > 0 || showDeleted) && <label className="admin-check"><input type="checkbox" checked={showDeleted} onChange={(event) => setShowDeleted(event.target.checked)} /> المنتجات الممسوحة ({deletedCount})</label>}
       </div>
       {error && <p className="admin-error" role="alert">{error}</p>}
