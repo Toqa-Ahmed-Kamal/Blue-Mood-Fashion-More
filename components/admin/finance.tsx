@@ -1057,6 +1057,10 @@ function OrdersProfit({ report }: { report: FinanceReport }) {
   const filtered = Boolean(words || source || status || result || flag);
   const sum = (pick: (row: OrderRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
   const net = sum((row) => row.netProfit);
+  // The totals row: a returned order is not a sale (its sales, cost, margin and expenses are "—"), only its net counts.
+  const sold = (pick: (row: OrderRow) => number) => sum((row) => (row.status === "returned" ? 0 : pick(row)));
+  const margin = sold((row) => row.margin);
+  const returnedCount = rows.filter((row) => row.status === "returned").length;
   const clear = () => { setQuery(""); setSource(""); setStatus(""); setResult(""); setFlag(""); };
   return (
     <section className="admin-panel" id="fin-orders">
@@ -1089,11 +1093,6 @@ function OrdersProfit({ report }: { report: FinanceReport }) {
           {filtered && <button type="button" className="admin-chip" onClick={clear}><X size={14} /> شيلي الفلاتر</button>}
         </div>
       )}
-      {filtered && rows.length > 0 && (
-        <p className="admin-muted small">
-          مجموع الأوردرات دي: {rows.length} أوردر · {sum((row) => row.pieces)} قطعة · مبيعات <strong>{money(sum((row) => (row.status === "returned" ? 0 : row.sales)))}</strong> · تكلفة المنتجات <strong>{money(sum((row) => (row.status === "returned" ? 0 : row.productsCost)))}</strong> · المكسب الصافي <strong className={net < 0 ? "admin-negative" : ""}>{money(net)}</strong>
-        </p>
-      )}
       {report.orders.length === 0 ? <p className="admin-muted empty">مفيش أوردرات مؤكدة أو مرتجعة في الفترة دي.</p> : rows.length === 0 ? <p className="admin-muted empty">مفيش أوردرات بالفلاتر دي.</p> : (
         <div className="admin-table-wrap">
           <table className="admin-table">
@@ -1123,6 +1122,17 @@ function OrdersProfit({ report }: { report: FinanceReport }) {
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr className="admin-total-row">
+                <th scope="row" colSpan={4}>الإجمالي{filtered ? " (الأوردرات اللي ظاهرة)" : ""} · {rows.length} أوردر{returnedCount > 0 && <small className="admin-muted"> (منهم {returnedCount} مرتجع مش محسوب في البيع)</small>}</th>
+                <td>{sold((row) => row.pieces)}</td>
+                <td>{money(sold((row) => row.sales))}</td>
+                <td>{money(sold((row) => row.productsCost))}</td>
+                <td><span className={margin < 0 ? "admin-negative" : ""}>{money(margin)}</span></td>
+                <td>{money(sold((row) => row.expenseShare))}</td>
+                <td><strong className={net < 0 ? "admin-negative" : ""}>{money(net)}</strong>{sum((row) => row.courierCharges) > 0 && <small className="admin-muted"> (منها − {money(sum((row) => row.courierCharges))} شركة الشحن)</small>}{sum((row) => row.shippingGain) > 0 && <small className="admin-positive"> (+ {money(sum((row) => row.shippingGain))} فرق الشحن)</small>}</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}

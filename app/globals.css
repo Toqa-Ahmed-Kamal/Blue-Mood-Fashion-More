@@ -2632,3 +2632,7 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .shop-link input { width: 100%; box-sizing: border-box; font: inherit; font-size: .85rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 .shop-section .platform-card h2 { margin: 0 0 10px; font-size: 1.1rem; }
 
+
+/* الأوردرات المحسوبة: the totals row */
+.admin-table tfoot .admin-total-row th, .admin-table tfoot .admin-total-row td { background: var(--paper); border-top: 2px solid var(--line); font-weight: 700; text-align: start; }
+.admin-table tfoot .admin-total-row small { font-weight: 400; }
