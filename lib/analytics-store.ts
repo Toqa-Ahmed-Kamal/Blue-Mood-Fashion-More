@@ -9,6 +9,8 @@
 //   adders:{day}:{pid}    HLL   visitor IDs that added the product, for unique customers       (TTL 400 days)
 //   funnel:{day}:{step}   HLL   session IDs that reached view / add / checkout / order         (TTL 400 days)
 //   journey:{visitorId}   LIST  latest steps of one anonymous visitor (JSON JourneyEntry)      (TTL 30 days)
+//   links                 SET   codes of the tracking links ("لينكات المتابعة", lib/tracked-links) (no TTL)
+//   link:{code}           ZSET  visitor IDs that came by that link, scored by their last visit  (TTL 30 days)
 //   order:{orderId}       STR   JSON AnalyticsOrder, no personal data                         (TTL 730 days)
 //   orderdetails:{id}     STR   customer + items, AES-256-GCM encrypted (lib/order-vault)      (TTL 730 days)
 //   orderjourney:{id}     STR   JSON JourneyEntry[] snapshot taken when the order was placed   (TTL 730 days)
@@ -52,6 +54,7 @@ import { openOrderDetails, sealOrderDetails, type OrderDetails } from "./order-v
 import { redisPipeline } from "./redis.ts";
 import { key, type StoreId } from "./store-keys.ts";
 import { sourceTypeOf, trafficSourceOf, type TrafficSource } from "./traffic-source.ts";
+import { trackedLinkCode } from "./tracked-links.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VISIT_TTL_SECONDS = 400 * 24 * 60 * 60;
@@ -59,8 +62,8 @@ const ORDER_TTL_SECONDS = 730 * 24 * 60 * 60;
 const SESSION_TTL_SECONDS = 24 * 60 * 60;
 // Customer details and the journey snapshot live exactly as long as the order record itself.
 const ORDER_DETAILS_TTL_SECONDS = ORDER_TTL_SECONDS;
-const JOURNEY_TTL_SECONDS = 30 * 24 * 60 * 60;
-const JOURNEY_MAX_ENTRIES = 80;
+export const JOURNEY_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const JOURNEY_MAX_ENTRIES = 80;
 const MAX_EVENT_REQUESTS_PER_IP_PER_HOUR = 300;
 export const MAX_REPORT_DAYS = 400;
 const MAX_VISITS_PER_IP_PER_HOUR = 60;
@@ -126,6 +129,9 @@ export async function recordVisit(storeId: StoreId, input: { sessionId: string; 
   const visitorsKey = key(storeId, `visitors:${day}`);
   const campaign = label(input.touch.utmCampaign);
   const adContent = label(input.touch.utmContent);
+  // Came by a tracking link: the visitor joins that link's list (its journey is shown under the link).
+  const linkCode = trackedLinkCode(input.touch);
+  const linkKey = linkCode ? key(storeId, `link:${linkCode}`) : "";
 
   await redisPipeline([
     ["HINCRBY", visitsKey, "all", 1],
@@ -138,6 +144,7 @@ export async function recordVisit(storeId: StoreId, input: { sessionId: string; 
     ["PFADD", visitorsKey, input.visitorId],
     ["EXPIRE", visitorsKey, VISIT_TTL_SECONDS],
     ...journeyPush(storeId, input.visitorId, [visitEntry(input.touch, source, campaign, now)]),
+    ...(linkCode ? [["SADD", key(storeId, "links"), linkCode], ["ZADD", linkKey, now.getTime(), input.visitorId], ["EXPIRE", linkKey, JOURNEY_TTL_SECONDS]] : []),
   ], "write");
   return "counted";
 }
