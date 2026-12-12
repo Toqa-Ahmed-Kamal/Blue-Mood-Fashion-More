@@ -13,6 +13,8 @@ export type CatalogProduct = {
   wasPrice?: number;
   /** The price is final: the rise after the offer countdown (priceSteps.pieceRise) is not added. */
   fixedPrice?: true;
+  /** Sold singly only: can't be picked in any offer (winter, christmas). */
+  noOffer?: true;
   /** Hidden products stay orderable by ID for old orders but are not shown in the store. */
   hidden?: boolean;
   /** Pajamas only: overrides the default One Size weight note (85–90 kg). */
@@ -147,6 +149,9 @@ export const catalog: CatalogProduct[] = [
   { id: "bm-winter-pajama-047", name: "بيجاما فرو لبني وبنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/blue-kitty-gingham-pajama.jpg", imageAlt: "بلوزة فرو لبني بكم طويل عليها قطة مطرزة بفيونكة، وبنطلون كاروهات لبني وأبيض", hidden: true },
   { id: "bm-winter-pajama-048", name: "طقم فرو أصفر بكابشون", category: "winter-pajamas", image: "/images/bejama/yellow-fleece-hoodie-pajama.jpg", imageAlt: "طقم فرو أصفر فاتح، هودي بكابشون وجيب كانجارو وكتابة سودا على الصدر، وبنطلون واسع" },
   { id: "bm-winter-pajama-049", name: "بيجاما قطيفة حمراء ببنطلون كحلي مورد", category: "winter-pajamas", image: "/images/bejama/red-velvet-navy-floral-pajama.jpg", imageAlt: "بلوزة قطيفة حمراء بكم طويل عليها رسمة ورود وورق شجر، وبنطلون كحلي واسع مطبوع عليه ورود حمراء صغيرة", price: 390, maxWeightKg: 85, fixedPrice: true },
+  // Imported velvet, sold singly only (not in any offer): 430 "بدل 500".
+  { id: "bm-winter-pajama-057", name: "بيجاما قطيفة مستوردة نبيتي ببنطلون مورد ألوان", category: "winter-pajamas", image: "/images/bejama/burgundy-velvet-feather-print-pajama.jpg", imageAlt: "بلوزة قطيفة نبيتي برقبة V وكم طويل، وبنطلون قطيفة واسع مطبوع بريش ملون أحمر وأزرق ودهبي", price: 430, wasPrice: 500, maxWeightKg: 85, fixedPrice: true, noOffer: true },
+  { id: "bm-winter-pajama-058", name: "بيجاما قطيفة مستوردة كحلي ببنطلون ورق شجر", category: "winter-pajamas", image: "/images/bejama/navy-velvet-leaf-print-pajama.jpg", imageAlt: "بلوزة قطيفة كحلي بكم طويل، وبنطلون قطيفة واسع أبيض مطبوع عليه ورق شجر كحلي ووردي", price: 430, wasPrice: 500, maxWeightKg: 85, fixedPrice: true, noOffer: true },
   // Added hidden: the owner sets the price and the size from the dashboard, then shows them.
   { id: "bm-winter-pajama-050", name: "بيجاما أخضر مورد ببنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/green-floral-gingham-pajama.jpg", imageAlt: "قميص بيجاما أخضر بكم طويل وزراير مطبوع عليه ورد أبيض صغير بياقة كاروهات، وبنطلون كاروهات أخضر وأبيض", hidden: true },
   { id: "bm-winter-pajama-051", name: "بيجاما برتقالي مورد ببنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/orange-floral-gingham-pajama.jpg", imageAlt: "قميص بيجاما برتقالي بكم طويل وزراير مطبوع عليه ورد صغير بياقة كاروهات، وبنطلون كاروهات برتقالي وأبيض", hidden: true },
@@ -558,7 +563,7 @@ export function setOfferExcluded(ids: readonly string[]) {
 
 /** A piece that can't be picked in an offer. */
 export function isOfferExcluded(product: CatalogProduct | undefined) {
-  return product !== undefined && offerExcludedIds.has(product.id);
+  return product !== undefined && (product.noOffer === true || offerExcludedIds.has(product.id));
 }
 
 /**
