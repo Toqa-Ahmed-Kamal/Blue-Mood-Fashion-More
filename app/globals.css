@@ -2647,3 +2647,6 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 
 /* Two offers or more in the cart: a gap between them. */
 .cart-offer + .cart-offer { margin-top: 12px; }
+/* الأوردرات المحسوبة: the totals row */
+.admin-table tfoot .admin-total-row th, .admin-table tfoot .admin-total-row td { background: var(--paper); border-top: 2px solid var(--line); font-weight: 700; text-align: start; }
+.admin-table tfoot .admin-total-row small { font-weight: 400; }

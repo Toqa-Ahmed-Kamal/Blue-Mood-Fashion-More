@@ -160,6 +160,10 @@ export const catalog: CatalogProduct[] = [
   { id: "bm-winter-pajama-054", name: "بيجاما لبني بطبعة أرانب", category: "winter-pajamas", image: "/images/bejama/blue-rabbit-print-pajama.jpg", imageAlt: "بلوزة لبني بكم طويل وياقة V كحلي بزراير مطبوع عليها أرانب وقلوب كحلي، وبنطلون لبني واسع بنفس الطبعة", hidden: true },
   { id: "bm-winter-pajama-055", name: "بيجاما خضرا بطبعة أرانب", category: "winter-pajamas", image: "/images/bejama/green-rabbit-print-pajama.jpg", imageAlt: "بلوزة خضرا فاتحة بكم طويل وياقة V خضرا غامقة بزراير مطبوع عليها أرانب وقلوب، وبنطلون أخضر واسع بنفس الطبعة", hidden: true },
   { id: "bm-winter-pajama-056", name: "بيجاما بينك بطبعة ستيتش بزراير", category: "winter-pajamas", image: "/images/bejama/pink-stitch-button-pajama.jpg", imageAlt: "قميص بيجاما بينك بكم طويل وياقة وزراير مطبوع عليه ستيتش، وبنطلون بينك بنفس الطبعة", hidden: true },
+  // Added hidden: the owner sets the price and the size from the dashboard, then shows them.
+  { id: "bm-winter-pajama-057", name: "بيجاما فرو أبيض بفيونكة نبيتي وبنطلون نبيتي", category: "winter-pajamas", image: "/images/bejama/white-bow-burgundy-fleece-pajama.jpg", imageAlt: "بلوفر فرو أبيض بكم طويل عليه فيونكة فرو نبيتي كبيرة على الصدر، وبنطلون فرو نبيتي واسع", hidden: true },
+  { id: "bm-winter-pajama-058", name: "بيجاما فرو أبيض بفيونكة لبني وبنطلون لبني", category: "winter-pajamas", image: "/images/bejama/white-bow-blue-fleece-pajama.jpg", imageAlt: "بلوفر فرو أبيض بكم طويل عليه فيونكة فرو لبني كبيرة على الصدر، وبنطلون فرو لبني واسع", hidden: true },
+  { id: "bm-winter-pajama-059", name: "بيجاما فرو أبيض بفيونكة بينك وبنطلون بينك", category: "winter-pajamas", image: "/images/bejama/white-bow-pink-fleece-pajama.jpg", imageAlt: "بلوفر فرو أبيض بكم طويل عليه فيونكة فرو بينك كبيرة على الصدر، وبنطلون فرو بينك واسع", hidden: true },
 
   // ── سالوبيت ──
   { id: "bm-onesie-001", name: "سالوبيت فرو ستيتش بكابشون", category: "onesies", image: "/images/onesies/stitch-fleece-onesie.jpg", imageAlt: "سالوبيت فرو أزرق بكابشون وسوستة كاملة مطبوع عليه رسومات ستيتش وقلوب وردي، بجيوب وأساور عند الكاحل", price: 270, maxWeightKg: 70 },
