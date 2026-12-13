@@ -235,6 +235,7 @@ test("prices by time: 1,100 until 5 PM; then the offer 1,200 and every piece +20
     assert.equal(priceOf(findProduct("bm-winter-pajama-002")), 320, "pieces stay as they were");
     assert.equal(priceOf(findProduct("bm-prayer-gown-001")), 450, "a fixed price gets no rise");
     assert.equal(priceOf(findProduct("bm-winter-pajama-049")), 390, "a fixed price gets no rise");
+    assert.equal(priceOf(findProduct("bm-winter-pajama-057")), 430, "a fixed price gets no rise");
     assert.equal(nextPriceChange(midnight), null, "no more changes, no more timers");
     const later = resolveCart({ offer: { offerId: "four-pajamas", productIds: four }, items: [] });
     assert.equal(later.cart.offerTotal, 1300);
@@ -271,4 +272,15 @@ test("عرض الكريسماس: 3 pajamas for 1000; at most one above 190 at th
   assert.equal(offerPieceCount("عرض الكريسماس: ٣ بيجامات كريسماس"), 3);
   assert.equal(offerPieceCount("عرض الشتاء: ٣ بيجامات + بلانكيت"), 4);
   assert.equal(offerPieceCount("عرض الشتاء: ٤ بيجامات شتوية"), 4);
+});
+
+test("imported velvet pajamas are sold singly only: never inside an offer", async () => {
+  const { findProduct, isOfferExcluded } = await import("../lib/site-data.ts");
+  assert.equal(isOfferExcluded(findProduct("bm-winter-pajama-057")), true);
+  assert.equal(isOfferExcluded(findProduct("bm-winter-pajama-058")), true);
+  const others = visible("winter-pajamas").filter((id) => !findProduct(id).noOffer).slice(0, 3);
+  const result = resolveCart({ offer: { offerId: "four-pajamas", productIds: [...others, "bm-winter-pajama-057"] }, items: [] });
+  assert.equal(result.error, "INVALID_BUNDLE");
+  const single = resolveCart({ items: [{ productId: "bm-winter-pajama-058", quantity: 1 }] });
+  assert.equal(single.cart.itemsTotal, 430);
 });
