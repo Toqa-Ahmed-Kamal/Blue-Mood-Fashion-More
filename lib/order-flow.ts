@@ -119,8 +119,8 @@ export type WhatsAppOrderMessage = {
     address: string;
     notes: string;
   };
-  /** `label` is the full package name, e.g. "عرض الشتاء: ٤ بيجامات شتوية". */
-  offer: { label: string; price: number; items: { name: string; category: CatalogCategory; maxWeightKg?: number; link?: string | null }[] } | null;
+  /** Each offer she took; `label` is the full package name, e.g. "عرض الشتاء: ٤ بيجامات شتوية". */
+  offers: { label: string; price: number; items: { name: string; category: CatalogCategory; maxWeightKg?: number; link?: string | null }[] }[];
   items: { name: string; quantity: number; unitPrice: number; link?: string | null }[];
   subtotal: number;
   shipping: number | null;
@@ -144,13 +144,11 @@ export function createOrderReference(createdAt: Date, uuid: string) {
 const linkLine = (link?: string | null) => (link ? `\n  🔗 ${link}` : "");
 
 export function buildWhatsAppOrderText(order: WhatsAppOrderMessage) {
-  const offerLines = order.offer
-    ? [
-        `${order.offer.label} — ${order.offer.price} جنيه`,
-        ...order.offer.items.map((item) => `• ${item.name}\n  ${categoryDetailLabel(item.category, item.maxWeightKg)}${linkLine(item.link)}`),
-        "",
-      ]
-    : [];
+  const offerLines = order.offers.flatMap((offer, index) => [
+    `${order.offers.length > 1 ? `العرض ${index + 1}: ` : ""}${offer.label} — ${offer.price} جنيه`,
+    ...offer.items.map((item) => `• ${item.name}\n  ${categoryDetailLabel(item.category, item.maxWeightKg)}${linkLine(item.link)}`),
+    "",
+  ]);
   const singleLines = order.items.length > 0
     ? [
         "قطع منفردة:",

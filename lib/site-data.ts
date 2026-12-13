@@ -521,10 +521,31 @@ export function optionName(option: LandingPromotionOption) {
   return `${OFFER_TITLES[option.offer]}: ${option.label}`;
 }
 
-/** Pieces in an order's offer, from the offer name it carries (winter: 4, christmas: 3). */
+/** Between the offers of one order, in its offer name. */
+export const OFFERS_SEPARATOR = " · و ";
+
+/**
+ * The offer name of an order with one offer or more: each package once, "× 2" when she took it twice, e.g.
+ * "عرض الشتاء: ٤ بيجامات شتوية × 2 · و عرض الكريسماس: ٣ بيجامات كريسماس".
+ */
+export function offersName(options: readonly LandingPromotionOption[]) {
+  const counts = new Map<LandingPromotionOption, number>();
+  for (const option of options) counts.set(option, (counts.get(option) ?? 0) + 1);
+  return [...counts].map(([option, count]) => `${optionName(option)}${count > 1 ? ` × ${count}` : ""}`).join(OFFERS_SEPARATOR);
+}
+
+/** Pieces in an order's offers, from the offer name it carries (winter: 4, christmas: 3; "× 2" doubles it). */
 export function offerPieceCount(offerName: string) {
-  const option = landingPromotion.options.find((item) => offerName.includes(item.label)) ?? landingPromotion.options[0];
-  return option.pajamaCount + option.wearableBlanketCount;
+  let total = 0;
+  for (const option of landingPromotion.options) {
+    const at = offerName.indexOf(option.label);
+    if (at === -1) continue;
+    const times = /^ × (\d+)/.exec(offerName.slice(at + option.label.length));
+    total += (option.pajamaCount + option.wearableBlanketCount) * (times ? Number(times[1]) : 1);
+  }
+  if (total > 0) return total;
+  const first = landingPromotion.options[0];
+  return first.pajamaCount + first.wearableBlanketCount;
 }
 
 // ── Offer rule (never shown to customers): an offer can hold only one pajama whose factory price is 220.

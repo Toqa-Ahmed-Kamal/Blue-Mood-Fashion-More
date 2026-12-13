@@ -65,11 +65,14 @@ export function trackAddOfferToCart(offerId: string, productIds: string[]) {
 }
 
 function cartContents(cart: ResolvedCart) {
-  const offerIds = cart.offer?.products.map((product) => product.id) ?? [];
+  const offerIds = cart.offers.flatMap((offer) => offer.products.map((product) => product.id));
   const items = cart.items.map((line) => ({ id: line.product.id, quantity: line.quantity, item_price: line.unitPrice }));
+  // The same piece can be in two offers: one entry with its quantity.
+  const offerCounts = new Map<string, number>();
+  for (const id of offerIds) offerCounts.set(id, (offerCounts.get(id) ?? 0) + 1);
   return {
-    content_ids: [...offerIds, ...items.map((item) => item.id)],
-    contents: [...offerIds.map((id) => ({ id, quantity: 1 })), ...items],
+    content_ids: [...new Set([...offerIds, ...items.map((item) => item.id)])],
+    contents: [...[...offerCounts].map(([id, quantity]) => ({ id, quantity })), ...items],
     num_items: offerIds.length + items.reduce((sum, item) => sum + item.quantity, 0),
   };
 }

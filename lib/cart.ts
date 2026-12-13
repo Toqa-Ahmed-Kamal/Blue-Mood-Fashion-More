@@ -18,10 +18,13 @@ export type CartOffer = { offerId: LandingPromotionOptionId; productIds: string[
 export type CartItem = { productId: string; quantity: number };
 /** A bundle (عرض) in the cart: fixed bundles carry their own pieces, pick bundles the customer's picks. */
 export type CartBundle = { bundleId: string; productIds: string[] };
-export type Cart = { offer: CartOffer | null; items: CartItem[]; bundles: CartBundle[] };
+/** `offers`: every offer package she took (the same one more than once too), each with its own pieces. */
+export type Cart = { offers: CartOffer[]; items: CartItem[]; bundles: CartBundle[] };
 
-export const emptyCart: Cart = { offer: null, items: [], bundles: [] };
+export const emptyCart: Cart = { offers: [], items: [], bundles: [] };
 export const MAX_ITEM_QUANTITY = 10;
+/** Offers in one order. */
+export const MAX_CART_OFFERS = 5;
 
 type OfferOption = (typeof landingPromotion.options)[number];
 
@@ -39,8 +42,10 @@ export type ResolvedBundle = {
   unitPrices: number[];
 };
 
+export type ResolvedOffer = { option: OfferOption; products: CatalogProduct[]; price: number };
+
 export type ResolvedCart = {
-  offer: { option: OfferOption; products: CatalogProduct[]; price: number } | null;
+  offers: ResolvedOffer[];
   items: ResolvedCartLine[];
   bundles: ResolvedBundle[];
   offerTotal: number;
@@ -63,8 +68,7 @@ export function isSoldSingly(product: CatalogProduct) {
   return priceOf(product) !== null;
 }
 
-function resolveOffer(value: unknown): { offer: ResolvedCart["offer"] } | { error: CartError } {
-  if (value === null || value === undefined) return { offer: null };
+function resolveOffer(value: unknown): { offer: ResolvedOffer } | { error: CartError } {
   if (!isRecord(value) || typeof value.offerId !== "string") return { error: "INVALID_OFFER" };
 
   const option = findOffer(value.offerId);
@@ -87,6 +91,24 @@ function resolveOffer(value: unknown): { offer: ResolvedCart["offer"] } | { erro
   if (products.some(isOfferExcluded)) return { error: "INVALID_BUNDLE" };
 
   return { offer: { option, products, price: optionPrice(option) } };
+}
+
+/** The offers of a cart: `offers` (a list), or `offer` (one, or null) as carts saved before held them. */
+function rawOffers(value: Record<string, unknown>): unknown[] | null {
+  if (value.offers !== undefined) return Array.isArray(value.offers) ? value.offers : null;
+  return value.offer === null || value.offer === undefined ? [] : [value.offer];
+}
+
+function resolveOffers(value: Record<string, unknown>): { offers: ResolvedOffer[] } | { error: CartError } {
+  const list = rawOffers(value);
+  if (list === null || list.length > MAX_CART_OFFERS) return { error: "INVALID_OFFER" };
+  const offers: ResolvedOffer[] = [];
+  for (const raw of list) {
+    const result = resolveOffer(raw);
+    if ("error" in result) return result;
+    offers.push(result.offer);
+  }
+  return { offers };
 }
 
 function resolveItems(value: unknown): { items: ResolvedCartLine[] } | { error: CartError } {
@@ -147,33 +169,33 @@ function resolveBundles(value: unknown): { bundles: ResolvedBundle[] } | { error
 export function resolveCart(value: unknown): { cart: ResolvedCart } | { error: CartError } {
   if (!isRecord(value)) return { error: "INVALID_CART" };
 
-  const offerResult = resolveOffer(value.offer);
-  if ("error" in offerResult) return offerResult;
+  const offersResult = resolveOffers(value);
+  if ("error" in offersResult) return offersResult;
   const itemsResult = resolveItems(value.items);
   if ("error" in itemsResult) return itemsResult;
 
   const bundlesResult = resolveBundles(value.bundles);
   if ("error" in bundlesResult) return bundlesResult;
 
-  const { offer } = offerResult;
+  const { offers } = offersResult;
   const { items } = itemsResult;
   const { bundles } = bundlesResult;
-  if (!offer && items.length === 0 && bundles.length === 0) return { error: "EMPTY" };
+  if (offers.length === 0 && items.length === 0 && bundles.length === 0) return { error: "EMPTY" };
 
-  const offerTotal = offer?.price ?? 0;
+  const offerTotal = offers.reduce((sum, offer) => sum + offer.price, 0);
   const itemsTotal = items.reduce((sum, line) => sum + line.lineTotal, 0);
   const bundlesTotal = bundles.reduce((sum, entry) => sum + entry.bundle.price, 0);
-  return { cart: { offer, items, bundles, offerTotal, itemsTotal, bundlesTotal, subtotal: offerTotal + itemsTotal + bundlesTotal } };
+  return { cart: { offers, items, bundles, offerTotal, itemsTotal, bundlesTotal, subtotal: offerTotal + itemsTotal + bundlesTotal } };
 }
 
 /** Keeps whatever parts of a saved cart are still valid, dropping the rest. */
 export function sanitizeCart(value: unknown): Cart {
   if (!isRecord(value)) return emptyCart;
 
-  const offerResult = resolveOffer(value.offer);
-  const offer = "offer" in offerResult && offerResult.offer
-    ? { offerId: offerResult.offer.option.id, productIds: offerResult.offer.products.map((product) => product.id) }
-    : null;
+  const offers = (rawOffers(value) ?? []).flatMap((raw): CartOffer[] => {
+    const result = resolveOffer(raw);
+    return "offer" in result ? [{ offerId: result.offer.option.id, productIds: result.offer.products.map((product) => product.id) }] : [];
+  }).slice(0, MAX_CART_OFFERS);
 
   const items = Array.isArray(value.items)
     ? value.items.flatMap((raw): CartItem[] => {
@@ -191,7 +213,7 @@ export function sanitizeCart(value: unknown): Cart {
     : [];
   const uniqueBundles = bundles.filter((entry, index) => bundles.findIndex((other) => other.bundleId === entry.bundleId) === index);
 
-  return { offer, items: unique, bundles: uniqueBundles };
+  return { offers, items: unique, bundles: uniqueBundles };
 }
 
 export function setCartItemQuantity(cart: Cart, productId: string, quantity: number): Cart {
@@ -211,8 +233,16 @@ export function addCartItem(cart: Cart, productId: string): Cart {
   return setCartItemQuantity(cart, productId, current + 1);
 }
 
-export function setCartOffer(cart: Cart, offer: CartOffer | null): Cart {
-  return { ...cart, offer };
+/** Adds an offer (`index` null), or replaces the one at `index`. Past the limit nothing is added. */
+export function putCartOffer(cart: Cart, offer: CartOffer, index: number | null = null): Cart {
+  const offers = cart.offers ?? [];
+  if (index !== null && index >= 0 && index < offers.length) return { ...cart, offers: offers.map((item, at) => (at === index ? offer : item)) };
+  if (offers.length >= MAX_CART_OFFERS) return cart;
+  return { ...cart, offers: [...offers, offer] };
+}
+
+export function removeCartOffer(cart: Cart, index: number): Cart {
+  return { ...cart, offers: (cart.offers ?? []).filter((_, at) => at !== index) };
 }
 
 /** Puts a bundle in the cart (replacing the same bundle if it is there already). */
@@ -225,5 +255,5 @@ export function removeCartBundle(cart: Cart, bundleId: string): Cart {
 }
 
 export function cartPieceCount(cart: Cart) {
-  return (cart.offer?.productIds.length ?? 0) + cart.items.reduce((sum, item) => sum + item.quantity, 0) + (cart.bundles ?? []).reduce((sum, entry) => sum + entry.productIds.length, 0);
+  return (cart.offers ?? []).reduce((sum, offer) => sum + offer.productIds.length, 0) + cart.items.reduce((sum, item) => sum + item.quantity, 0) + (cart.bundles ?? []).reduce((sum, entry) => sum + entry.productIds.length, 0);
 }

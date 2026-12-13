@@ -10,7 +10,7 @@ import { ArrowLeft, Check, ChevronRight, Expand, X } from "lucide-react";
 import { FitNote, QuickView } from "@/components/product-card";
 import { OfferCountdown } from "@/components/promo";
 import { SiteHeader } from "@/components/store-chrome";
-import { setCartOffer } from "@/lib/cart";
+import { MAX_CART_OFFERS, putCartOffer } from "@/lib/cart";
 import { updateCart, useCart } from "@/lib/cart-store";
 import { trackAddOfferToCart } from "@/lib/meta-pixel";
 import { formatEGP } from "@/lib/format";
@@ -60,7 +60,8 @@ function keepOneLimited(ids: string[], option: LandingPromotionOption) {
   return ids.filter((id) => !isLimitedIn(option, findProduct(id)) || ++limited <= 1);
 }
 
-export function OfferBuilder({ initialOfferId }: { initialOfferId: LandingPromotionOptionId }) {
+/** `editIndex`: the offer of the cart being changed ("تعديل" in the cart); null = a new offer, added next to the others. */
+export function OfferBuilder({ initialOfferId, editIndex = null }: { initialOfferId: LandingPromotionOptionId; editIndex?: number | null }) {
   const router = useRouter();
   const cart = useCart();
   const [offerId, setOfferId] = useState<LandingPromotionOptionId>(initialOfferId);
@@ -71,7 +72,8 @@ export function OfferBuilder({ initialOfferId }: { initialOfferId: LandingPromot
   const [quickView, setQuickView] = useState<CatalogProduct | null>(null);
 
   const offer = findOffer(offerId)!;
-  const savedIds = cart.offer?.offerId === offerId ? cart.offer.productIds : [];
+  const editing = editIndex !== null ? cart.offers[editIndex] ?? null : null;
+  const savedIds = editing?.offerId === offerId ? editing.productIds : [];
   // A piece that sold out meanwhile is dropped from the selection (it can no longer be ordered).
   const selectedIds = keepOneLimited((draft ?? savedIds).filter((id) => !isSoldOut(id) && !isOfferExcluded(findProduct(id))), offer);
   const isLimited = (product: CatalogProduct | undefined) => isLimitedIn(offer, product);
@@ -85,14 +87,16 @@ export function OfferBuilder({ initialOfferId }: { initialOfferId: LandingPromot
   const isComplete = countOf("winter-pajamas") === offer.pajamaCount && countOf("wearable-blankets") === offer.wearableBlanketCount;
   const tabs: OfferCategory[] = offer.wearableBlanketCount > 0 ? ["winter-pajamas", "wearable-blankets"] : ["winter-pajamas"];
   const activeTab = tabs.includes(tab) ? tab : "winter-pajamas";
-  const replacesOtherOffer = cart.offer !== null && cart.offer.offerId !== offerId;
+  // A new offer goes next to the ones already in the cart (up to MAX_CART_OFFERS).
+  const otherOffers = editing ? 0 : cart.offers.length;
+  const cartFull = !editing && otherOffers >= MAX_CART_OFFERS;
 
   function chooseOffer(nextId: LandingPromotionOptionId) {
     if (nextId === offerId) return;
     setDraft(fitSelectionToOffer(selectedIds, nextId));
     setOfferId(nextId);
     setNotice("");
-    router.replace(`/offer/${nextId}`, { scroll: false });
+    router.replace(`/offer/${nextId}${editing ? `?edit=${editIndex}` : ""}`, { scroll: false });
   }
 
   function toggle(product: CatalogProduct) {
@@ -124,8 +128,8 @@ export function OfferBuilder({ initialOfferId }: { initialOfferId: LandingPromot
   }
 
   function confirm() {
-    if (!isComplete) return;
-    updateCart((current) => setCartOffer(current, { offerId, productIds: selectedIds }));
+    if (!isComplete || cartFull) return;
+    updateCart((current) => putCartOffer(current, { offerId, productIds: selectedIds }, editing ? editIndex : null));
     trackAddOfferToCart(offerId, selectedIds);
     router.push("/checkout");
   }
@@ -230,9 +234,9 @@ export function OfferBuilder({ initialOfferId }: { initialOfferId: LandingPromot
           <div className="tray-cta">
             <span className="tray-progress">
               {isComplete ? "العرض كامل ✓" : `فاضل ${neededTotal - selected.length} من ${neededTotal}`}
-              {replacesOtherOffer && isComplete && <small>هيحل محل العرض اللي في السلة</small>}
+              {cartFull ? <small>في السلة {MAX_CART_OFFERS} عروض، ودي أكتر حاجة في الطلب الواحد</small> : otherOffers > 0 && <small>{otherOffers === 1 ? "ده هيبقى عرض تاني في السلة" : `ده هيبقى العرض رقم ${otherOffers + 1} في السلة`}</small>}
             </span>
-            <button type="button" className="btn btn-primary" disabled={!isComplete} onClick={confirm}>
+            <button type="button" className="btn btn-primary" disabled={!isComplete || cartFull} onClick={confirm}>
               كمّلي الطلب <ArrowLeft size={18} />
             </button>
           </div>
