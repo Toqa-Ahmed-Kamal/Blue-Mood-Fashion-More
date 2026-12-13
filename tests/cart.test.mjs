@@ -13,7 +13,7 @@ import {
   resolveCart,
   sanitizeCart,
   setCartItemQuantity,
-  setCartOffer,
+  putCartOffer,
 } from "../lib/cart.ts";
 import { catalog, findProduct, priceOf, visibleCatalog } from "../lib/site-data.ts";
 
@@ -41,7 +41,7 @@ test("a complete four-pajama offer is priced at the offer price", () => {
 
   assert.equal(result.cart.offerTotal, 1100);
   assert.equal(result.cart.subtotal, 1100);
-  assert.equal(result.cart.offer.products.length, 4);
+  assert.equal(result.cart.offers[0].products.length, 4);
 });
 
 test("the mixed offer needs exactly three pajamas and one blanket", () => {
@@ -119,7 +119,7 @@ test("cart helpers add, cap and remove single pieces", () => {
 });
 
 test("piece count includes offer pieces and quantities", () => {
-  const cart = setCartOffer(addCartItem(addCartItem(emptyCart, robe), robe), { offerId: "four-pajamas", productIds: pajamas.slice(0, 4) });
+  const cart = putCartOffer(addCartItem(addCartItem(emptyCart, robe), robe), { offerId: "four-pajamas", productIds: pajamas.slice(0, 4) });
   assert.equal(cartPieceCount(cart), 6);
 });
 
@@ -129,7 +129,7 @@ test("a saved cart keeps its valid parts and drops stale ones", () => {
     items: [{ productId: abaya, quantity: 1 }, { productId: "bm-removed", quantity: 1 }, { productId: abaya, quantity: 3 }],
   });
 
-  assert.equal(cart.offer, null);
+  assert.deepEqual(cart.offers, []);
   assert.deepEqual(cart.items, [{ productId: abaya, quantity: 1 }]);
   assert.deepEqual(sanitizeCart(null), emptyCart);
 });
@@ -258,7 +258,7 @@ test("عرض الكريسماس: 3 pajamas for 1000; at most one above 190 at th
   const offer = (productIds) => resolveCart({ offer: { offerId: "christmas-three-pajamas", productIds } });
   const ok = offer([pajamas[0], pajamas[2], pajamas[3]]);
   assert.ok("cart" in ok, "one above 190 is fine");
-  assert.equal(ok.cart.offer.price, 1000);
+  assert.equal(ok.cart.offers[0].price, 1000);
   assert.equal(ok.cart.offerTotal, 1000);
   assert.equal(offer([pajamas[0], pajamas[1], pajamas[2]]).error, "INVALID_BUNDLE", "two above 190 are refused");
   assert.equal(offer(pajamas.slice(2, 6)).error, "INVALID_BUNDLE", "exactly 3 pieces");
@@ -283,4 +283,74 @@ test("imported velvet pajamas are sold singly only: never inside an offer", asyn
   assert.equal(result.error, "INVALID_BUNDLE");
   const single = resolveCart({ items: [{ productId: "bm-winter-pajama-058", quantity: 1 }] });
   assert.equal(single.cart.itemsTotal, 430);
+});
+
+test("more than one offer: the same package twice or two packages, each with its pieces; totals add up", async () => {
+  const { MAX_CART_OFFERS, removeCartOffer } = await import("../lib/cart.ts");
+  const four = pajamas.slice(0, 4);
+  const twice = resolveCart({ offers: [{ offerId: "four-pajamas", productIds: four }, { offerId: "four-pajamas", productIds: four }], items: [{ productId: robe, quantity: 1 }] });
+  assert.equal(twice.cart.offers.length, 2);
+  assert.equal(twice.cart.offerTotal, twice.cart.offers[0].price * 2);
+  assert.equal(twice.cart.subtotal, twice.cart.offerTotal + twice.cart.itemsTotal, "offers and single pieces together");
+  const mixed = resolveCart({ offers: [{ offerId: "four-pajamas", productIds: four }, { offerId: "christmas-three-pajamas", productIds: pajamas.slice(4, 7) }] });
+  assert.equal(mixed.cart.offerTotal, mixed.cart.offers[0].price + 1000);
+  // A wrong offer anywhere fails the whole cart (the server never guesses).
+  assert.equal(resolveCart({ offers: [{ offerId: "four-pajamas", productIds: four }, { offerId: "four-pajamas", productIds: four.slice(0, 2) }] }).error, "INVALID_BUNDLE");
+  assert.equal(resolveCart({ offers: Array.from({ length: MAX_CART_OFFERS + 1 }, () => ({ offerId: "four-pajamas", productIds: four })) }).error, "INVALID_OFFER");
+  assert.equal(resolveCart({ offers: "x" }).error, "INVALID_OFFER");
+  // A cart saved before (one \`offer\`) still works.
+  assert.equal(resolveCart({ offer: { offerId: "four-pajamas", productIds: four } }).cart.offers.length, 1);
+  assert.deepEqual(sanitizeCart({ offer: { offerId: "four-pajamas", productIds: four } }).offers, [{ offerId: "four-pajamas", productIds: four }]);
+  // Saved: a stale offer is dropped, the good one stays.
+  assert.equal(sanitizeCart({ offers: [{ offerId: "four-pajamas", productIds: four.slice(0, 1) }, { offerId: "four-pajamas", productIds: four }] }).offers.length, 1);
+
+  // Add, change one, remove one; never past the limit.
+  let cart = putCartOffer(emptyCart, { offerId: "four-pajamas", productIds: four });
+  cart = putCartOffer(cart, { offerId: "christmas-three-pajamas", productIds: pajamas.slice(4, 7) });
+  assert.equal(cart.offers.length, 2);
+  assert.equal(cartPieceCount(cart), 7);
+  cart = putCartOffer(cart, { offerId: "four-pajamas", productIds: pajamas.slice(1, 5) }, 0);
+  assert.deepEqual(cart.offers[0].productIds, pajamas.slice(1, 5), "edit replaces in place");
+  assert.equal(cart.offers.length, 2);
+  cart = removeCartOffer(cart, 0);
+  assert.deepEqual(cart.offers.map((offer) => offer.offerId), ["christmas-three-pajamas"]);
+  let full = emptyCart;
+  for (let i = 0; i < MAX_CART_OFFERS + 2; i++) full = putCartOffer(full, { offerId: "four-pajamas", productIds: four });
+  assert.equal(full.offers.length, MAX_CART_OFFERS);
+});
+
+test("the order's offer name lists each package once with × n, and the piece count follows it", async () => {
+  const { landingPromotion, offerPieceCount, offersName, optionName } = await import("../lib/site-data.ts");
+  const [four, threeAndBlanket, christmas] = landingPromotion.options;
+  assert.equal(offersName([four]), optionName(four), "one offer: as before");
+  assert.equal(offerPieceCount(offersName([four])), 4);
+  const name = offersName([four, christmas, four]);
+  assert.match(name, /× 2/);
+  assert.equal(offerPieceCount(name), 4 * 2 + 3);
+  // The "+" inside a package's own label is not a separator.
+  assert.equal(offerPieceCount(offersName([threeAndBlanket, threeAndBlanket])), 8);
+  assert.equal(offerPieceCount(optionName(threeAndBlanket)), 4);
+  assert.equal(offerPieceCount("عرض قديم"), 4, "unknown names keep the old default");
+});
+
+test("cart suggestions: a few, from the sections in the cart first, best sellers first, never what's in the cart", async () => {
+  const { cartSuggestions, MAX_SUGGESTIONS } = await import("../lib/cart-suggestions.ts");
+  const { setProductStats } = await import("../lib/site-data.ts");
+  const single = (category) => visibleCatalog.filter((product) => product.category === category && priceOf(product) !== null);
+  const [first, second, third] = single("winter-pajamas");
+  setProductStats({ [third.id]: { sold: 50, left: null, best: true }, [second.id]: { sold: 10, left: null } });
+  try {
+    const cart = resolveCart({ items: [{ productId: first.id, quantity: 1 }] }).cart;
+    const picks = cartSuggestions(cart);
+    assert.ok(picks.length > 0 && picks.length <= MAX_SUGGESTIONS);
+    assert.ok(!picks.some((product) => product.id === first.id), "not what she has");
+    assert.equal(picks[0].id, third.id, "the best seller of the same section first");
+    assert.equal(picks[1].id, second.id);
+    assert.ok(picks.every((product) => product.category === "winter-pajamas"), "her section first (there are enough pajamas)");
+    assert.ok(picks.every((product) => priceOf(product) !== null), "sold singly only");
+    const empty = cartSuggestions({ offers: [], items: [], bundles: [] });
+    assert.equal(empty[0].id, third.id, "an empty cart: best sellers of the store");
+  } finally {
+    setProductStats({});
+  }
 });

@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Check, ChevronRight, Copy, Minus, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 
-import { addCartItem, emptyCart, MAX_ITEM_QUANTITY, removeCartBundle, resolveCart, setCartItemQuantity, setCartOffer, type ResolvedCart } from "@/lib/cart";
+import { cartSuggestions } from "@/lib/cart-suggestions";
+import { addCartItem, emptyCart, MAX_CART_OFFERS, MAX_ITEM_QUANTITY, removeCartBundle, removeCartOffer, resolveCart, setCartItemQuantity, type ResolvedCart } from "@/lib/cart";
 import { readSavedCartRaw, updateCart, useCart } from "@/lib/cart-store";
 import { formatEGP } from "@/lib/format";
 import { currentVisitIds, readAttribution } from "@/lib/attribution-store";
@@ -20,7 +21,7 @@ import {
   productLink,
 } from "@/lib/order-flow";
 import { UNSERVED_AREA_NOTE, findShippingRate, governorateShippingFee, isValidShippingArea, shippingAreasFor, shippingGovernorates, unservedAreasIn } from "@/lib/shipping-rates";
-import { findProduct, isSoldOut, offerPrice, optionName, priceOf, visibleCatalog } from "@/lib/site-data";
+import { findProduct, isSoldOut, offerPrice, optionName, priceOf } from "@/lib/site-data";
 import { SiteHeader } from "@/components/store-chrome";
 
 type CustomerDetails = {
@@ -88,7 +89,9 @@ export function Checkout() {
   useEffect(() => {
     const saved = readSavedCartRaw();
     const ids = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
-    const offerIds = ids(saved?.offer?.productIds);
+    // Each offer as saved (carts saved before held one `offer`).
+    const savedOffers = Array.isArray(saved?.offers) ? saved.offers : saved?.offer ? [saved.offer] : [];
+    const offerIds = savedOffers.flatMap((offer) => ids(offer?.productIds));
     const itemIds = ids(saved?.items?.map((item) => item?.productId));
     const offerGone = offerIds.some(isSoldOut);
     const goneItems = itemIds.filter(isSoldOut);
@@ -96,7 +99,7 @@ export function Checkout() {
     const names = [...offerIds.filter(isSoldOut), ...goneItems].map((id) => findProduct(id)?.name ?? id);
     // Saves the cleaned cart, so the notice is shown once.
     updateCart((current) => ({
-      offer: offerGone ? null : current.offer,
+      offers: (current.offers ?? []).filter((offer) => !offer.productIds.some(isSoldOut)),
       items: current.items.filter((item) => !isSoldOut(item.productId)),
       bundles: current.bundles ?? [],
     }));
@@ -153,11 +156,11 @@ export function Checkout() {
         return createWhatsAppUrl(buildWhatsAppOrderText({
           ...order,
           customer: snapshot,
-          offer: cartSnapshot.offer && {
-            label: optionName(cartSnapshot.offer.option),
-            price: cartSnapshot.offer.price,
-            items: cartSnapshot.offer.products.map((product) => ({ name: product.name, category: product.category, maxWeightKg: product.maxWeightKg, link: productLink(window.location.origin, product.image) })),
-          },
+          offers: cartSnapshot.offers.map((offer) => ({
+            label: optionName(offer.option),
+            price: offer.price,
+            items: offer.products.map((product) => ({ name: product.name, category: product.category, maxWeightKg: product.maxWeightKg, link: productLink(window.location.origin, product.image) })),
+          })),
           items: [
             ...cartSnapshot.items.map((line) => ({ name: line.product.name, quantity: line.quantity, unitPrice: line.unitPrice, link: productLink(window.location.origin, line.product.image) })),
             ...cartSnapshot.bundles.flatMap((entry) => entry.products.map((product, index) => ({ name: `${product.name} · ${entry.bundle.name}`, quantity: 1, unitPrice: entry.unitPrices[index], link: productLink(window.location.origin, product.image) }))),
@@ -238,9 +241,9 @@ export function Checkout() {
   const totals = calculateOrderTotals(resolved.cart.subtotal, shippingFee);
   const areaOptions = shippingAreasFor(customer.governorate);
   const fieldError = (field: keyof CustomerDetails) => showErrors ? errors[field] : undefined;
-  // Computed on render: products added from the admin join the catalog when the page loads.
-  const upsellProducts = visibleCatalog.filter((product) => priceOf(product) !== null);
-  const missingUpsells = upsellProducts.filter((product) => !cart.items.some((item) => item.productId === product.id));
+  // A few picks from the sections of what she chose, best sellers first (computed on render: products added from the
+  // admin join the catalog when the page loads).
+  const missingUpsells = "cart" in resolved ? cartSuggestions(resolved.cart) : cartSuggestions({ offers: [], items: [], bundles: [] });
 
   return (
     <div className="store" dir="rtl">
@@ -326,7 +329,7 @@ export function Checkout() {
             <div className="checkout-card summary-card">
               <h2>الحساب</h2>
               <dl className="totals">
-                {resolved.cart.offer && <div><dt>عرض الشتاء</dt><dd>{formatEGP(resolved.cart.offerTotal)}</dd></div>}
+                {resolved.cart.offers.map((offer, index) => <div key={index}><dt>{optionName(offer.option)}</dt><dd>{formatEGP(offer.price)}</dd></div>)}
                 {resolved.cart.bundles.length > 0 && <div><dt>العروض</dt><dd>{formatEGP(resolved.cart.bundlesTotal)}</dd></div>}
                 {resolved.cart.items.length > 0 && <div><dt>القطع المنفردة</dt><dd>{formatEGP(resolved.cart.itemsTotal)}</dd></div>}
                 <div>
@@ -379,20 +382,20 @@ function CartLines({ cart, disabled }: { cart: ResolvedCart; disabled: boolean }
     <section className="checkout-card" aria-labelledby="cart-title">
       <h2 id="cart-title">السلة</h2>
 
-      {cart.offer && (
-        <div className="cart-offer">
+      {cart.offers.map((offer, index) => (
+        <div className="cart-offer" key={index}>
           <div className="cart-offer-head">
             <div>
-              <strong>{optionName(cart.offer.option)}</strong>
-              <span>{formatEGP(cart.offer.price)}</span>
+              <strong>{cart.offers.length > 1 && <>العرض {index + 1}: </>}{optionName(offer.option)}</strong>
+              <span>{formatEGP(offer.price)}</span>
             </div>
             <div className="cart-offer-actions">
-              <Link href={`/offer/${cart.offer.option.id}`} className="icon-text-btn"><Pencil size={15} /> تعديل</Link>
-              <button type="button" className="icon-text-btn danger" disabled={disabled} onClick={() => { cart.offer?.products.forEach((product) => trackCartRemove(product.id)); updateCart((current) => setCartOffer(current, null)); }}><Trash2 size={15} /> حذف</button>
+              <Link href={`/offer/${offer.option.id}?edit=${index}`} className="icon-text-btn"><Pencil size={15} /> تعديل</Link>
+              <button type="button" className="icon-text-btn danger" disabled={disabled} onClick={() => { offer.products.forEach((product) => trackCartRemove(product.id)); updateCart((current) => removeCartOffer(current, index)); }}><Trash2 size={15} /> حذف</button>
             </div>
           </div>
           <ul className="cart-offer-items">
-            {cart.offer.products.map((product) => (
+            {offer.products.map((product) => (
               <li key={product.id}>
                 <span className="thumb"><Image unoptimized={isStoredPhoto(product.image)} src={product.image} alt="" fill sizes="64px" /></span>
                 <span>{product.name}</span>
@@ -400,7 +403,7 @@ function CartLines({ cart, disabled }: { cart: ResolvedCart; disabled: boolean }
             ))}
           </ul>
         </div>
-      )}
+      ))}
 
       {cart.bundles.map((entry) => (
         <div className="cart-offer" key={entry.bundle.id}>
@@ -447,9 +450,13 @@ function CartLines({ cart, disabled }: { cart: ResolvedCart; disabled: boolean }
         </ul>
       )}
 
-      {!cart.offer && (
+      {cart.offers.length === 0 ? (
         <Link href="/#offer" className="cart-offer-promo">
           ضيفي عرض الشتاء: ٤ قطع بـ {formatEGP(offerPrice())} <ArrowLeft size={16} />
+        </Link>
+      ) : cart.offers.length < MAX_CART_OFFERS && (
+        <Link href="/#offer" className="cart-offer-promo">
+          ضيفي عرض تاني <ArrowLeft size={16} />
         </Link>
       )}
     </section>

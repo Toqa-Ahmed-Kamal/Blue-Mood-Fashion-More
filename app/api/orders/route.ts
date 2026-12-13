@@ -25,7 +25,7 @@ import {
   sendTelegramMessage,
 } from "@/lib/telegram";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
-import { optionName } from "@/lib/site-data";
+import { offersName } from "@/lib/site-data";
 import { storeIdFromRequest } from "@/lib/platform/store-header";
 import { isBm, type StoreId } from "@/lib/store-keys";
 
@@ -194,15 +194,16 @@ export async function POST(request: Request) {
   const createdAt = new Date().toISOString();
   const origin = new URL(request.url).origin;
   const productRows: OrderRecordProduct[] = [
-    ...(cart.offer?.products ?? []).map((product) => ({
+    // Offer pieces (no price of their own). With two offers or more, each piece says which one it is in.
+    ...cart.offers.flatMap((offer, index) => offer.products.map((product) => ({
       modelId: product.id,
-      name: product.name,
+      name: cart.offers.length > 1 ? `${product.name} · العرض ${index + 1}` : product.name,
       category: product.category,
       fit: categoryDetailLabel(product.category, product.maxWeightKg),
       quantity: 1,
       unitPrice: null,
       link: productLink(origin, product.image),
-    })),
+    }))),
     ...cart.items.map((line) => ({
       modelId: line.product.id,
       name: line.product.name,
@@ -239,7 +240,7 @@ export async function POST(request: Request) {
     governorate: customer.governorate,
     area: customer.area,
     address: customer.address,
-    offerName: cart.offer ? optionName(cart.offer.option) : "بدون عرض — قطع منفردة",
+    offerName: cart.offers.length > 0 ? offersName(cart.offers.map((offer) => offer.option)) : "بدون عرض — قطع منفردة",
     products: productRows,
     offerPrice: cart.offerTotal,
     itemsTotal: cart.itemsTotal + cart.bundlesTotal,

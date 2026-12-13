@@ -2645,6 +2645,8 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .tracked-links-visitors > li { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--paper); }
 .tracked-links-visitors summary { cursor: pointer; line-height: 1.7; }
 
+/* Two offers or more in the cart: a gap between them. */
+.cart-offer + .cart-offer { margin-top: 12px; }
 /* الأوردرات المحسوبة: the totals row */
 .admin-table tfoot .admin-total-row th, .admin-table tfoot .admin-total-row td { background: var(--paper); border-top: 2px solid var(--line); font-weight: 700; text-align: start; }
 .admin-table tfoot .admin-total-row small { font-weight: 400; }
