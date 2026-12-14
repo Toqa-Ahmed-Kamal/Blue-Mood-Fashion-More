@@ -48,7 +48,7 @@ export async function PATCH(request: Request, context: Context) {
   if (change) {
     try {
       const { products } = await loadShop(gate.storeId);
-      return answer(await changeOrder(gate.storeId, number, change, products), products);
+      return answer(await changeOrder(gate.storeId, number, change, products, gate.access.name), products);
     } catch {
       return storageFailed("تحديث الطلب");
     }
@@ -56,7 +56,7 @@ export async function PATCH(request: Request, context: Context) {
   if (!isOrderStatus(body.status)) return shopFail(400, "INVALID_STATUS", "حالة الطلب غير صحيحة.");
   try {
     const { products } = await loadShop(gate.storeId);
-    return answer(await setOrderStatus(gate.storeId, number, body.status), products);
+    return answer(await setOrderStatus(gate.storeId, number, body.status, gate.access.name), products);
   } catch {
     return storageFailed("تحديث الطلب");
   }

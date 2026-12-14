@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     }
     // Counted stock is taken all at once (another order may have taken the last pieces since the check above).
     const pieces = checked.lines.map((line) => ({ productId: line.productId, quantity: line.quantity }));
-    const short = await takeStock(storeId, pieces);
+    const short = await takeStock(storeId, pieces, { reason: "order", ref: String(number) });
     if (short) {
       const name = checked.lines.find((line) => line.productId === short)?.name ?? "";
       return shopFail(409, "OUT_OF_STOCK", `"${name}": الكمية المتاحة أقل من المطلوب. يرجى تعديل السلة.`);
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
       order.offers = checked.offers;
     }
     if (!(await saveNewOrder(storeId, order))) {
-      await giveStock(storeId, pieces).catch(() => undefined);
+      await giveStock(storeId, pieces, { reason: "order-failed", ref: String(number) }).catch(() => undefined);
       return shopFail(502, "NOT_PERSISTED", "تعذر حفظ الطلب. يرجى المحاولة مرة أخرى.");
     }
     after(() => alertOwner(storeId, order));

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fill, money, presetRange, send, todayCairo } from "@/components/platform/shop-admin-common";
 import { AlertsCard, announceNewOrders } from "@/components/platform/shop-alerts";
+import { PricingCalculator, ProductOrderDialog, StockLogDialog, type PricingProduct } from "@/components/platform/shop-catalog-tools";
 import { CouriersTab } from "@/components/platform/shop-couriers";
 import { MarketingTab } from "@/components/platform/shop-marketing-tab";
 import { StatsTab } from "@/components/platform/shop-stats-tab";
@@ -228,6 +229,7 @@ function ProductsTab({ data, setData }: TabProps) {
   const [query, setQuery] = useState("");
   const [section, setSection] = useState("");
   const [editing, setEditing] = useState<ShopProduct | "new" | null>(null);
+  const [tool, setTool] = useState<"order" | "stock" | null>(null);
   const [error, setError] = useState("");
   const categoryName = (id: string | null) => data.categories.find((category) => category.id === id)?.name ?? null;
 
@@ -263,6 +265,8 @@ function ProductsTab({ data, setData }: TabProps) {
           <option value="none">{T.noCategory}</option>
         </select>
         <button type="button" className="neutral-button" onClick={() => setEditing("new")}>{T.addProduct}</button>
+        <button type="button" className="platform-secondary" disabled={data.products.length < 2} onClick={() => setTool("order")}>ترتيب المنتجات</button>
+        <button type="button" className="platform-secondary" onClick={() => setTool("stock")}>سجل المخزون</button>
       </div>
       <p className="neutral-muted">{fill(T.productsCount, { count: data.products.length })}</p>
       {error && <p className="neutral-error" role="alert">{error}</p>}
@@ -302,6 +306,8 @@ function ProductsTab({ data, setData }: TabProps) {
         </ul>
       )}
       {editing && <ProductDialog product={editing === "new" ? null : editing} categories={data.categories} onClose={() => setEditing(null)} onSaved={saved} />}
+      {tool === "order" && <ProductOrderDialog products={data.products} categories={data.categories} onClose={() => setTool(null)} onSaved={(products) => setData((current) => current && { ...current, products })} />}
+      {tool === "stock" && <StockLogDialog products={data.products} onClose={() => setTool(null)} />}
     </section>
   );
 }
@@ -683,16 +689,18 @@ function MoneyTab() {
   const [range, setRange] = useState(() => presetRange("this"));
   const [report, setReport] = useState<MoneyReportView | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [products, setProducts] = useState<PricingProduct[]>([]);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ name: "", amount: "", date: todayCairo() });
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (from: string, to: string) => {
     setError("");
-    const result = await send<{ report: MoneyReportView; expenses: Expense[] }>(`/api/admin/shop/money?from=${from}&to=${to}`, "GET");
+    const result = await send<{ report: MoneyReportView; expenses: Expense[]; products?: PricingProduct[] }>(`/api/admin/shop/money?from=${from}&to=${to}`, "GET");
     if (!result.ok) return setError(result.message);
     setReport(result.data.report);
     setExpenses(result.data.expenses);
+    setProducts(result.data.products ?? []);
   }, []);
 
   useEffect(() => {
@@ -780,6 +788,7 @@ function MoneyTab() {
               </table>
             )}
           </div>
+          <PricingCalculator key={`${report.from}|${report.to}|${report.expenses}|${report.sold.pieces}`} products={products} expenses={report.expenses} soldPieces={report.sold.pieces} />
         </>
       )}
     </section>
