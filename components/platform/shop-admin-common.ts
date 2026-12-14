@@ -19,3 +19,19 @@ export async function send<T>(url: string, method: string, body?: unknown): Prom
     return { ok: false, message: "تعذر الاتصال. يرجى التحقق من الإنترنت والمحاولة مرة أخرى." };
   }
 }
+
+export const todayCairo = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+export function presetRange(preset: "this" | "last" | "30"): { from: string; to: string } {
+  const today = todayCairo();
+  const [year, month] = today.split("-").map(Number);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (preset === "this") return { from: `${year}-${pad(month)}-01`, to: today };
+  if (preset === "last") {
+    const y = month === 1 ? year - 1 : year;
+    const m = month === 1 ? 12 : month - 1;
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` };
+  }
+  const start = new Date(Date.parse(`${today}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
+  return { from: start, to: today };
+}

@@ -7,6 +7,8 @@ import { applyOffers, cartSuggestions, offerProgress, type ShopOffer } from "@/l
 import type { CartLine } from "@/lib/shop-orders";
 import type { ShopProduct } from "@/lib/shop";
 
+import { pixelOnce, pixelTrack } from "./store-tracking";
+
 // Browser parts of a store's shop (stores other than Blue Mood): the cart (kept in this browser, per store
 // address), choosing size / colour, the photo gallery and checkout. Neutral texts.
 
@@ -78,7 +80,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
   );
 }
 
-export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "sizes" | "colors" | "soldOut" | "stock"> }) {
+export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "sizes" | "colors" | "soldOut" | "stock"> & Partial<Pick<ShopProduct, "name" | "price">> }) {
   const most = Math.min(20, product.stock ?? 20);
   const [, setCart] = useCart();
   const [size, setSize] = useState(product.sizes.length === 1 ? product.sizes[0] : "");
@@ -97,6 +99,7 @@ export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "size
     if (existing) existing.quantity = Math.min(20, existing.quantity + quantity);
     else lines.push({ productId: product.id, size, color, quantity });
     setCart(lines);
+    pixelTrack("AddToCart", { content_ids: [product.id], content_name: product.name, content_type: "product", contents: [{ id: product.id, quantity, item_price: product.price }], value: (product.price ?? 0) * quantity });
     setMessage({ error: false, text: "تمت الإضافة إلى السلة." });
   }
 
@@ -168,6 +171,14 @@ export function Checkout({ products, settings, governorates, offers = [] }: { pr
   const suggested = cartSuggestions(priced, products, offers)
     .map((id) => byId.get(id))
     .filter((product): product is CheckoutProduct => Boolean(product));
+  // Pixel: the cart was opened, once per distinct cart in this tab.
+  const cartKey = valid.map(({ line }) => `${line.productId}:${line.quantity}`).join(",");
+  useEffect(() => {
+    if (!ready || !cartKey) return;
+    pixelOnce(`checkout:${cartKey}`, () => pixelTrack("InitiateCheckout", { content_ids: cartKey.split(",").map((item) => item.split(":")[0]), content_type: "product", value: toPay }));
+    // toPay follows the cart: the key is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, cartKey]);
   const set = (name: keyof typeof customer) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setCustomer((current) => ({ ...current, [name]: event.target.value }));
   const change = (index: number, quantity: number) =>
     setCart(cart.flatMap((line, i) => (i !== index ? [line] : quantity <= 0 ? [] : [{ ...line, quantity: Math.min(20, byId.get(line.productId)?.stock ?? 20, quantity) }])));
@@ -182,7 +193,9 @@ export function Checkout({ products, settings, governorates, offers = [] }: { pr
       if (!response.ok || !data?.success || !data.order) {
         setError(data?.error?.message ?? "تعذر إرسال الطلب. يرجى المحاولة مرة أخرى.");
       } else {
-        setDone(data.order);
+        const order = data.order;
+        pixelOnce(`lead:${order.number}`, () => pixelTrack("Lead", { content_ids: valid.map(({ line }) => line.productId), content_type: "product", num_items: valid.reduce((sum, { line }) => sum + line.quantity, 0), value: order.total }, `order-${order.number}`));
+        setDone(order);
         setCart([]);
       }
     } catch {

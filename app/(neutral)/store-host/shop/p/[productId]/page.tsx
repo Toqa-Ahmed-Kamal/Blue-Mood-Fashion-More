@@ -62,7 +62,7 @@ export default async function ShopProductPage(props: Props) {
               <strong>{offer.name}:</strong> أي {offer.count} قطع{offer.productIds.length ? " من منتجات العرض" : ""} بـ {money(offer.price)}. الخصم بيتحسب لوحده في السلة.
             </p>
           ))}
-          <AddToCart product={{ id: product.id, sizes: product.sizes, colors: product.colors, soldOut: isSoldOut(product), stock: product.stock }} />
+          <AddToCart product={{ id: product.id, name: product.name, price: product.price, sizes: product.sizes, colors: product.colors, soldOut: isSoldOut(product), stock: product.stock }} />
           {ask && <a className="platform-secondary sf-ask" href={ask} target="_blank" rel="noopener noreferrer">استفسار عبر واتساب</a>}
           {product.description && <p className="sf-pre sf-description">{product.description}</p>}
         </div>

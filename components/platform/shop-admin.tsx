@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fill, money, send } from "@/components/platform/shop-admin-common";
+import { fill, money, presetRange, send, todayCairo } from "@/components/platform/shop-admin-common";
 import { AlertsCard, announceNewOrders } from "@/components/platform/shop-alerts";
 import { CouriersTab } from "@/components/platform/shop-couriers";
 import { MarketingTab } from "@/components/platform/shop-marketing-tab";
+import { StatsTab } from "@/components/platform/shop-stats-tab";
 import { CustomersTab, OrdersTab } from "@/components/platform/shop-orders-tab";
 import { photoToBase64 } from "@/lib/photo-resize";
 import { isSoldOut, type ShopCategory, type ShopProduct, type ShopSettings } from "@/lib/shop";
@@ -14,7 +15,7 @@ import type { ShopOrderStatus } from "@/lib/shop-orders";
 // Dashboard screens of a store other than Blue Mood: products, sections and the store's settings.
 // Texts are neutral (no store name, no gender).
 const T = {
-  tabs: { orders: "الطلبات", customers: "العملاء", couriers: "شركات الشحن", marketing: "العروض والتقييمات", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
+  tabs: { orders: "الطلبات", customers: "العملاء", couriers: "شركات الشحن", marketing: "العروض والتقييمات", stats: "الإحصائيات", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
   loading: "جارٍ التحميل…",
   loadFailed: "تعذر تحميل بيانات المتجر.",
   retry: "إعادة المحاولة",
@@ -95,7 +96,7 @@ const T = {
 const imageUrl = (id: string) => `/api/product-images/${id}`;
 
 type ShopData = { settings: ShopSettings; categories: ShopCategory[]; products: ShopProduct[]; governorates: string[] };
-type Tab = "orders" | "customers" | "couriers" | "marketing" | "products" | "categories" | "money" | "team" | "settings";
+type Tab = "orders" | "customers" | "couriers" | "marketing" | "stats" | "products" | "categories" | "money" | "team" | "settings";
 
 /** Resizes a chosen photo in the browser and uploads it; returns its ID. */
 async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
@@ -119,6 +120,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
         ...(can.orders ? (["orders", "customers", "couriers"] as const) : []),
         ...(can.catalog ? (["products", "categories"] as const) : []),
         ...(can.marketing ? (["marketing"] as const) : []),
+        ...(can.money || can.marketing ? (["stats"] as const) : []),
         ...(can.money ? (["money"] as const) : []),
         ...(can.team ? (["team"] as const) : []),
         ...(can.settings ? (["settings"] as const) : []),
@@ -200,6 +202,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       {tab === "customers" && <CustomersTab />}
       {tab === "couriers" && <CouriersTab />}
       {tab === "marketing" && <MarketingTab />}
+      {tab === "stats" && <StatsTab />}
       {tab === "money" && <MoneyTab />}
       {tab === "team" && <TeamTab />}
       {(tab === "products" || tab === "categories" || tab === "settings") && error && !data && (
@@ -523,6 +526,7 @@ function SettingsTab({ data, setData }: TabProps) {
     defaultShippingFee: initial.defaultShippingFee === null ? "" : String(initial.defaultShippingFee),
     freeShippingFrom: initial.freeShippingFrom === null ? "" : String(initial.freeShippingFrom),
     policy: initial.policy,
+    metaPixelId: initial.metaPixelId ?? "",
   }));
   const [fees, setFees] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial.shippingFees).map(([name, fee]) => [name, String(fee)])));
   const [logo, setLogo] = useState<string | null>(initial.logoImageId);
@@ -607,6 +611,11 @@ function SettingsTab({ data, setData }: TabProps) {
             {T.tiktok}
             <input dir="ltr" inputMode="url" value={form.tiktok} onChange={set("tiktok")} />
           </label>
+          <label>
+            رقم بيكسل فيسبوك (Meta Pixel ID)
+            <input dir="ltr" inputMode="numeric" placeholder="مثلاً 123456789012345" maxLength={20} value={form.metaPixelId} onChange={set("metaPixelId")} />
+            <small className="neutral-muted">من مدير الأحداث في فيسبوك. بيتسجل لكل زيارة وإضافة للسلة وفتح السلة وكل طلب (Lead). سيبيه فاضي لو مش عايزة بيكسل.</small>
+          </label>
         </div>
       </section>
       <section className="platform-card">
@@ -669,21 +678,6 @@ type MoneyReportView = {
 };
 type Expense = { id: string; date: string; name: string; amount: number };
 
-const todayCairo = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
-function presetRange(preset: "this" | "last" | "30"): { from: string; to: string } {
-  const today = todayCairo();
-  const [year, month] = today.split("-").map(Number);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  if (preset === "this") return { from: `${year}-${pad(month)}-01`, to: today };
-  if (preset === "last") {
-    const y = month === 1 ? year - 1 : year;
-    const m = month === 1 ? 12 : month - 1;
-    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` };
-  }
-  const start = new Date(Date.parse(`${today}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
-  return { from: start, to: today };
-}
 
 function MoneyTab() {
   const [range, setRange] = useState(() => presetRange("this"));
