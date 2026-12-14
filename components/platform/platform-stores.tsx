@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import type { StoreRow } from "@/lib/platform/admin-api";
 import { FEATURE_IDS, STORE_FEATURES, type StoreFeature, type StoreFeatures } from "@/lib/platform/store-feature-list";
+import type { StoreNumbers } from "@/lib/platform/store-numbers";
 import { fillText, platformTexts as t, storeTexts } from "@/messages/ar";
 
 type Plan = { id: string; name: string };
@@ -17,6 +18,7 @@ const dateFormat = new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "lo
 const showDate = (iso: string | null) => (iso ? dateFormat.format(new Date(iso)) : null);
 /** yyyy-mm-dd in Cairo, for <input type="date">. */
 const inputDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) : "");
+const count = new Intl.NumberFormat("ar-EG");
 
 async function call(url: string, method: string, body?: object): Promise<{ ok: boolean; body: ApiBody }> {
   try {
@@ -37,6 +39,18 @@ export function PlatformStores({ adminName, initialStores, plans, loadError }: P
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; link: string | null } | null>(null);
+  const [numbers, setNumbers] = useState<Record<string, StoreNumbers | null> | null>(null);
+
+  useEffect(() => {
+    // After the list shows: each store's orders and sales take a moment to add up.
+    let live = true;
+    call("/api/platform/stores/numbers", "GET").then((result) => {
+      if (live && result.ok) setNumbers(result.body.numbers as Record<string, StoreNumbers | null>);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const replace = (store: StoreRow) => setStores((list) => list.map((item) => (item.id === store.id ? store : item)));
   const term = search.trim().toLowerCase();
@@ -91,7 +105,7 @@ export function PlatformStores({ adminName, initialStores, plans, loadError }: P
       <ul className="platform-list">
         {shown.map((store) => (
           <li key={store.id} className="platform-store">
-            <StoreSummary store={store} open={openId === store.id} onToggle={() => setOpenId(openId === store.id ? null : store.id)} />
+            <StoreSummary store={store} numbers={numbers ? (numbers[store.id] ?? null) : undefined} open={openId === store.id} onToggle={() => setOpenId(openId === store.id ? null : store.id)} />
             {openId === store.id && <StorePanel store={store} plans={plans} onChange={replace} />}
           </li>
         ))}
@@ -110,7 +124,21 @@ function periodText(store: StoreRow) {
   return store.currentPeriodEnd ? fillText(t.paidUntilOn, { date: showDate(store.currentPeriodEnd)! }) : t.noEnd;
 }
 
-function StoreSummary({ store, open, onToggle }: { store: StoreRow; open: boolean; onToggle: () => void }) {
+/** undefined = still adding up; null = couldn't be read. */
+function NumbersLine({ numbers }: { numbers: StoreNumbers | null | undefined }) {
+  if (numbers === undefined) return <span className="neutral-muted platform-numbers">بيحسب الأرقام…</span>;
+  if (numbers === null) return <span className="neutral-muted platform-numbers">الأرقام مش متاحة دلوقتي</span>;
+  return (
+    <span className="platform-numbers">
+      <span>آخر ٣٠ يوم: <b>{count.format(numbers.orders)}</b> أوردر</span>
+      <span>مبيعات <b>{count.format(numbers.sales)}</b> ج.م</span>
+      <span>كل الأوردرات {count.format(numbers.allOrders)}</span>
+      <span>{count.format(numbers.products)} منتج</span>
+    </span>
+  );
+}
+
+function StoreSummary({ store, numbers, open, onToggle }: { store: StoreRow; numbers: StoreNumbers | null | undefined; open: boolean; onToggle: () => void }) {
   return (
     <div className="platform-summary">
       <span className="platform-dot" style={{ background: store.accentColor ?? "var(--brand)" }} aria-hidden="true" />
@@ -118,6 +146,7 @@ function StoreSummary({ store, open, onToggle }: { store: StoreRow; open: boolea
         <strong>{store.name}</strong>
         <span className="neutral-muted" dir="ltr">{store.hosts[0] ?? store.slug}</span>
         <span className="neutral-muted">{periodText(store)}</span>
+        <NumbersLine numbers={numbers} />
       </div>
       <StatusBadge store={store} />
       <button type="button" className="platform-secondary" aria-expanded={open} onClick={onToggle}>{open ? t.close : t.manage}</button>

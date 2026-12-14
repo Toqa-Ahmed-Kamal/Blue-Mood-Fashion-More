@@ -112,6 +112,13 @@ export async function listOrders(storeId: StoreId, limit = 500): Promise<OpenedO
   return orders;
 }
 
+/** How many orders the store has had in all, and since a time (ms). */
+export async function countOrders(storeId: StoreId, since: number) {
+  own(storeId);
+  const [total, recent] = await redisPipeline([["ZCARD", ORDERS(storeId)], ["ZCOUNT", ORDERS(storeId), since, "+inf"]], "read", 5000);
+  return { total: Number(total) || 0, since: Number(recent) || 0 };
+}
+
 /** Orders created between two times (ms), oldest first, without customer details (for the money report). */
 export async function ordersBetween(storeId: StoreId, from: number, to: number): Promise<Omit<ShopOrder, "sealed">[]> {
   own(storeId);

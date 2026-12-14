@@ -10,6 +10,7 @@ import { PlatformError } from "./errors.ts";
 import { addStoreHost, createStore, platformRepos, removeStoreHost, updateStore } from "./service.ts";
 import { effectiveStatus } from "./store-directory.ts";
 import { loadStoreFeatures, sanitizeFeatures, saveStoreFeatures } from "./store-features.ts";
+import { loadManyNumbers } from "./store-numbers.ts";
 import { hostSchema } from "./validation.ts";
 
 const DAY_MS = 86_400_000;
@@ -208,5 +209,14 @@ export function updateStoreFeaturesFromPanel(storeId: string, body: Record<strin
     const features = await saveStoreFeatures(id, next.features);
     await platformRepos().audit.record(actor, "store.features", id, null, { features }).catch(() => undefined);
     return { features };
+  });
+}
+
+/** Every store's numbers for the list (orders and sales of the last 30 days, all orders, products). */
+export function storeNumbersFromPanel() {
+  return run(async () => {
+    const page = await platformRepos().stores.list({ limit: 100 });
+    const ids = page.items.map((store) => toStoreId(store.id)).filter((id): id is NonNullable<typeof id> => id !== null && !isBm(id));
+    return { numbers: await loadManyNumbers(ids) };
   });
 }

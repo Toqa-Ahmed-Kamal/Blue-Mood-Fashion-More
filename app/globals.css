@@ -2917,3 +2917,5 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .platform-features label { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; }
 .platform-features input[type="checkbox"] { margin-top: 0.25rem; width: 1.1rem; height: 1.1rem; accent-color: var(--accent, var(--brand)); }
 .platform-features label span { display: grid; gap: 0.1rem; }
+.platform-numbers { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; font-size: 0.85rem; }
+.platform-numbers b { font-weight: 700; }
