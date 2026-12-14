@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fill, money, send } from "@/components/platform/shop-admin-common";
+import { AlertsCard, announceNewOrders } from "@/components/platform/shop-alerts";
 import { CouriersTab } from "@/components/platform/shop-couriers";
 import { CustomersTab, OrdersTab } from "@/components/platform/shop-orders-tab";
 import { photoToBase64 } from "@/lib/photo-resize";
@@ -126,14 +127,22 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
   const [tab, setTab] = useState<Tab>(tabs[0] ?? "products");
   const [data, setData] = useState<ShopData | null>(null);
   const [error, setError] = useState("");
-  const [newCount, setNewCount] = useState(0);
+  const [newCount, setCount] = useState(0);
+  // The last count seen: a higher one on the next check means new orders came in (sound / notification).
+  const lastCount = useRef<number | null>(null);
+  const setNewCount = useCallback((count: number) => {
+    lastCount.current = count;
+    setCount(count);
+  }, []);
 
   useEffect(() => {
     if (!canOrders) return;
     let stopped = false;
     const check = async () => {
       const result = await send<{ newCount: number }>("/api/admin/shop/orders?only=count", "GET");
-      if (!stopped && result.ok) setNewCount(result.data.newCount);
+      if (stopped || !result.ok) return;
+      if (lastCount.current !== null) announceNewOrders(result.data.newCount - lastCount.current);
+      setNewCount(result.data.newCount);
     };
     void check();
     const timer = window.setInterval(check, 60_000);
@@ -141,7 +150,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [canOrders]);
+  }, [canOrders, setNewCount]);
 
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, "");
@@ -200,6 +209,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       {data && tab === "products" && <ProductsTab data={data} setData={setData} />}
       {data && tab === "categories" && <CategoriesTab data={data} setData={setData} />}
       {data && tab === "settings" && <SettingsTab data={data} setData={setData} />}
+      {tab === "settings" && <AlertsCard />}
     </div>
   );
 }

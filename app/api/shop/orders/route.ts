@@ -1,14 +1,35 @@
+import { after } from "next/server";
 import { isSameOrigin } from "@/lib/admin-auth";
 import { storeGate } from "@/lib/admin-users";
 import { clientIp, hashIp } from "@/lib/analytics-store";
 import { sealRecord } from "@/lib/order-vault";
+import { getStoreState } from "@/lib/platform/store-directory";
 import { readShopBody, shopFail, shopJson } from "@/lib/platform/shop-access";
+import { newOrderAlertText } from "@/lib/shop-alerts";
+import { loadTelegramAlert } from "@/lib/shop-alerts-store";
 import { checkCheckout, type ShopOrder } from "@/lib/shop-orders";
 import { allowOrder, customerAad, nextOrderNumber, saveNewOrder } from "@/lib/shop-orders-store";
 import { giveStock, loadShop, takeStock } from "@/lib/shop-store";
-import { isBm } from "@/lib/store-keys";
+import { isBm, type StoreId } from "@/lib/store-keys";
+import { sendTelegramMessage } from "@/lib/telegram";
 
 export const runtime = "nodejs";
+
+/**
+ * Tells the store owner on her own Telegram (if she set it up in the settings). Never on a preview deployment, never
+ * Blue Mood's bot, and a failure never touches the order (it is already saved).
+ */
+async function alertOwner(storeId: StoreId, order: ShopOrder) {
+  if (process.env.VERCEL_ENV === "preview") return;
+  try {
+    const alert = await loadTelegramAlert(storeId);
+    if (!alert) return;
+    const name = (await getStoreState(storeId).catch(() => null))?.name ?? "المتجر";
+    await sendTelegramMessage(alert.botToken, alert.chatId, newOrderAlertText(name, order));
+  } catch (error) {
+    console.error("[shop] new-order alert not sent", error instanceof Error ? error.message : "");
+  }
+}
 
 /**
  * A customer's order on a store other than Blue Mood (Blue Mood has its own /api/orders).
@@ -47,6 +68,7 @@ export async function POST(request: Request) {
       await giveStock(storeId, pieces).catch(() => undefined);
       return shopFail(502, "NOT_PERSISTED", "تعذر حفظ الطلب. يرجى المحاولة مرة أخرى.");
     }
+    after(() => alertOwner(storeId, order));
     return shopJson(200, { success: true, order: { number, subtotal: order.subtotal, shippingFee: order.shippingFee, total: order.total } });
   } catch {
     return shopFail(502, "STORAGE_UNAVAILABLE", "تعذر استلام الطلب الآن. يرجى المحاولة مرة أخرى.");
