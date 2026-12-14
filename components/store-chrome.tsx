@@ -3,12 +3,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, Menu, ShoppingBag, X } from "lucide-react";
+import { ArrowLeft, Menu, MessageCircle, ShoppingBag, X } from "lucide-react";
 
 import { OfferCountdown, useOfferIsRunning } from "@/components/promo";
+import { WhatsAppFloat } from "@/components/whatsapp";
 import { cartPieceCount, resolveCart } from "@/lib/cart";
 import { useCart } from "@/lib/cart-store";
 import { formatEGP } from "@/lib/format";
+import { blueMoodWhatsAppNumber, createWhatsAppUrl } from "@/lib/order-flow";
 import { availableBundles } from "@/lib/bundles";
 import { categoryInfo, categoryOrder, isBigSize, offerPrice, visibleCatalog } from "@/lib/site-data";
 
@@ -49,44 +51,48 @@ export function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <header className="site-header">
-      <div className="header-row container">
-        <button
-          type="button"
-          className="icon-btn menu-btn"
-          onClick={() => setMenuOpen((open) => !open)}
-          aria-label={menuOpen ? "إغلاق القائمة" : "فتح القائمة"}
-          aria-expanded={menuOpen}
-        >
-          {menuOpen ? <X size={22} /> : <Menu size={22} />}
-        </button>
+    <>
+      <header className="site-header">
+        <div className="header-row container">
+          <button
+            type="button"
+            className="icon-btn menu-btn"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-label={menuOpen ? "إغلاق القائمة" : "فتح القائمة"}
+            aria-expanded={menuOpen}
+          >
+            {menuOpen ? <X size={22} /> : <Menu size={22} />}
+          </button>
 
-        <Link href="/" className="brand" aria-label="Blue Mood — الرئيسية" onClick={() => setMenuOpen(false)}>
-          <Image src="/images/blue-mood-logo-badge.png" alt="" width={64} height={64} className="brand-badge" preload />
-          <BrandWordmark />
-        </Link>
+          <Link href="/" className="brand" aria-label="Blue Mood — الرئيسية" onClick={() => setMenuOpen(false)}>
+            <Image src="/images/blue-mood-logo-badge.png" alt="" width={64} height={64} className="brand-badge" preload />
+            <BrandWordmark />
+          </Link>
 
-        <nav className="main-nav" aria-label="الأقسام">
-          {navLinksNow().map((link) => <Link key={link.href} href={link.href}>{link.label}</Link>)}
-          <Link href="/#faq">أسئلة شائعة</Link>
-        </nav>
+          <nav className="main-nav" aria-label="الأقسام">
+            {navLinksNow().map((link) => <Link key={link.href} href={link.href}>{link.label}</Link>)}
+            <Link href="/#faq">أسئلة شائعة</Link>
+          </nav>
 
-        <Link href="/checkout" className="cart-btn" aria-label={`السلة، ${count} قطعة`}>
-          <ShoppingBag size={21} />
-          {count > 0 && <span className="cart-count">{count}</span>}
-        </Link>
-      </div>
+          <Link href="/checkout" className="cart-btn" aria-label={`السلة، ${count} قطعة`}>
+            <ShoppingBag size={21} />
+            {count > 0 && <span className="cart-count">{count}</span>}
+          </Link>
+        </div>
 
-      {menuOpen && (
-        <nav className="mobile-nav container" aria-label="الأقسام">
-          {navLinksNow().map((link) => (
-            <Link key={link.href} href={link.href} onClick={() => setMenuOpen(false)}>
-              {link.label} <ArrowLeft size={16} aria-hidden="true" />
-            </Link>
-          ))}
-        </nav>
-      )}
-    </header>
+        {menuOpen && (
+          <nav className="mobile-nav container" aria-label="الأقسام">
+            {navLinksNow().map((link) => (
+              <Link key={link.href} href={link.href} onClick={() => setMenuOpen(false)}>
+                {link.label} <ArrowLeft size={16} aria-hidden="true" />
+              </Link>
+            ))}
+          </nav>
+        )}
+      </header>
+      {/* Outside the header: its blur would pin a fixed child to the header instead of the screen. */}
+      <WhatsAppFloat />
+    </>
   );
 }
 
@@ -120,6 +126,9 @@ export function SiteFooter() {
             <BrandWordmark className="wordmark-light" />
           </div>
           <p>بلانكيت، بيجامات، أرواب وعبايات — شحن لكل المحافظات، المعاينة متاحة، والطلب بيتأكد على واتساب.</p>
+          <a className="footer-contact" href={createWhatsAppUrl("أهلاً Blue Mood، عندي سؤال 🤍")} target="_blank" rel="noopener noreferrer">
+            <MessageCircle size={18} aria-hidden="true" /> واتساب: <bdi dir="ltr">0{blueMoodWhatsAppNumber.slice(2)}</bdi>
+          </a>
         </div>
         <nav aria-label="روابط الأقسام">
           {navLinksNow().map((link) => <Link key={link.href} href={link.href}>{link.label}</Link>)}

@@ -671,6 +671,47 @@ h1, h2, h3 { font-family: var(--font-display); }
 .footer-bottom { margin-top: 32px; padding-top: 18px; border-top: 1px solid #33496a; font-size: 13px; }
 @media (min-width: 800px) { .footer-grid { grid-template-columns: 1fr auto; } }
 
+/* ───────────── WhatsApp ───────────── */
+.wa-float {
+  position: fixed;
+  left: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 46;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  min-width: 56px;
+  padding-inline: 15px;
+  border-radius: 999px;
+  background: var(--whatsapp);
+  color: #fff;
+  font-weight: 800;
+  font-size: 15px;
+  box-shadow: 0 14px 30px -12px rgba(28, 157, 80, 0.85);
+  transition: bottom 0.25s ease, transform 0.2s ease;
+}
+.wa-float:hover { transform: translateY(-2px); filter: brightness(1.06); }
+.wa-float-label { display: none; }
+@media (min-width: 900px) { .wa-float { left: 24px; padding-inline: 18px 22px; } .wa-float-label { display: inline; } }
+.ask-wa {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--whatsapp);
+  text-align: center;
+}
+.ask-wa:hover { text-decoration: underline; text-underline-offset: 3px; }
+.quick-view-body .btn-whatsapp { margin-top: 4px; }
+.footer-contact { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; color: #fff; font-weight: 700; }
+.footer-contact:hover { color: #bcd0ea; }
+@media (prefers-reduced-motion: reduce) { .wa-float { transition: none; } }
+
 /* ───────────── Floating cart bar ───────────── */
 .cart-bar {
   position: fixed;

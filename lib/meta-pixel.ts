@@ -5,7 +5,7 @@ import { trackCheckoutStep, trackProductAdd } from "@/lib/journey-tracker";
 
 type PixelWindow = Window & { fbq?: (...args: unknown[]) => void };
 
-type PixelEvent = "AddToCart" | "InitiateCheckout" | "Lead";
+type PixelEvent = "AddToCart" | "InitiateCheckout" | "Lead" | "Contact";
 
 const CURRENCY = "EGP";
 
@@ -98,4 +98,9 @@ export function trackLead(cart: ResolvedCart, order: { orderId: string; subtotal
       order.orderId,
     );
   });
+}
+
+/** A shopper opened WhatsApp from the store (the floating button, or "ask about this piece"). */
+export function trackContact(productId?: string) {
+  track("Contact", productId ? { content_ids: [productId], content_type: "product" } : {});
 }

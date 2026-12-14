@@ -7,6 +7,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft, Check, Expand, Minus, Plus, X } from "lucide-react";
 
 import { PriceCountdown, SocialProof } from "@/components/promo";
+import { AskOnWhatsApp } from "@/components/whatsapp";
 import { addCartItem, setCartItemQuantity, MAX_ITEM_QUANTITY } from "@/lib/cart";
 import { updateCart, useCart } from "@/lib/cart-store";
 import { formatEGP } from "@/lib/format";
@@ -119,6 +120,7 @@ export function ProductCard({ product, onQuickView }: { product: CatalogProduct;
         <PriceTag product={product} />
         <ProductAction product={product} />
         <OfferHint product={product} />
+        <AskOnWhatsApp product={product} />
       </div>
     </article>
   );
@@ -162,6 +164,7 @@ export function QuickView({ product, onClose, action }: {
             <PriceTag product={product} />
             <p>{product.imageAlt}.</p>
             {action ?? <><ProductAction product={product} /><OfferHint product={product} /></>}
+            <AskOnWhatsApp product={product} variant="button" />
           </div>
         </div>
       )}
