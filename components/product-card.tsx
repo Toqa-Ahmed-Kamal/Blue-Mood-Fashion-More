@@ -114,13 +114,13 @@ export function ProductCard({ product, onQuickView }: { product: CatalogProduct;
       </button>
       <div className="product-body">
         <span className="product-kicker">{categoryInfo[product.category].singular}{isBigSize(product.id) && <span className="big-size-tag">Big Size</span>}</span>
-        <h3>{product.name}</h3>
+        <h3><Link href={`/p/${encodeURIComponent(product.id)}`} className="product-name-link">{product.name}</Link></h3>
         <SocialProof product={product} />
         <FitNote product={product} />
         <PriceTag product={product} />
         <ProductAction product={product} />
         <OfferHint product={product} />
-        <AskOnWhatsApp product={product} />
+        <AskOnWhatsApp product={product} withLink />
       </div>
     </article>
   );
@@ -159,12 +159,13 @@ export function QuickView({ product, onClose, action }: {
           <div className="quick-view-body">
             <span className="product-kicker">{categoryInfo[product.category].singular}{isBigSize(product.id) && <span className="big-size-tag">Big Size</span>}</span>
             <h2>{product.name}</h2>
+            <Link href={`/p/${encodeURIComponent(product.id)}`} className="quick-view-page-link">افتحي صفحة القطعة</Link>
             <SocialProof product={product} />
             <FitNote product={product} />
             <PriceTag product={product} />
             <p>{product.imageAlt}.</p>
             {action ?? <><ProductAction product={product} /><OfferHint product={product} /></>}
-            <AskOnWhatsApp product={product} variant="button" />
+            <AskOnWhatsApp product={product} variant="button" withLink />
           </div>
         </div>
       )}

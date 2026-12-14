@@ -751,6 +751,37 @@ h1, h2, h3 { font-family: var(--font-display); }
 .inline-wa { color: var(--whatsapp); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
 @media (min-width: 900px) { .finder-quick { flex-wrap: wrap; overflow: visible; } }
 
+/* ───────────── Product page (/p/<id>) ───────────── */
+.product-name-link { color: inherit; text-decoration: none; }
+.product-name-link:hover, .product-name-link:focus-visible { color: var(--brand); text-decoration: underline; text-underline-offset: 4px; }
+.quick-view-page-link { justify-self: start; font-size: 14px; font-weight: 700; color: var(--brand); text-decoration: underline; text-underline-offset: 4px; }
+.product-page { padding: 18px 0 120px; }
+.product-page-crumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+.product-page-crumbs a { color: var(--brand); font-weight: 700; }
+.product-page-main { display: grid; gap: 18px; background: var(--paper); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden; }
+.product-page-media { position: relative; aspect-ratio: 4 / 5; max-height: 72dvh; background: var(--blush); }
+.product-page-media img { object-fit: contain; }
+.product-page-main.sold-out .product-page-media img { opacity: 0.6; }
+.product-page-body { display: grid; gap: 10px; align-content: start; padding: 4px 18px 22px; }
+.product-page-body h1 { font-family: var(--font-body); font-size: 24px; font-weight: 800; line-height: 1.45; }
+.product-page-desc { color: var(--muted); line-height: 1.85; }
+.product-page-trust { list-style: none; display: grid; gap: 8px; margin-top: 6px; padding: 12px 14px; border-radius: var(--radius); background: var(--brand-soft); font-size: 14px; }
+.product-page-trust li { display: flex; gap: 8px; align-items: center; }
+.share-btn { gap: 8px; }
+.product-page-similar { margin-top: 34px; }
+.product-page-similar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+.product-page-similar-head h2 { font-size: 22px; }
+.product-page-similar-head a { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 700; color: var(--brand); }
+.product-page-home { margin-top: 26px; text-align: center; }
+.product-page-home a { display: inline-flex; gap: 6px; align-items: center; color: var(--brand); font-weight: 700; }
+@media (min-width: 900px) {
+  .product-page { padding-top: 28px; }
+  .product-page-main { grid-template-columns: 1.15fr 1fr; gap: 0; }
+  .product-page-media { max-height: none; height: min(80dvh, 760px); aspect-ratio: auto; }
+  .product-page-body { padding: 36px 30px; align-content: center; }
+  .product-page-body h1 { font-size: 30px; }
+}
+
 /* ───────────── WhatsApp ───────────── */
 .wa-float {
   position: fixed;
