@@ -17,6 +17,7 @@ import {
   buildWhatsAppOrderText,
   calculateOrderTotals,
   createWhatsAppUrl,
+  egyptianMobile,
   normalizePhoneDigits,
   productLink,
 } from "@/lib/order-flow";
@@ -60,7 +61,7 @@ function validate(customer: CustomerDetails): FieldErrors {
   const phone = normalizePhoneDigits(customer.phone);
   const alternate = normalizePhoneDigits(customer.alternatePhone);
   if (customer.name.trim().length < 2) errors.name = "اكتبي الاسم بالكامل.";
-  if (phone.length < 8 || phone.length > 15) errors.phone = "رقم الموبايل لازم يكون من ٨ لـ ١٥ رقم.";
+  if (!egyptianMobile(customer.phone)) errors.phone = phone.length === 0 ? "اكتبي رقم الموبايل." : "رقم الموبايل لازم يكون ١١ رقم ويبدأ بـ 01، زي 01012345678.";
   if (customer.alternatePhone.trim() && (alternate.length < 8 || alternate.length > 15)) errors.alternatePhone = "راجعي الرقم البديل أو سيبيه فاضي.";
   if (!customer.governorate) errors.governorate = "اختاري المحافظة.";
   if (customer.governorate && !isValidShippingArea(customer.governorate, customer.area)) {
@@ -142,7 +143,8 @@ export function Checkout() {
       return;
     }
 
-    const snapshot = { ...customer };
+    // The courier and WhatsApp get the number in one clean form (01xxxxxxxxx).
+    const snapshot = { ...customer, phone: egyptianMobile(customer.phone) ?? customer.phone };
     const requestBody = { cart, customer: snapshot };
     const fingerprint = JSON.stringify(requestBody);
     // Reuse the submission ID on retries of the same order so the server keeps the same order number.

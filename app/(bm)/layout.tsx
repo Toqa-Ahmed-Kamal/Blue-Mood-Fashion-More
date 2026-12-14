@@ -4,6 +4,7 @@ import Script from "next/script";
 
 import { AttributionCapture } from "@/components/attribution-capture";
 import { MetaPixelPageView } from "@/components/meta-pixel-page-view";
+import { offerPrice } from "@/lib/site-data";
 import "../globals.css";
 
 const cairo = Cairo({
@@ -27,10 +28,15 @@ const greatVibes = Great_Vibes({
   weight: "400",
 });
 
-export const metadata: Metadata = {
-  title: "Blue Mood | عبايات، أرواب، بيجامات وبلانكيت",
-  description: "Blue Mood — عبايات قطيفة، أرواب فرو، بيجامات شتوي وبلانكيت. عرض الشتاء ٤ قطع بـ ١١٠٠ جنيه والطلب بيتأكد على واتساب.",
-};
+// The offer's price comes from the price steps in lib/site-data, so Google and shared links show today's price.
+export function generateMetadata(): Metadata {
+  const description = `Blue Mood — عبايات قطيفة، أرواب فرو، بيجامات شتوي وبلانكيت. عرض الشتاء ٤ قطع بـ ${offerPrice().toLocaleString("ar-EG", { useGrouping: false })} جنيه، شحن لكل المحافظات والمعاينة متاحة، والطلب بيتأكد على واتساب.`;
+  return {
+    title: "Blue Mood | عبايات، أرواب، بيجامات وبلانكيت",
+    description,
+    openGraph: { title: "Blue Mood", description, siteName: "Blue Mood", locale: "ar_EG", type: "website", images: [{ url: "/images/blue-mood-logo-badge.png", alt: "شعار Blue Mood" }] },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#fbf6f1",

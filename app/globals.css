@@ -281,7 +281,9 @@ h1, h2, h3 { font-family: var(--font-display); }
   padding-block: 28px 0;
 }
 .hero-copy { text-align: center; }
+/* On phones the header already shows the logo: the big badge only pushed the products down. */
 .hero-badge {
+  display: none;
   width: 128px;
   height: 128px;
   margin: 0 auto 14px;
@@ -348,7 +350,7 @@ h1, h2, h3 { font-family: var(--font-display); }
     padding-top: 56px;
   }
   .hero-copy { text-align: start; padding-bottom: 72px; }
-  .hero-badge { width: 168px; height: 168px; margin: 0 0 18px; }
+  .hero-badge { display: block; width: 168px; height: 168px; margin: 0 0 18px; }
   .hero-copy p { margin-inline: 0; }
   .hero-actions, .hero-perks { justify-content: flex-start; }
 }

@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { Flame, Package, Timer } from "lucide-react";
 
+import { piecesLabel } from "@/lib/format";
 import { isSoldOut, nextPriceChange, statOf, type CatalogProduct } from "@/lib/site-data";
 
 function subscribeToSeconds(onTick: () => void) {
@@ -93,30 +94,44 @@ export function useOfferIsRunning() {
   return useSecondsToChange("offer") !== null;
 }
 
-/**
- * Animated nudge on each product. Shows the real sold count when one is set in
- * site-data; otherwise a call to order before the real offer deadline (hidden after it).
- */
-/** Real numbers from the inventory: pieces sold so far and pieces left. */
+/** A sold count shows only from this many up: "اتباع منها ٣ قطع" reads as a piece nobody buys. */
+export const MIN_SOLD_SHOWN = 20;
+
+/** Pieces sold worth showing (the inventory's real count), or null. */
+function soldShown(product: CatalogProduct) {
+  const sold = statOf(product.id)?.sold ?? 0;
+  return sold >= MIN_SOLD_SHOWN ? sold : null;
+}
+
+/** Pieces left worth showing, or null. */
+function leftShown(product: CatalogProduct) {
+  const left = statOf(product.id)?.left ?? null;
+  return left !== null && left > 0 ? left : null;
+}
+
+/** Real numbers from the inventory: pieces sold so far (from 20 up) and pieces left. */
 export function StockNumbers({ product }: { product: CatalogProduct }) {
-  const stat = statOf(product.id);
-  if (!stat || isSoldOut(product.id)) return null;
-  const left = stat.left !== null && stat.left > 0 ? stat.left : null;
-  if (!stat.sold && left === null) return null;
+  if (isSoldOut(product.id)) return null;
+  const sold = soldShown(product);
+  const left = leftShown(product);
+  if (sold === null && left === null) return null;
   return (
     <span className="stock-numbers">
-      {stat.sold > 0 && <span>اتباع منها {stat.sold.toLocaleString("ar-EG")} قطعة</span>}
-      {left !== null && <span className={left <= 3 ? "few" : undefined}><Package size={13} aria-hidden="true" /> {left <= 3 ? `باقي ${left.toLocaleString("ar-EG")} بس!` : `باقي منها ${left.toLocaleString("ar-EG")} قطعة`}</span>}
+      {sold !== null && <span>اتباع منها {piecesLabel(sold)}</span>}
+      {left !== null && <span className={left <= 3 ? "few" : undefined}><Package size={13} aria-hidden="true" /> {left <= 3 ? `باقي ${left.toLocaleString("ar-EG")} بس!` : `باقي منها ${piecesLabel(left)}`}</span>}
     </span>
   );
 }
 
+/**
+ * Animated nudge on each product. Shows the real sold count when one is set in
+ * site-data; otherwise a call to order before the real offer deadline (hidden after it).
+ */
 export function SocialProof({ product }: { product: CatalogProduct }) {
   // Real counts first: the inventory's sold pieces, else a count written on the product.
   const offerRunning = useOfferIsRunning();
-  const stat = statOf(product.id);
-  if (stat && !isSoldOut(product.id) && (stat.sold > 0 || (stat.left ?? 0) > 0)) return <StockNumbers product={product} />;
-  const sold = product.soldCount && product.soldCount > 0 ? product.soldCount : null;
+  if (!isSoldOut(product.id) && (soldShown(product) !== null || leftShown(product) !== null)) return <StockNumbers product={product} />;
+  const sold = product.soldCount && product.soldCount >= MIN_SOLD_SHOWN ? product.soldCount : null;
   // Without a real count, the nudge only points at the deadline — so it goes away with it.
   if (!sold && !offerRunning) return null;
   return (

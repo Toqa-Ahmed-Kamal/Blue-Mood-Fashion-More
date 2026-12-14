@@ -9,7 +9,7 @@ import { OfferCountdown, useOfferIsRunning } from "@/components/promo";
 import { WhatsAppFloat } from "@/components/whatsapp";
 import { cartPieceCount, resolveCart } from "@/lib/cart";
 import { useCart } from "@/lib/cart-store";
-import { formatEGP } from "@/lib/format";
+import { formatEGP, piecesLabel } from "@/lib/format";
 import { blueMoodWhatsAppNumber, createWhatsAppUrl } from "@/lib/order-flow";
 import { availableBundles } from "@/lib/bundles";
 import { categoryInfo, categoryOrder, isBigSize, offerPrice, visibleCatalog } from "@/lib/site-data";
@@ -74,7 +74,7 @@ export function SiteHeader() {
             <Link href="/#faq">أسئلة شائعة</Link>
           </nav>
 
-          <Link href="/checkout" className="cart-btn" aria-label={`السلة، ${count} قطعة`}>
+          <Link href="/checkout" className="cart-btn" aria-label={`السلة، ${piecesLabel(count)}`}>
             <ShoppingBag size={21} />
             {count > 0 && <span className="cart-count">{count}</span>}
           </Link>
@@ -107,7 +107,7 @@ export function CartBar() {
     <div className="cart-bar" role="region" aria-label="ملخص السلة">
       <div className="container cart-bar-inner">
         <div className="cart-bar-info">
-          <span>{count} قطعة في السلة</span>
+          <span>{piecesLabel(count)} في السلة</span>
           <strong>{formatEGP(resolved.cart.subtotal)}</strong>
         </div>
         <Link href="/checkout" className="btn btn-primary">إتمام الطلب <ArrowLeft size={18} /></Link>
