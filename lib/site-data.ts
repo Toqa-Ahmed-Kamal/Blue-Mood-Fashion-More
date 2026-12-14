@@ -202,7 +202,7 @@ export const catalog: CatalogProduct[] = [
 ];
 
 // Sections taken off the store (their products stay in the catalog for past orders, stock and finance).
-export const closedCategories: readonly CatalogCategory[] = ["abayas"];
+export const closedCategories: readonly CatalogCategory[] = [];
 
 /** On the store and orderable: not hidden, and its section is open. */
 export function isOnStore(product: CatalogProduct) {
