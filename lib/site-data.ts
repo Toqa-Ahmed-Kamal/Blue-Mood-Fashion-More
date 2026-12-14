@@ -453,8 +453,39 @@ export function availableFirst<T extends { id: string }>(products: T[]): T[] {
   return [...products.filter((product) => !isSoldOut(product.id)), ...products.filter((product) => isSoldOut(product.id))];
 }
 
+// ── Order of the products inside each store section (set from the admin's "ترتيب المنتجات", stored in Redis) ──
+// Per section, the product IDs in the order the owner chose. A product not in the saved list (added or shown
+// after the order was saved) comes first, as a new arrival, in the code's order; with nothing saved the
+// section keeps the code's order.
+export type ProductOrder = Partial<Record<CatalogCategory, string[]>>;
+const productRank = new Map<string, number>();
+
+export function setProductOrder(order: Readonly<ProductOrder>) {
+  productRank.clear();
+  for (const ids of Object.values(order)) {
+    if (!Array.isArray(ids)) continue;
+    ids.forEach((id, index) => {
+      if (!productRank.has(id)) productRank.set(id, index);
+    });
+  }
+}
+
+/** True once the owner has saved an order that places this product. */
+export function hasStoreRank(id: string) {
+  return productRank.has(id);
+}
+
+/** Products in the owner's order (see setProductOrder); a new array, the input is left as it is. */
+export function inStoreOrder<T extends { id: string }>(products: readonly T[]): T[] {
+  // map + sort on a copy, not toSorted: this runs in customers' browsers, older phones included.
+  return products
+    .map((product, index) => ({ product, index, rank: productRank.get(product.id) ?? -1 }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.product);
+}
+
 export function productsIn(category: CatalogCategory) {
-  return availableFirst(visibleCatalog.filter((product) => product.category === category));
+  return availableFirst(inStoreOrder(visibleCatalog.filter((product) => product.category === category)));
 }
 
 export const landingPromotion = {
