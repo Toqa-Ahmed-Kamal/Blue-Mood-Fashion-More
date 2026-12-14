@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 
 /** Saves the order of the store's products on its pages: { ids } (all of them, or one section's). */
 export async function PUT(request: Request) {
-  const gate = await requireShopAccess(request, ["catalog"], { write: true });
+  const gate = await requireShopAccess(request, ["catalog"], { write: true, feature: "productTools" });
   if (gate instanceof Response) return gate;
   const body = await readShopBody(request, 40_000);
   if (body instanceof Response) return body;

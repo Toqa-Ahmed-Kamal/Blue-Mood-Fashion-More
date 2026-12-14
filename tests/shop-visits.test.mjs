@@ -66,5 +66,5 @@ test("visit storage is per store and refuses Blue Mood; the pixel loads only the
   assert.match(tracking, /\/\^\\d\{5,20\}\$\/\.test\(pixelId\)/);
   assert.ok(!/NEXT_PUBLIC_META_PIXEL_ID/.test(tracking));
   const stats = readFileSync(new URL("../app/api/admin/shop/stats/route.ts", import.meta.url), "utf8");
-  assert.match(stats, /requireShopAccess\(request, \["money", "marketing"\]\)/);
+  assert.match(stats, /requireShopAccess\(request, \["money", "marketing"\], \{ feature: "stats" \}\)/);
 });

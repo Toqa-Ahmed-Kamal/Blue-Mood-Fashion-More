@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { StoreDashboard } from "@/components/platform/store-dashboard";
 import { accentStyle, currentAccess, currentStore } from "@/lib/platform/page-context";
 import { shopCan } from "@/lib/platform/shop-access";
+import { loadStoreFeatures } from "@/lib/platform/store-features";
 import { storeTexts } from "@/messages/ar";
 
 export const metadata: Metadata = { title: storeTexts.dashboardTitle };
@@ -13,6 +14,7 @@ export default async function StoreAdminPage() {
   const store = await currentStore();
   const access = await currentAccess(store);
   if (!access) redirect("/admin/login");
+  const features = await loadStoreFeatures(store.id);
   return (
     <div style={accentStyle(store)}>
       <StoreDashboard
@@ -20,6 +22,7 @@ export default async function StoreAdminPage() {
         userName={access.name}
         role={access.role}
         impersonating={access.impersonatedBy !== null}
+        features={features}
         can={{ orders: shopCan(access, "orders"), catalog: shopCan(access, "catalog"), marketing: shopCan(access, "marketing"), money: shopCan(access, "money"), team: shopCan(access, "team"), settings: shopCan(access, "settings") }}
       />
     </div>

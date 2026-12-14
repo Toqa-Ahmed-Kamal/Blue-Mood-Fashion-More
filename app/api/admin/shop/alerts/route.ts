@@ -14,7 +14,7 @@ const TELEGRAM_FAILURES: Record<string, string> = {
 
 /** The store's new-order alert (Telegram): the chat ID and the token's last 4 characters, never the token. */
 export async function GET(request: Request) {
-  const gate = await requireShopAccess(request, ["settings"]);
+  const gate = await requireShopAccess(request, ["settings"], { feature: "alerts" });
   if (gate instanceof Response) return gate;
   try {
     return shopJson(200, { success: true, telegram: publicAlert(await loadTelegramAlert(gate.storeId)) });
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
  * caught here and not on the first real order. { test: true } only sends the test with what is saved.
  */
 export async function PUT(request: Request) {
-  const gate = await requireShopAccess(request, ["settings"], { write: true });
+  const gate = await requireShopAccess(request, ["settings"], { write: true, feature: "alerts" });
   if (gate instanceof Response) return gate;
   const body = await readShopBody(request, 2_000);
   if (body instanceof Response) return body;
@@ -51,7 +51,7 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const gate = await requireShopAccess(request, ["settings"], { write: true });
+  const gate = await requireShopAccess(request, ["settings"], { write: true, feature: "alerts" });
   if (gate instanceof Response) return gate;
   try {
     await deleteTelegramAlert(gate.storeId);

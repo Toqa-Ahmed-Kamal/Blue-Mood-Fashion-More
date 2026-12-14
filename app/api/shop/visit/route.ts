@@ -2,6 +2,7 @@ import { isSameOrigin } from "@/lib/admin-auth";
 import { storeGate } from "@/lib/admin-users";
 import { clientIp, hashIp } from "@/lib/analytics-store";
 import { readShopBody, shopFail, shopJson } from "@/lib/platform/shop-access";
+import { loadStoreFeatures } from "@/lib/platform/store-features";
 import { parseVisit } from "@/lib/shop-visits";
 import { recordShopVisit } from "@/lib/shop-visits-store";
 import { isBm } from "@/lib/store-keys";
@@ -19,6 +20,8 @@ export async function POST(request: Request) {
   if (!isSameOrigin(request)) return shopFail(403, "FORBIDDEN");
   const body = await readShopBody(request, 6000);
   if (body instanceof Response) return body;
+  // Visits are not counted when the super admin turned the store's stats off.
+  if (!(await loadStoreFeatures(gate.storeId)).stats) return shopJson(200, { success: true, counted: false });
   const visit = parseVisit(body);
   if (!visit) return shopFail(400, "INVALID_VISIT");
   try {

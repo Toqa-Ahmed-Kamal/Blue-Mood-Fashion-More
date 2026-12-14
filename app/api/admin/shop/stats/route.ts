@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 
 /** Visits, orders and sales per day of a period (?from=YYYY-MM-DD&to=YYYY-MM-DD), sources and most viewed products. */
 export async function GET(request: Request) {
-  const gate = await requireShopAccess(request, ["money", "marketing"]);
+  const gate = await requireShopAccess(request, ["money", "marketing"], { feature: "stats" });
   if (gate instanceof Response) return gate;
   const params = new URL(request.url).searchParams;
   const range = checkRange(params.get("from"), params.get("to"));

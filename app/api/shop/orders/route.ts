@@ -4,6 +4,7 @@ import { storeGate } from "@/lib/admin-users";
 import { clientIp, hashIp } from "@/lib/analytics-store";
 import { sealRecord } from "@/lib/order-vault";
 import { getStoreState } from "@/lib/platform/store-directory";
+import { loadStoreFeatures } from "@/lib/platform/store-features";
 import { readShopBody, shopFail, shopJson } from "@/lib/platform/shop-access";
 import { newOrderAlertText } from "@/lib/shop-alerts";
 import { loadTelegramAlert } from "@/lib/shop-alerts-store";
@@ -48,7 +49,9 @@ export async function POST(request: Request) {
   try {
     if (!(await allowOrder(storeId, hashIp(clientIp(request))))) return shopFail(429, "TOO_MANY", "تم إرسال طلبات كثيرة. يرجى المحاولة بعد قليل.");
     // A store's offers come off by themselves; if they can't be read the order goes through at full price.
-    const [shop, marketing] = await Promise.all([loadShop(storeId), loadMarketing(storeId).catch(() => null)]);
+    // Offers and the owner's alert only when the super admin left them on for this store.
+    const features = await loadStoreFeatures(storeId);
+    const [shop, marketing] = await Promise.all([loadShop(storeId), features.marketing ? loadMarketing(storeId).catch(() => null) : null]);
     const checked = checkCheckout(body, shop.products, shop.settings, marketing?.offers ?? []);
     if ("error" in checked) return shopFail(400, "INVALID_ORDER", checked.error);
     const number = await nextOrderNumber(storeId);
@@ -74,7 +77,7 @@ export async function POST(request: Request) {
       await giveStock(storeId, pieces, { reason: "order-failed", ref: String(number) }).catch(() => undefined);
       return shopFail(502, "NOT_PERSISTED", "تعذر حفظ الطلب. يرجى المحاولة مرة أخرى.");
     }
-    after(() => alertOwner(storeId, order));
+    if (features.alerts) after(() => alertOwner(storeId, order));
     return shopJson(200, { success: true, order: { number, subtotal: order.subtotal, discount: order.discount ?? 0, shippingFee: order.shippingFee, total: order.total } });
   } catch {
     return shopFail(502, "STORAGE_UNAVAILABLE", "تعذر استلام الطلب الآن. يرجى المحاولة مرة أخرى.");

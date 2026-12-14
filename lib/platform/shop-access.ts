@@ -7,6 +7,7 @@ import { platformErrorText } from "../../messages/ar.ts";
 import { isBm, type StoreId } from "../store-keys.ts";
 import { PlatformError } from "./errors.ts";
 import { roleCan, type StorePermission } from "./permissions.ts";
+import { loadStoreFeatures, type StoreFeature } from "./store-features.ts";
 
 const noStore = { "Cache-Control": "no-store" };
 export const shopJson = (status: number, body: object) => Response.json(body, { status, headers: noStore });
@@ -21,12 +22,14 @@ export function shopCan(access: AdminAccess, permission: StorePermission) {
  * Who may use the shop screens of this store: null permission list = any one of them is enough (for reading).
  * Writes must also come from the store's own page (same origin).
  */
-export async function requireShopAccess(request: Request, permissions: StorePermission[], { write = false } = {}): Promise<{ access: AdminAccess; storeId: StoreId } | Response> {
+export async function requireShopAccess(request: Request, permissions: StorePermission[], { write = false, feature }: { write?: boolean; feature?: StoreFeature } = {}): Promise<{ access: AdminAccess; storeId: StoreId } | Response> {
   const access = await requireAccess(request, ADMIN_PERMISSIONS.map((item) => item.id));
   if (access instanceof Response) return access;
   if (isBm(access.storeId) || access.via !== "session") return shopFail(404, "NOT_AVAILABLE_FOR_STORE");
   if (!permissions.some((permission) => shopCan(access, permission))) return shopFail(403, "NO_PERMISSION", "لا توجد صلاحية لهذا القسم.");
   if (write && !isSameOrigin(request)) return shopFail(403, "FORBIDDEN");
+  // A feature the super admin turned off for this store.
+  if (feature && !(await loadStoreFeatures(access.storeId))[feature]) return featureOff();
   return { access, storeId: access.storeId };
 }
 
@@ -46,6 +49,8 @@ export async function readShopBody(request: Request, limit = 100_000): Promise<R
     return shopFail(400, "INVALID_JSON");
   }
 }
+
+export const featureOff = () => shopFail(403, "FEATURE_OFF", "الخاصية دي مقفولة للمتجر ده. كلمي إدارة المنصة لو محتاجاها.");
 
 export const storageFailed = (what: string) => shopFail(502, "STORAGE_UNAVAILABLE", `تعذر ${what} الآن. يرجى المحاولة مرة أخرى.`);
 

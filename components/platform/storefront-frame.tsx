@@ -53,7 +53,7 @@ export function StorefrontFrame({ data, children }: { data: Storefront; children
           </details>
         )}
       </footer>
-      <StoreTracking pixelId={settings.metaPixelId ?? ""} />
+      {data.features.stats && <StoreTracking pixelId={settings.metaPixelId ?? ""} />}
     </div>
   );
 }

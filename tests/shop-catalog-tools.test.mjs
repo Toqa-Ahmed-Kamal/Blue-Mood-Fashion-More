@@ -81,8 +81,8 @@ test("stock moves keep their reasons; the stock script stays one key and the log
   const orders = read("../lib/shop-orders-store.ts");
   for (const reason of ["cancel", "reorder", "edit", "return", "return-undo"]) assert.ok(orders.includes(`reason: "${reason}"`), reason);
   assert.match(read("../app/api/shop/orders/route.ts"), /takeStock\(storeId, pieces, \{ reason: "order", ref: String\(number\) \}\)/);
-  assert.match(read("../app/api/admin/shop/stock-log/route.ts"), /requireShopAccess\(request, \["catalog", "inventory"\]\)/);
-  assert.match(read("../app/api/admin/shop/products/order/route.ts"), /requireShopAccess\(request, \["catalog"\], \{ write: true \}\)/);
+  assert.match(read("../app/api/admin/shop/stock-log/route.ts"), /requireShopAccess\(request, \["catalog", "inventory"\], \{ feature: "productTools" \}\)/);
+  assert.match(read("../app/api/admin/shop/products/order/route.ts"), /requireShopAccess\(request, \["catalog"\], \{ write: true, feature: "productTools" \}\)/);
   // The calculator only reads: no price is written from it.
   assert.ok(!/fetch|send\(/.test(read("../lib/shop-pricing.ts")));
 });

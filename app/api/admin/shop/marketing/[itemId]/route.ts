@@ -20,7 +20,7 @@ function moved<T extends { id: string }>(list: T[], id: string, step: number): T
 
 /** Edits an offer or review (the whole form), or moves it: { move: -1 | 1 }. */
 export async function PUT(request: Request, { params }: Context) {
-  const gate = await requireShopAccess(request, ["marketing"], { write: true });
+  const gate = await requireShopAccess(request, ["marketing"], { write: true, feature: "marketing" });
   if (gate instanceof Response) return gate;
   const { itemId } = await params;
   if (!ITEM_ID.test(itemId)) return shopFail(404, "NOT_FOUND");
@@ -57,7 +57,7 @@ export async function PUT(request: Request, { params }: Context) {
 }
 
 export async function DELETE(request: Request, { params }: Context) {
-  const gate = await requireShopAccess(request, ["marketing"], { write: true });
+  const gate = await requireShopAccess(request, ["marketing"], { write: true, feature: "marketing" });
   if (gate instanceof Response) return gate;
   const { itemId } = await params;
   if (!ITEM_ID.test(itemId)) return shopFail(404, "NOT_FOUND");

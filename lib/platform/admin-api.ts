@@ -4,11 +4,12 @@
 import { newShopCategoryId } from "../shop.ts";
 import { saveCategories } from "../shop-store.ts";
 import { findTemplate, templateCategories } from "../shop-templates.ts";
-import { toStoreId } from "../store-keys.ts";
+import { isBm, toStoreId } from "../store-keys.ts";
 import type { Actor, Plan, Store } from "../repos/types.ts";
 import { PlatformError } from "./errors.ts";
 import { addStoreHost, createStore, platformRepos, removeStoreHost, updateStore } from "./service.ts";
 import { effectiveStatus } from "./store-directory.ts";
+import { loadStoreFeatures, sanitizeFeatures, saveStoreFeatures } from "./store-features.ts";
 import { hostSchema } from "./validation.ts";
 
 const DAY_MS = 86_400_000;
@@ -181,4 +182,31 @@ export function addHostFromPanel(storeId: string, body: Record<string, unknown>,
 
 export function removeHostFromPanel(storeId: string, body: Record<string, unknown>, actor: Actor) {
   return run(async () => ({ store: await toRow(await removeStoreHost(storeId, text(body.host), actor)) }));
+}
+
+/** A store other than Blue Mood, by id from the URL (Blue Mood reads as not found here). */
+async function panelStore(storeId: string) {
+  const id = toStoreId(storeId);
+  if (!id || isBm(id)) throw new PlatformError("STORE_NOT_FOUND");
+  const store = await platformRepos().stores.getById(id);
+  if (!store) throw new PlatformError("STORE_NOT_FOUND");
+  return id;
+}
+
+/** Which features the store may use (everything is on until the super admin turns it off). */
+export function storeFeaturesFromPanel(storeId: string) {
+  return run(async () => ({ features: await loadStoreFeatures(await panelStore(storeId)) }));
+}
+
+/** Turns features on or off: { features: { shipping: false, … } }. */
+export function updateStoreFeaturesFromPanel(storeId: string, body: Record<string, unknown>, actor: Actor) {
+  return run(async () => {
+    const id = await panelStore(storeId);
+    const current = await loadStoreFeatures(id);
+    const next = sanitizeFeatures(body.features, current);
+    if ("error" in next) throw new PlatformError("INVALID_INPUT");
+    const features = await saveStoreFeatures(id, next.features);
+    await platformRepos().audit.record(actor, "store.features", id, null, { features }).catch(() => undefined);
+    return { features };
+  });
 }

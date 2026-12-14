@@ -8,7 +8,7 @@ const ID = /^k[\da-f]{12}$/;
 
 /** Edits a company (orders keep the name they were saved with). */
 export async function PUT(request: Request, context: { params: Promise<{ companyId: string }> }) {
-  const gate = await requireShopAccess(request, ["orders"], { write: true });
+  const gate = await requireShopAccess(request, ["orders"], { write: true, feature: "shipping" });
   if (gate instanceof Response) return gate;
   const { companyId } = await context.params;
   if (!ID.test(companyId)) return shopFail(404, "NOT_FOUND", "الشركة غير موجودة.");
@@ -31,7 +31,7 @@ export async function PUT(request: Request, context: { params: Promise<{ company
 
 /** Removes a company from the list (its orders keep its name). */
 export async function DELETE(request: Request, context: { params: Promise<{ companyId: string }> }) {
-  const gate = await requireShopAccess(request, ["orders"], { write: true });
+  const gate = await requireShopAccess(request, ["orders"], { write: true, feature: "shipping" });
   if (gate instanceof Response) return gate;
   const { companyId } = await context.params;
   if (!ID.test(companyId)) return shopFail(404, "NOT_FOUND", "الشركة غير موجودة.");

@@ -142,7 +142,7 @@ test("offers and reviews: per-store storage that refuses Blue Mood; review photo
   for (const path of ["marketing/route.ts", "marketing/[itemId]/route.ts"]) {
     const source = readFileSync(new URL(`../app/api/admin/shop/${path}`, import.meta.url), "utf8");
     const handlers = source.match(/export async function (GET|POST|PUT|DELETE)/g) ?? [];
-    const gates = source.match(/await requireShopAccess\(request, \["marketing"\](, \{ write: true \})?\)/g) ?? [];
+    const gates = source.match(/await requireShopAccess\(request, \["marketing"\], \{ (write: true, )?feature: "marketing" \}\)/g) ?? [];
     assert.equal(gates.length, handlers.length, path);
   }
   const route = readFileSync(new URL("../app/api/shop/orders/route.ts", import.meta.url), "utf8");

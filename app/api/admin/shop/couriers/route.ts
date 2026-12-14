@@ -11,7 +11,7 @@ const newCompanyId = () => `k${crypto.randomUUID().replace(/-/g, "").slice(0, 12
 
 /** The store's shipping companies, and what each one owes over the orders given to it. */
 export async function GET(request: Request) {
-  const gate = await requireShopAccess(request, ["orders"]);
+  const gate = await requireShopAccess(request, ["orders"], { feature: "shipping" });
   if (gate instanceof Response) return gate;
   try {
     // ?only=companies: just the list (the order's shipping window).
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
 
 /** Adds a company: { name, phone?, note?, self? }. */
 export async function POST(request: Request) {
-  const gate = await requireShopAccess(request, ["orders"], { write: true });
+  const gate = await requireShopAccess(request, ["orders"], { write: true, feature: "shipping" });
   if (gate instanceof Response) return gate;
   const body = await readShopBody(request);
   if (body instanceof Response) return body;

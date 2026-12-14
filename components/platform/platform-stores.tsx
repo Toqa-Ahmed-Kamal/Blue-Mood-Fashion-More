@@ -2,9 +2,10 @@
 
 import { SHOP_TEMPLATES } from "@/lib/shop-templates";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { StoreRow } from "@/lib/platform/admin-api";
+import { FEATURE_IDS, STORE_FEATURES, type StoreFeature, type StoreFeatures } from "@/lib/platform/store-feature-list";
 import { fillText, platformTexts as t, storeTexts } from "@/messages/ar";
 
 type Plan = { id: string; name: string };
@@ -326,6 +327,8 @@ function StorePanel({ store, plans, onChange }: { store: StoreRow; plans: Plan[]
         <button type="submit" className="neutral-button" disabled={busy}>{busy ? t.saving : t.save}</button>
       </form>
 
+      <FeatureSwitches storeUrl={storeUrl} />
+
       <div>
         <h3>{t.hosts}</h3>
         <ul className="platform-hosts">
@@ -342,6 +345,58 @@ function StorePanel({ store, plans, onChange }: { store: StoreRow; plans: Plan[]
         </form>
       </div>
 
+      {error && <p className="neutral-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/** On/off for each feature of this store. Everything is on until turned off here; the store's team can't change it. */
+function FeatureSwitches({ storeUrl }: { storeUrl: string }) {
+  const [features, setFeatures] = useState<StoreFeatures | null>(null);
+  const [busy, setBusy] = useState<StoreFeature | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    call(`${storeUrl}/features`, "GET").then((result) => {
+      if (!live) return;
+      if (result.ok) setFeatures(result.body.features as StoreFeatures);
+      else setError(errorOf(result.body));
+    });
+    return () => {
+      live = false;
+    };
+  }, [storeUrl]);
+
+  async function toggle(id: StoreFeature, on: boolean) {
+    setBusy(id);
+    setError(null);
+    const result = await call(`${storeUrl}/features`, "PUT", { features: { [id]: on } });
+    setBusy(null);
+    if (result.ok) setFeatures(result.body.features as StoreFeatures);
+    else setError(errorOf(result.body));
+  }
+
+  return (
+    <div className="platform-features">
+      <h3>خصائص المتجر</h3>
+      <p className="neutral-muted">اللي تقفليه يختفي من لوحة المتجر ومن صفحته على طول. بياناته بتفضل محفوظة لو رجعتي فتحتيه.</p>
+      {!features && !error && <p className="neutral-muted">بيحمّل…</p>}
+      {features && (
+        <ul>
+          {FEATURE_IDS.map((id) => (
+            <li key={id}>
+              <label>
+                <input type="checkbox" checked={features[id]} disabled={busy !== null} onChange={(event) => toggle(id, event.target.checked)} />
+                <span>
+                  <strong>{STORE_FEATURES[id].label}</strong>
+                  <small className="neutral-muted">{STORE_FEATURES[id].hint}</small>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
       {error && <p className="neutral-error" role="alert">{error}</p>}
     </div>
   );

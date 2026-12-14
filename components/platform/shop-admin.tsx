@@ -10,6 +10,8 @@ import { MarketingTab } from "@/components/platform/shop-marketing-tab";
 import { StatsTab } from "@/components/platform/shop-stats-tab";
 import { CustomersTab, OrdersTab } from "@/components/platform/shop-orders-tab";
 import { photoToBase64 } from "@/lib/photo-resize";
+import { ALL_ON, type StoreFeatures } from "@/lib/platform/store-feature-list";
+import { FeaturesContext, useStoreFeatures } from "@/components/platform/shop-features-context";
 import { isSoldOut, type ShopCategory, type ShopProduct, type ShopSettings } from "@/lib/shop";
 import type { ShopOrderStatus } from "@/lib/shop-orders";
 
@@ -113,20 +115,22 @@ async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok:
 
 type Can = { orders: boolean; catalog: boolean; marketing: boolean; money: boolean; team: boolean; settings: boolean };
 
-export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
+export function ShopAdmin({ can, storeName, features = ALL_ON }: { can: Can; storeName: string; features?: StoreFeatures }) {
   const { orders: canOrders, catalog: canCatalog, settings: canSettings } = can;
+  const alertsOn = features.alerts;
   const tabs = useMemo(
     () =>
       [
-        ...(can.orders ? (["orders", "customers", "couriers"] as const) : []),
+        ...(can.orders ? (["orders", "customers"] as const) : []),
+        ...(can.orders && features.shipping ? (["couriers"] as const) : []),
         ...(can.catalog ? (["products", "categories"] as const) : []),
-        ...(can.marketing ? (["marketing"] as const) : []),
-        ...(can.money || can.marketing ? (["stats"] as const) : []),
+        ...(can.marketing && features.marketing ? (["marketing"] as const) : []),
+        ...((can.money || can.marketing) && features.stats ? (["stats"] as const) : []),
         ...(can.money ? (["money"] as const) : []),
         ...(can.team ? (["team"] as const) : []),
         ...(can.settings ? (["settings"] as const) : []),
       ] as Tab[],
-    [can.orders, can.catalog, can.marketing, can.money, can.team, can.settings],
+    [can.orders, can.catalog, can.marketing, can.money, can.team, can.settings, features.shipping, features.marketing, features.stats],
   );
   const needsShop = canCatalog || canSettings;
   const [tab, setTab] = useState<Tab>(tabs[0] ?? "products");
@@ -146,7 +150,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
     const check = async () => {
       const result = await send<{ newCount: number }>("/api/admin/shop/orders?only=count", "GET");
       if (stopped || !result.ok) return;
-      if (lastCount.current !== null) announceNewOrders(result.data.newCount - lastCount.current);
+      if (lastCount.current !== null && alertsOn) announceNewOrders(result.data.newCount - lastCount.current);
       setNewCount(result.data.newCount);
     };
     void check();
@@ -155,7 +159,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [canOrders, setNewCount]);
+  }, [canOrders, alertsOn, setNewCount]);
 
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, "");
@@ -179,6 +183,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
   if (tabs.length === 0) return <p className="neutral-muted shop-empty">{T.staffOnly}</p>;
 
   return (
+    <FeaturesContext.Provider value={features}>
     <div className="shop-admin">
       <nav className="shop-tabs" role="tablist">
         {tabs.map((id) => (
@@ -216,8 +221,9 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       {data && tab === "products" && <ProductsTab data={data} setData={setData} />}
       {data && tab === "categories" && <CategoriesTab data={data} setData={setData} />}
       {data && tab === "settings" && <SettingsTab data={data} setData={setData} />}
-      {tab === "settings" && <AlertsCard />}
+      {tab === "settings" && features.alerts && <AlertsCard />}
     </div>
+    </FeaturesContext.Provider>
   );
 }
 
@@ -230,6 +236,7 @@ function ProductsTab({ data, setData }: TabProps) {
   const [section, setSection] = useState("");
   const [editing, setEditing] = useState<ShopProduct | "new" | null>(null);
   const [tool, setTool] = useState<"order" | "stock" | null>(null);
+  const { productTools } = useStoreFeatures();
   const [error, setError] = useState("");
   const categoryName = (id: string | null) => data.categories.find((category) => category.id === id)?.name ?? null;
 
@@ -265,8 +272,8 @@ function ProductsTab({ data, setData }: TabProps) {
           <option value="none">{T.noCategory}</option>
         </select>
         <button type="button" className="neutral-button" onClick={() => setEditing("new")}>{T.addProduct}</button>
-        <button type="button" className="platform-secondary" disabled={data.products.length < 2} onClick={() => setTool("order")}>ترتيب المنتجات</button>
-        <button type="button" className="platform-secondary" onClick={() => setTool("stock")}>سجل المخزون</button>
+        {productTools && <button type="button" className="platform-secondary" disabled={data.products.length < 2} onClick={() => setTool("order")}>ترتيب المنتجات</button>}
+        {productTools && <button type="button" className="platform-secondary" onClick={() => setTool("stock")}>سجل المخزون</button>}
       </div>
       <p className="neutral-muted">{fill(T.productsCount, { count: data.products.length })}</p>
       {error && <p className="neutral-error" role="alert">{error}</p>}
@@ -306,8 +313,8 @@ function ProductsTab({ data, setData }: TabProps) {
         </ul>
       )}
       {editing && <ProductDialog product={editing === "new" ? null : editing} categories={data.categories} onClose={() => setEditing(null)} onSaved={saved} />}
-      {tool === "order" && <ProductOrderDialog products={data.products} categories={data.categories} onClose={() => setTool(null)} onSaved={(products) => setData((current) => current && { ...current, products })} />}
-      {tool === "stock" && <StockLogDialog products={data.products} onClose={() => setTool(null)} />}
+      {productTools && tool === "order" && <ProductOrderDialog products={data.products} categories={data.categories} onClose={() => setTool(null)} onSaved={(products) => setData((current) => current && { ...current, products })} />}
+      {productTools && tool === "stock" && <StockLogDialog products={data.products} onClose={() => setTool(null)} />}
     </section>
   );
 }
@@ -520,6 +527,7 @@ function CategoriesTab({ data, setData }: TabProps) {
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 function SettingsTab({ data, setData }: TabProps) {
+  const { stats } = useStoreFeatures();
   const initial = data.settings;
   const [form, setForm] = useState(() => ({
     tagline: initial.tagline,
@@ -617,11 +625,13 @@ function SettingsTab({ data, setData }: TabProps) {
             {T.tiktok}
             <input dir="ltr" inputMode="url" value={form.tiktok} onChange={set("tiktok")} />
           </label>
-          <label>
-            رقم بيكسل فيسبوك (Meta Pixel ID)
-            <input dir="ltr" inputMode="numeric" placeholder="مثلاً 123456789012345" maxLength={20} value={form.metaPixelId} onChange={set("metaPixelId")} />
-            <small className="neutral-muted">من مدير الأحداث في فيسبوك. بيتسجل لكل زيارة وإضافة للسلة وفتح السلة وكل طلب (Lead). سيبيه فاضي لو مش عايزة بيكسل.</small>
-          </label>
+          {stats && (
+            <label>
+              رقم بيكسل فيسبوك (Meta Pixel ID)
+              <input dir="ltr" inputMode="numeric" placeholder="مثلاً 123456789012345" maxLength={20} value={form.metaPixelId} onChange={set("metaPixelId")} />
+              <small className="neutral-muted">من مدير الأحداث في فيسبوك. بيتسجل لكل زيارة وإضافة للسلة وفتح السلة وكل طلب (Lead). سيبيه فاضي لو مش عايزة بيكسل.</small>
+            </label>
+          )}
         </div>
       </section>
       <section className="platform-card">
@@ -686,6 +696,7 @@ type Expense = { id: string; date: string; name: string; amount: number };
 
 
 function MoneyTab() {
+  const { productTools } = useStoreFeatures();
   const [range, setRange] = useState(() => presetRange("this"));
   const [report, setReport] = useState<MoneyReportView | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -788,7 +799,7 @@ function MoneyTab() {
               </table>
             )}
           </div>
-          <PricingCalculator key={`${report.from}|${report.to}|${report.expenses}|${report.sold.pieces}`} products={products} expenses={report.expenses} soldPieces={report.sold.pieces} />
+          {productTools && <PricingCalculator key={`${report.from}|${report.to}|${report.expenses}|${report.sold.pieces}`} products={products} expenses={report.expenses} soldPieces={report.sold.pieces} />}
         </>
       )}
     </section>

@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 /** The newest stock moves of the store (?productId= for one product), with product names. */
 export async function GET(request: Request) {
-  const gate = await requireShopAccess(request, ["catalog", "inventory"]);
+  const gate = await requireShopAccess(request, ["catalog", "inventory"], { feature: "productTools" });
   if (gate instanceof Response) return gate;
   const asked = new URL(request.url).searchParams.get("productId") ?? "";
   const productId = PRODUCT_ID.test(asked) ? asked : "";

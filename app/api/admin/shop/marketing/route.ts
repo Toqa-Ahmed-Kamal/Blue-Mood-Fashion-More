@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 /** The store's offers and reviews, with its products (name, price, photo) to choose an offer's pieces from. */
 export async function GET(request: Request) {
-  const gate = await requireShopAccess(request, ["marketing"]);
+  const gate = await requireShopAccess(request, ["marketing"], { feature: "marketing" });
   if (gate instanceof Response) return gate;
   try {
     const [marketing, shop] = await Promise.all([loadMarketing(gate.storeId), loadShop(gate.storeId)]);
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
 
 /** Adds an offer ({ kind: "offer", name, count, price, productIds, active }) or a review ({ kind: "review", imageId, name, caption }). */
 export async function POST(request: Request) {
-  const gate = await requireShopAccess(request, ["marketing"], { write: true });
+  const gate = await requireShopAccess(request, ["marketing"], { write: true, feature: "marketing" });
   if (gate instanceof Response) return gate;
   const body = await readShopBody(request);
   if (body instanceof Response) return body;

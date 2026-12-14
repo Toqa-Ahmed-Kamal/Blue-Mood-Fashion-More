@@ -8,6 +8,7 @@ import { OrderEditHistory } from "@/components/order-edit-history";
 import { InvoiceDialog } from "@/components/order-invoice";
 import { money, orderDate, send } from "@/components/platform/shop-admin-common";
 import { ShipmentBadges, ShipmentDialog } from "@/components/platform/shop-couriers";
+import { useStoreFeatures } from "@/components/platform/shop-features-context";
 import type { Shipment } from "@/lib/shipment";
 import type { OrderEditEntry } from "@/lib/order-history";
 import { shopInvoice } from "@/lib/order-invoice-data";
@@ -272,6 +273,7 @@ type CardProps = {
 };
 
 function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, onReturns, onDeposit, onShipment, onCopy }: CardProps) {
+  const { shipping } = useStoreFeatures();
   const customer = order.customer;
   const open = canAwaitReply(order.status);
   const packed = Boolean(order.courier?.packedAt);
@@ -383,7 +385,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
             <button type="button" className="platform-secondary" disabled={busy} aria-pressed={notified} onClick={() => onPatch({ courier: { step: "notified", done: !notified } })}>{notified ? "تم إبلاغ الشحن ✓" : "تم إبلاغ شركة الشحن"}</button>
           </>
         )}
-        {(order.status !== "new" || order.shipment) && <button type="button" className="platform-secondary" disabled={busy} onClick={onShipment}>{order.shipment ? "الشحن ✓" : "شركة الشحن"}</button>}
+        {shipping && (order.status !== "new" || order.shipment) && <button type="button" className="platform-secondary" disabled={busy} onClick={onShipment}>{order.shipment ? "الشحن ✓" : "شركة الشحن"}</button>}
         <button type="button" className="platform-secondary" onClick={() => setInvoice(true)}>فاتورة</button>
         {customer && order.status !== "cancelled" && <button type="button" className="platform-secondary" disabled={busy} onClick={onCopy}>{copied ? "تم النسخ ✓" : "نسخ بيانات الشحن"}</button>}
         {order.status === "delivered" && <button type="button" className="platform-secondary" disabled={busy} onClick={onReturns}>{piecesBack ? `المرتجع (${piecesBack})` : "مرتجع"}</button>}

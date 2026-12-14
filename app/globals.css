@@ -2911,3 +2911,9 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .shop-calc-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; }
 .shop-calc-inputs label { display: grid; gap: 4px; }
 .shop-calc-share { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--line); }
+
+/* Super admin: each store's feature switches */
+.platform-features ul { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.platform-features label { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; }
+.platform-features input[type="checkbox"] { margin-top: 0.25rem; width: 1.1rem; height: 1.1rem; accent-color: var(--accent, var(--brand)); }
+.platform-features label span { display: grid; gap: 0.1rem; }
