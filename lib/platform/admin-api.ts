@@ -12,6 +12,7 @@ import { effectiveStatus, invalidate } from "./store-directory.ts";
 import { sanitizePlan } from "./plan-rules.ts";
 import { loadStoreFeatures, sanitizeFeatures, saveStoreFeatures } from "./store-features.ts";
 import { loadManyNumbers } from "./store-numbers.ts";
+import { archivedStoreIds, isArchived, setArchived } from "./store-archive.ts";
 import { emailSchema, hostSchema, personNameSchema } from "./validation.ts";
 
 const DAY_MS = 86_400_000;
@@ -30,6 +31,8 @@ export type StoreRow = {
   hosts: string[];
   createdAt: string;
   owners: { name: string; email: string }[];
+  /** Put away by the super admin: suspended and kept out of the main list (its data stays). */
+  archived: boolean;
 };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; status: number; code: string; detail: string | null };
@@ -49,8 +52,8 @@ async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
   }
 }
 
-async function toRow(store: Store): Promise<StoreRow> {
-  const members = await platformRepos().memberships.listForStore(store.id);
+async function toRow(store: Store, archivedIds?: ReadonlySet<string>): Promise<StoreRow> {
+  const [members, archived] = await Promise.all([platformRepos().memberships.listForStore(store.id), archivedIds ? archivedIds.has(store.id) : isArchived(store.id)]);
   const trialEndsAt = store.trialEndsAt?.toISOString() ?? null;
   const currentPeriodEnd = store.currentPeriodEnd?.toISOString() ?? null;
   return {
@@ -66,6 +69,7 @@ async function toRow(store: Store): Promise<StoreRow> {
     hosts: store.hosts,
     createdAt: store.createdAt.toISOString(),
     owners: members.filter((member) => member.role === "owner").map((member) => ({ name: member.name, email: member.email })),
+    archived,
   };
 }
 
@@ -75,7 +79,8 @@ export function listStores(search?: string): Promise<Result<{ stores: StoreRow[]
     const repos = platformRepos();
     const page = await repos.stores.list({ search: search?.trim() || undefined, limit: 100 });
     const stores = page.items.filter((store) => store.id !== "bm");
-    return { stores: await Promise.all(stores.map(toRow)), total: page.total - (page.items.length - stores.length), plans: await repos.plans.list() };
+    const archivedIds = await archivedStoreIds();
+    return { stores: await Promise.all(stores.map((store) => toRow(store, archivedIds))), total: page.total - (page.items.length - stores.length), plans: await repos.plans.list() };
   });
 }
 
@@ -329,5 +334,19 @@ export function savePlanFromPanel(body: Record<string, unknown>, actor: Actor) {
     const plan = await platformRepos().plans.save(checked.plan, actor);
     await invalidate({ planId: plan.id }).catch(() => undefined);
     return { plan, plans: await platformRepos().plans.list() };
+  });
+}
+
+/** { archived: true } suspends the store and puts it away; { archived: false } brings it back to the list (still suspended). */
+export function archiveStoreFromPanel(storeId: string, body: Record<string, unknown>, actor: Actor) {
+  return run(async () => {
+    const id = await panelStore(storeId);
+    if (typeof body.archived !== "boolean") throw new PlatformError("INVALID_INPUT");
+    if (body.archived) await updateStore(id, { status: "suspended" }, actor);
+    await setArchived(id, body.archived);
+    await platformRepos().audit.record(actor, body.archived ? "store.archive" : "store.unarchive", id, null).catch(() => undefined);
+    const store = await platformRepos().stores.getById(id);
+    if (!store) throw new PlatformError("STORE_NOT_FOUND");
+    return { store: await toRow(store) };
   });
 }

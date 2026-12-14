@@ -25,3 +25,13 @@ test("the team functions refuse Blue Mood and go through the service (staff limi
   assert.match(panel, /await removeMembership\(member\.userId, id, actor\)/);
   assert.doesNotMatch(panel, /memberships\.(set|remove)\(/);
 });
+
+test("archiving: only the super admin, it suspends the store, and Blue Mood can't be archived", () => {
+  const route = readFileSync(new URL("../app/api/platform/stores/[storeId]/archive/route.ts", import.meta.url), "utf8");
+  assert.match(route, /requirePlatformAdmin\(request, true\)/);
+  const panel = readFileSync(new URL("../lib/platform/admin-api.ts", import.meta.url), "utf8");
+  assert.match(panel, /if \(body\.archived\) await updateStore\(id, \{ status: "suspended" \}, actor\)/);
+  const archive = readFileSync(new URL("../lib/platform/store-archive.ts", import.meta.url), "utf8");
+  assert.match(archive, /if \(isBm\(storeId\)\) throw new Error\("SHOP_NOT_FOR_BM"\)/);
+  assert.doesNotMatch(archive, /"DEL"/);
+});

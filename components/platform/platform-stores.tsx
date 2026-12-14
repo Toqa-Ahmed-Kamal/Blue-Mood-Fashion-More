@@ -37,6 +37,7 @@ export function PlatformStores({ adminName, initialStores, plans, loadError }: P
   const [stores, setStores] = useState(initialStores);
   const [planList, setPlanList] = useState(plans);
   const [showPlans, setShowPlans] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -56,7 +57,9 @@ export function PlatformStores({ adminName, initialStores, plans, loadError }: P
 
   const replace = (store: StoreRow) => setStores((list) => list.map((item) => (item.id === store.id ? store : item)));
   const term = search.trim().toLowerCase();
-  const shown = term ? stores.filter((store) => store.name.toLowerCase().includes(term) || store.slug.includes(term) || store.hosts.some((host) => host.includes(term))) : stores;
+  const archivedCount = stores.filter((store) => store.archived).length;
+  const inView = stores.filter((store) => store.archived === showArchived);
+  const shown = term ? inView.filter((store) => store.name.toLowerCase().includes(term) || store.slug.includes(term) || store.hosts.some((host) => host.includes(term))) : inView;
 
   async function signOut() {
     await fetch("/api/platform/logout", { method: "POST" }).catch(() => undefined);
@@ -88,6 +91,11 @@ export function PlatformStores({ adminName, initialStores, plans, loadError }: P
         <input type="search" placeholder={t.search} value={search} onChange={(event) => setSearch(event.target.value)} aria-label={t.search} />
         {!creating && <button type="button" className="neutral-button" onClick={() => setCreating(true)}>{t.newStore}</button>}
         <button type="button" className="platform-secondary" aria-expanded={showPlans} onClick={() => setShowPlans(!showPlans)}>الباقات</button>
+        {(archivedCount > 0 || showArchived) && (
+          <button type="button" className="platform-secondary" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>
+            {showArchived ? "رجوع للمتاجر" : `المؤرشفة (${archivedCount})`}
+          </button>
+        )}
       </div>
 
       {showPlans && <PlansPanel plans={planList} onPlans={setPlanList} />}
@@ -104,7 +112,7 @@ export function PlatformStores({ adminName, initialStores, plans, loadError }: P
         />
       )}
 
-      <p className="neutral-muted">{fillText(t.storesCount, { count: stores.length })}</p>
+      <p className="neutral-muted">{fillText(t.storesCount, { count: inView.length })}</p>
       {stores.length === 0 && !loadError && <p className="platform-empty">{t.noStores}</p>}
 
       <ul className="platform-list">
@@ -320,6 +328,11 @@ function StorePanel({ store, plans, onChange }: { store: StoreRow; plans: Plan[]
         {store.hosts[0] && <a className="platform-secondary" href={`https://${store.hosts[0]}`} target="_blank" rel="noopener noreferrer">{t.open}</a>}
         <button type="button" className="platform-secondary" onClick={enterAsOwner} disabled={busy}>{t.enterAsOwner}</button>
         <button type="button" className="platform-secondary" onClick={newOwnerLink} disabled={busy} title={t.newOwnerLinkHint}>{t.newOwnerLink}</button>
+        {store.archived ? (
+          <button type="button" className="platform-secondary" disabled={busy} onClick={() => act(`${storeUrl}/archive`, "POST", { archived: false })}>رجوع من الأرشيف</button>
+        ) : (
+          <button type="button" className="platform-danger" disabled={busy} onClick={() => window.confirm(`أرشفة ${store.name}؟ المتجر هيتوقف ويختفي من القائمة. بياناته كلها بتفضل محفوظة، وتقدري ترجعيه في أي وقت.`) && act(`${storeUrl}/archive`, "POST", { archived: true })}>أرشفة</button>
+        )}
         {store.status === "suspended" ? (
           <button type="button" className="platform-secondary" disabled={busy} onClick={() => act(storeUrl, "PATCH", { status: store.currentPeriodEnd || !store.trialEndsAt ? "active" : "trial" })}>{t.activate}</button>
         ) : (
