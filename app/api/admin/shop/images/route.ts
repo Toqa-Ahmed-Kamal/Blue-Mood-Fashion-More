@@ -9,7 +9,7 @@ export const runtime = "nodejs";
  * product or the logo then names. A photo nothing uses is removed after a day.
  */
 export async function POST(request: Request) {
-  const gate = await requireShopAccess(request, ["catalog", "settings"], { write: true });
+  const gate = await requireShopAccess(request, ["catalog", "settings", "marketing"], { write: true });
   if (gate instanceof Response) return gate;
   const body = await readShopBody(request, MAX_IMAGE_BASE64 + 1000);
   if (body instanceof Response) return body;

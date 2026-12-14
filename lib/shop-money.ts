@@ -7,6 +7,7 @@
 //               (overweight, return shipping…) on the period's orders, cancelled ones included
 //   returns     pieces given back from a delivered order come off its revenue and cost
 import { chargesTotal } from "./shipment.ts";
+import { paidShare } from "./shop-marketing.ts";
 import { returnedAmount, returnedByLine, swapAmount } from "./shop-order-tools.ts";
 import type { ShopOrder, ShopOrderStatus } from "./shop-orders.ts";
 import { MAX_PRICE } from "./shop.ts";
@@ -74,7 +75,7 @@ export type MoneyReport = {
   topProducts: { productId: string; name: string; pieces: number; revenue: number }[];
 };
 
-type ReportOrder = Pick<ShopOrder, "createdAt" | "status" | "lines" | "subtotal" | "shippingFee"> & Partial<Pick<ShopOrder, "returns" | "shipment">>;
+type ReportOrder = Pick<ShopOrder, "createdAt" | "status" | "lines" | "subtotal" | "shippingFee"> & Partial<Pick<ShopOrder, "returns" | "shipment" | "discount">>;
 
 export function moneyReport(orders: readonly ReportOrder[], expenses: readonly Pick<ShopExpense, "date" | "amount">[], from: string, to: string): MoneyReport {
   const inRange = (day: string) => day >= from && day <= to;
@@ -91,12 +92,13 @@ export function moneyReport(orders: readonly ReportOrder[], expenses: readonly P
     shippingCharges += chargesTotal(order.shipment);
     if (order.status === "new") {
       waiting.orders += 1;
-      waiting.revenue += order.subtotal;
+      waiting.revenue += order.subtotal - (order.discount ?? 0);
     }
     if (!SOLD.includes(order.status)) continue;
     sold.orders += 1;
     // Pieces the customer gave back are out of the sale (their price and cost); pieces taken instead are in.
-    sold.revenue += order.subtotal - returnedAmount(order) + swapAmount(order);
+    // An offer's discount comes off (the returned pieces' share of it too, inside returnedAmount).
+    sold.revenue += order.subtotal - (order.discount ?? 0) - returnedAmount(order) + swapAmount(order);
     sold.delivery += order.shippingFee ?? 0;
     const back = returnedByLine(order);
     for (const line of order.lines) {
@@ -109,7 +111,7 @@ export function moneyReport(orders: readonly ReportOrder[], expenses: readonly P
       else cost += line.cost * quantity;
       const entry = products.get(line.productId) ?? { productId: line.productId, name: line.name, pieces: 0, revenue: 0 };
       entry.pieces += quantity;
-      entry.revenue += line.price * quantity;
+      entry.revenue += Math.round(line.price * quantity * paidShare(order) * 100) / 100;
       products.set(line.productId, entry);
     }
     for (const item of order.returns ?? []) {

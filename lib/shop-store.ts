@@ -7,8 +7,10 @@
 //   shop:stock           HASH  productId → pieces left (only products whose stock is counted)
 //   shop:images          HASH  imageId → upload time (ms): the photos this store uploaded
 //   productimg:{imageId} STR   JSON { type, data (base64) } — served by /api/product-images/{imageId}
+//   (offers and reviews: lib/shop-marketing-store.ts; review photos count as used here)
 import { redisPipeline, type RedisCommand } from "./redis.ts";
 import { isBm, key, type StoreId } from "./store-keys.ts";
+import { marketingKey, parseMarketingJson } from "./shop-marketing-store.ts";
 import { MAX_STORE_IMAGES, parseCategories, parseShopProduct, parseShopSettings, sortProducts, usedImages, type ShopCategory, type ShopProduct, type ShopSettings } from "./shop.ts";
 
 const SETTINGS = (storeId: StoreId) => key(storeId, "shop:settings");
@@ -178,8 +180,14 @@ export async function saveImage(storeId: StoreId, image: { id: string; type: str
  */
 export async function removeUnusedImages(storeId: StoreId, now = Date.now()) {
   own(storeId);
-  const [uploads, settings, products] = await redisPipeline([["HGETALL", IMAGES(storeId)], ["GET", SETTINGS(storeId)], ["HGETALL", PRODUCTS(storeId)]], "write", 5000);
+  const [uploads, settings, products, marketing] = await redisPipeline(
+    [["HGETALL", IMAGES(storeId)], ["GET", SETTINGS(storeId)], ["HGETALL", PRODUCTS(storeId)], ["GET", marketingKey(storeId)]],
+    "write",
+    5000,
+  );
   const used = usedImages(parseProducts(products), parseShopSettings(parseJson(settings) ?? {}));
+  // Review photos are in use too.
+  for (const review of parseMarketingJson(marketing).reviews) used.add(review.imageId);
   const list = Array.isArray(uploads) ? uploads : [];
   const commands: RedisCommand[] = [];
   for (let index = 0; index + 1 < list.length; index += 2) {

@@ -11,6 +11,7 @@ import { ShipmentBadges, ShipmentDialog } from "@/components/platform/shop-couri
 import type { Shipment } from "@/lib/shipment";
 import type { OrderEditEntry } from "@/lib/order-history";
 import { shopInvoice } from "@/lib/order-invoice-data";
+import { paidShare, type AppliedOffer } from "@/lib/shop-marketing";
 import { CANCEL_REASONS, ORDER_STATUSES, STATUS_LABELS, canAwaitReply, isCancelReason, whatsappLink, type CancelReason, type OrderLine, type ShopCourier, type ShopCustomer, type ShopDeposit, type ShopOrderStatus, type ShopReturn } from "@/lib/shop-orders";
 import { NO_FILTERS, ORDER_FACTS, cancelReasonLabel, collectAmount, courierText, customerList, matchesOrder, orderMessages, returnedAmount, returnedByLine, shopReturnDifference, swapAmount, type OrderFact, type OrderFilters } from "@/lib/shop-order-tools";
 
@@ -31,6 +32,9 @@ export type AdminOrder = {
   cancelReason?: CancelReason;
   returns?: ShopReturn[];
   shipment?: Shipment;
+  /** Offers the checkout applied (the discount is on the order, lines keep their prices). */
+  discount?: number;
+  offers?: AppliedOffer[];
   customer: ShopCustomer | null;
   /** What the order looked like before each edit (oldest first). */
   edits?: OrderEditEntry[];
@@ -349,6 +353,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
       )}
       {order.note && <p className="shop-order-note">ملاحظة داخلية: {order.note}</p>}
       <div className="shop-order-total">
+        {Boolean(order.discount) && <span title={(order.offers ?? []).map((item) => `${item.name}: ${money(item.discount)}`).join(" · ")}>خصم العروض: {money(order.discount ?? 0)}</span>}
         <span>التوصيل: {order.shippingFee === null ? "يُحدد مع العميل" : order.shippingFee === 0 ? "مجاني" : money(order.shippingFee)}</span>
         <strong>الإجمالي: {money(order.total)}</strong>
       </div>
@@ -469,13 +474,15 @@ function ReturnsDialog({ order, products, onClose, onSave }: { order: AdminOrder
       return { ...current, [lineKey(line)]: next };
     });
   };
+  // An offer's discount is spread over the order's pieces: a returned piece gives back what was paid for it.
+  const share = paidShare(order);
   const differenceOf = (line: OrderLine) => {
     const draft = drafts[lineKey(line)];
-    const back = countOf(line) * line.price;
+    const back = countOf(line) * line.price * share;
     const price = draft.outcome === "exchange" ? Number(draft.price) || 0 : 0;
     return price - back;
   };
-  const amount = order.lines.reduce((sum, line) => sum + countOf(line) * line.price, 0);
+  const amount = Math.round(order.lines.reduce((sum, line) => sum + countOf(line) * line.price, 0) * share * 100) / 100;
   const swapped = order.lines.reduce((sum, line) => sum + (countOf(line) > 0 && drafts[lineKey(line)].outcome === "exchange" ? Number(drafts[lineKey(line)].price) || 0 : 0), 0);
   const difference = order.lines.reduce((sum, line) => sum + (countOf(line) > 0 ? differenceOf(line) : 0), 0);
   async function submit(event: React.FormEvent) {
@@ -761,7 +768,12 @@ function OrderEditDialog({ order, products, governorates, onClose, onSaved }: { 
             <small className="neutral-muted">لا تظهر للعميل.</small>
           </label>
         </div>
-        <p className="shop-order-total"><span>المنتجات: {money(subtotal)}</span><strong>الإجمالي: {money(subtotal + (Number(fee) || 0))}</strong></p>
+        <p className="shop-order-total">
+          <span>المنتجات: {money(subtotal)}</span>
+          {Boolean(order.discount) && <span>خصم العروض: {money(Math.min(order.discount ?? 0, subtotal))}</span>}
+          <strong>الإجمالي: {money(subtotal - Math.min(order.discount ?? 0, subtotal) + (Number(fee) || 0))}</strong>
+        </p>
+        {Boolean(order.discount) && <small className="neutral-muted">خصم العرض بيفضل زي ما اتحسب وقت الطلب. لو شلتي قطع من العرض، عدّلي الأسعار يدويًا لو محتاجة.</small>}
         {error && <p className="neutral-error" role="alert">{error}</p>}
         <div className="platform-actions">
           <button type="submit" className="neutral-button" disabled={busy}>{busy ? "جارٍ الحفظ…" : "حفظ التعديل"}</button>

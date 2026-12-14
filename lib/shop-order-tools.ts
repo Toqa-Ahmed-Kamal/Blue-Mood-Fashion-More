@@ -3,6 +3,7 @@
 // customers list. Storage applies the changes in lib/shop-orders-store.ts (changeOrder).
 import { cleanEgyptPhone, MAX_PRICE, type ShopProduct } from "./shop.ts";
 import { sanitizeShipment } from "./shipment.ts";
+import { paidShare } from "./shop-marketing.ts";
 import { CANCEL_REASONS, isCancelReason, MAX_QUANTITY, STATUS_LABELS, type CancelReason, type ShopCustomer, type ShopOrder, type ShopOrderStatus, type ShopReturn, type ShopSwap } from "./shop-orders.ts";
 
 type Fail = { error: string };
@@ -174,8 +175,12 @@ export function returnedByLine(order: Pick<ShopOrder, "returns">): Map<string, n
   return map;
 }
 
-/** What the given-back pieces were sold for. */
-export function returnedAmount(order: Pick<ShopOrder, "returns" | "lines">): number {
+type Discounted = { subtotal?: number; discount?: number };
+/** Share of the list price the customer paid (an offer discount is spread over the order's products). */
+const share = (order: Discounted) => (order.subtotal !== undefined && order.discount ? paidShare({ subtotal: order.subtotal, discount: order.discount }) : 1);
+
+/** What the given-back pieces were sold for (after the order's offer discount, spread over its products). */
+export function returnedAmount(order: Pick<ShopOrder, "returns" | "lines"> & Discounted): number {
   const back = returnedByLine(order);
   let amount = 0;
   for (const line of order.lines) {
@@ -183,7 +188,7 @@ export function returnedAmount(order: Pick<ShopOrder, "returns" | "lines">): num
     amount += quantity * line.price;
     back.set(lineKey(line), (back.get(lineKey(line)) ?? 0) - quantity);
   }
-  return amount;
+  return Math.round(amount * share(order) * 100) / 100;
 }
 
 /** What the pieces taken instead were sold for. */
@@ -192,20 +197,20 @@ export function swapAmount(order: Pick<ShopOrder, "returns">): number {
 }
 
 /** The order's value after the returns: total, less the given-back pieces, plus the pieces taken instead. */
-export function valueAfterReturns(order: Pick<ShopOrder, "total" | "returns" | "lines">): number {
+export function valueAfterReturns(order: Pick<ShopOrder, "total" | "returns" | "lines"> & Discounted): number {
   return Math.round((order.total - returnedAmount(order) + swapAmount(order)) * 100) / 100;
 }
 
 /** One return's money with the customer: + the customer pays the difference, − the customer gets money back. */
-export function shopReturnDifference(order: Pick<ShopOrder, "lines">, item: ShopReturn): number {
+export function shopReturnDifference(order: Pick<ShopOrder, "lines"> & Discounted, item: ShopReturn): number {
   const lines = order.lines.filter((line) => lineKey(line) === lineKey(item));
-  const unit = lines[0]?.price ?? 0;
+  const unit = (lines[0]?.price ?? 0) * share(order);
   const back = unit * item.quantity;
   return Math.round(((item.outcome === "exchange" && item.swap ? item.swap.price : 0) - back) * 100) / 100;
 }
 
 /** Settled with the customer by the store itself (+ paid to the store, − given back): not through the courier. */
-export function settledByStore(order: Pick<ShopOrder, "returns" | "lines">): number {
+export function settledByStore(order: Pick<ShopOrder, "returns" | "lines"> & Discounted): number {
   return Math.round((order.returns ?? []).filter((item) => item.via === "me").reduce((sum, item) => sum + shopReturnDifference(order, item), 0) * 100) / 100;
 }
 
@@ -213,7 +218,7 @@ export function settledByStore(order: Pick<ShopOrder, "returns" | "lines">): num
  * What the courier collects from the customer: the value after the returns, less any deposit and less what the
  * store settled with the customer itself.
  */
-export function collectAmount(order: Pick<ShopOrder, "total" | "returns" | "lines" | "deposit">): number {
+export function collectAmount(order: Pick<ShopOrder, "total" | "returns" | "lines" | "deposit"> & Discounted): number {
   return Math.max(0, valueAfterReturns(order) - (order.deposit?.amount ?? 0) - settledByStore(order));
 }
 
@@ -237,7 +242,7 @@ export function courierText(order: Pick<ShopOrder, "number" | "total" | "returns
 const optionsOf = (line: { size: string; color: string }) => [line.size, line.color].filter(Boolean).join(" · ");
 
 /** Ready WhatsApp messages for an order (neutral texts; the store's name signs them). */
-export function orderMessages(storeName: string, order: Pick<ShopOrder, "number" | "lines" | "subtotal" | "shippingFee" | "total" | "deposit" | "returns">, customer: ShopCustomer): { id: string; label: string; text: string }[] {
+export function orderMessages(storeName: string, order: Pick<ShopOrder, "number" | "lines" | "subtotal" | "shippingFee" | "total" | "deposit" | "returns"> & Discounted, customer: ShopCustomer): { id: string; label: string; text: string }[] {
   const lines = order.lines.map((line) => `- ${line.name}${optionsOf(line) ? ` (${optionsOf(line)})` : ""} × ${line.quantity}`).join("\n");
   const fee = order.shippingFee === null ? "يُحدد معكم" : order.shippingFee === 0 ? "مجاني" : egp(order.shippingFee);
   const hello = `مرحبًا ${customer.name}،`;
@@ -246,7 +251,7 @@ export function orderMessages(storeName: string, order: Pick<ShopOrder, "number"
     {
       id: "confirm",
       label: "تأكيد الطلب",
-      text: `${hello}\nنشكركم على طلبكم رقم ${order.number}:\n${lines}\nالمنتجات: ${egp(order.subtotal)}\nالتوصيل: ${fee}\nالإجمالي: ${egp(order.total)}${order.deposit ? `\nالعربون المدفوع: ${egp(order.deposit.amount)}\nالمطلوب عند الاستلام: ${egp(collectAmount(order))}` : ""}\nالعنوان: ${customer.governorate} – ${customer.area} – ${customer.address}\nبرجاء الرد بكلمة "تأكيد" لتجهيز الطلب.${sign}`,
+      text: `${hello}\nنشكركم على طلبكم رقم ${order.number}:\n${lines}\nالمنتجات: ${egp(order.subtotal)}${order.discount ? `\nخصم العروض: ${egp(order.discount)}` : ""}\nالتوصيل: ${fee}\nالإجمالي: ${egp(order.total)}${order.deposit ? `\nالعربون المدفوع: ${egp(order.deposit.amount)}\nالمطلوب عند الاستلام: ${egp(collectAmount(order))}` : ""}\nالعنوان: ${customer.governorate} – ${customer.area} – ${customer.address}\nبرجاء الرد بكلمة "تأكيد" لتجهيز الطلب.${sign}`,
     },
     { id: "address", label: "مراجعة العنوان", text: `${hello}\nبخصوص الطلب رقم ${order.number}، برجاء إرسال العنوان بالتفصيل وأقرب علامة مميزة.${sign}` },
     { id: "shipped", label: "الطلب في الطريق", text: `${hello}\nتم تسليم طلبكم رقم ${order.number} لشركة الشحن، وسيتواصل معكم المندوب قريبًا.\nالمطلوب عند الاستلام: ${egp(collectAmount(order))}.${sign}` },

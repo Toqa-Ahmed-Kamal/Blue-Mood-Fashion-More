@@ -210,7 +210,7 @@ export async function setAwaitingReply(storeId: StoreId, number: number, on: boo
 export async function updateOrder(
   storeId: StoreId,
   number: number,
-  edit: { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; total: number },
+  edit: { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; discount?: number; total: number },
   by = "",
 ): Promise<OrderUpdate | { ok: false; reason: "VAULT" }> {
   own(storeId);
@@ -241,6 +241,10 @@ export async function updateOrder(
     ...(history ? { history } : {}),
     updatedAt: new Date().toISOString(),
   };
+  if (edit.discount !== undefined) {
+    if (edit.discount > 0) updated.discount = edit.discount;
+    else delete updated.discount;
+  }
   await redisPipeline(writeOrder(storeId, updated), "write");
   return { ok: true, order: open(storeId, updated) };
 }

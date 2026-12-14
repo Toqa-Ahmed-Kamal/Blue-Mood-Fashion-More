@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fill, money, send } from "@/components/platform/shop-admin-common";
 import { AlertsCard, announceNewOrders } from "@/components/platform/shop-alerts";
 import { CouriersTab } from "@/components/platform/shop-couriers";
+import { MarketingTab } from "@/components/platform/shop-marketing-tab";
 import { CustomersTab, OrdersTab } from "@/components/platform/shop-orders-tab";
 import { photoToBase64 } from "@/lib/photo-resize";
 import { isSoldOut, type ShopCategory, type ShopProduct, type ShopSettings } from "@/lib/shop";
@@ -13,7 +14,7 @@ import type { ShopOrderStatus } from "@/lib/shop-orders";
 // Dashboard screens of a store other than Blue Mood: products, sections and the store's settings.
 // Texts are neutral (no store name, no gender).
 const T = {
-  tabs: { orders: "الطلبات", customers: "العملاء", couriers: "شركات الشحن", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
+  tabs: { orders: "الطلبات", customers: "العملاء", couriers: "شركات الشحن", marketing: "العروض والتقييمات", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
   loading: "جارٍ التحميل…",
   loadFailed: "تعذر تحميل بيانات المتجر.",
   retry: "إعادة المحاولة",
@@ -94,7 +95,7 @@ const T = {
 const imageUrl = (id: string) => `/api/product-images/${id}`;
 
 type ShopData = { settings: ShopSettings; categories: ShopCategory[]; products: ShopProduct[]; governorates: string[] };
-type Tab = "orders" | "customers" | "couriers" | "products" | "categories" | "money" | "team" | "settings";
+type Tab = "orders" | "customers" | "couriers" | "marketing" | "products" | "categories" | "money" | "team" | "settings";
 
 /** Resizes a chosen photo in the browser and uploads it; returns its ID. */
 async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
@@ -108,7 +109,7 @@ async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok:
   return result.ok ? { ok: true, id: result.data.imageId } : result;
 }
 
-type Can = { orders: boolean; catalog: boolean; money: boolean; team: boolean; settings: boolean };
+type Can = { orders: boolean; catalog: boolean; marketing: boolean; money: boolean; team: boolean; settings: boolean };
 
 export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
   const { orders: canOrders, catalog: canCatalog, settings: canSettings } = can;
@@ -117,11 +118,12 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       [
         ...(can.orders ? (["orders", "customers", "couriers"] as const) : []),
         ...(can.catalog ? (["products", "categories"] as const) : []),
+        ...(can.marketing ? (["marketing"] as const) : []),
         ...(can.money ? (["money"] as const) : []),
         ...(can.team ? (["team"] as const) : []),
         ...(can.settings ? (["settings"] as const) : []),
       ] as Tab[],
-    [can.orders, can.catalog, can.money, can.team, can.settings],
+    [can.orders, can.catalog, can.marketing, can.money, can.team, can.settings],
   );
   const needsShop = canCatalog || canSettings;
   const [tab, setTab] = useState<Tab>(tabs[0] ?? "products");
@@ -197,6 +199,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       {tab === "orders" && <OrdersTab onCount={setNewCount} storeName={storeName} />}
       {tab === "customers" && <CustomersTab />}
       {tab === "couriers" && <CouriersTab />}
+      {tab === "marketing" && <MarketingTab />}
       {tab === "money" && <MoneyTab />}
       {tab === "team" && <TeamTab />}
       {(tab === "products" || tab === "categories" || tab === "settings") && error && !data && (

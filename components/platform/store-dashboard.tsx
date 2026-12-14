@@ -11,7 +11,7 @@ type Props = {
   userName: string;
   role: "owner" | "admin" | "staff" | null;
   impersonating: boolean;
-  can: { orders: boolean; catalog: boolean; money: boolean; team: boolean; settings: boolean };
+  can: { orders: boolean; catalog: boolean; marketing: boolean; money: boolean; team: boolean; settings: boolean };
 };
 
 /** The dashboard of a store other than Blue Mood: products, sections and settings. Shows the impersonation banner. */

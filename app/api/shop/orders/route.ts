@@ -7,6 +7,7 @@ import { getStoreState } from "@/lib/platform/store-directory";
 import { readShopBody, shopFail, shopJson } from "@/lib/platform/shop-access";
 import { newOrderAlertText } from "@/lib/shop-alerts";
 import { loadTelegramAlert } from "@/lib/shop-alerts-store";
+import { loadMarketing } from "@/lib/shop-marketing-store";
 import { checkCheckout, type ShopOrder } from "@/lib/shop-orders";
 import { allowOrder, customerAad, nextOrderNumber, saveNewOrder } from "@/lib/shop-orders-store";
 import { giveStock, loadShop, takeStock } from "@/lib/shop-store";
@@ -46,8 +47,9 @@ export async function POST(request: Request) {
   if (body instanceof Response) return body;
   try {
     if (!(await allowOrder(storeId, hashIp(clientIp(request))))) return shopFail(429, "TOO_MANY", "تم إرسال طلبات كثيرة. يرجى المحاولة بعد قليل.");
-    const shop = await loadShop(storeId);
-    const checked = checkCheckout(body, shop.products, shop.settings);
+    // A store's offers come off by themselves; if they can't be read the order goes through at full price.
+    const [shop, marketing] = await Promise.all([loadShop(storeId), loadMarketing(storeId).catch(() => null)]);
+    const checked = checkCheckout(body, shop.products, shop.settings, marketing?.offers ?? []);
     if ("error" in checked) return shopFail(400, "INVALID_ORDER", checked.error);
     const number = await nextOrderNumber(storeId);
     const sealed = sealRecord(storeId, customerAad(number), checked.customer);
@@ -64,12 +66,16 @@ export async function POST(request: Request) {
     }
     const now = new Date().toISOString();
     const order: ShopOrder = { number, createdAt: now, updatedAt: now, status: "new", lines: checked.lines, subtotal: checked.subtotal, shippingFee: checked.shippingFee, total: checked.total, governorate: checked.customer.governorate, sealed, stockTaken: true };
+    if (checked.discount > 0) {
+      order.discount = checked.discount;
+      order.offers = checked.offers;
+    }
     if (!(await saveNewOrder(storeId, order))) {
       await giveStock(storeId, pieces).catch(() => undefined);
       return shopFail(502, "NOT_PERSISTED", "تعذر حفظ الطلب. يرجى المحاولة مرة أخرى.");
     }
     after(() => alertOwner(storeId, order));
-    return shopJson(200, { success: true, order: { number, subtotal: order.subtotal, shippingFee: order.shippingFee, total: order.total } });
+    return shopJson(200, { success: true, order: { number, subtotal: order.subtotal, discount: order.discount ?? 0, shippingFee: order.shippingFee, total: order.total } });
   } catch {
     return shopFail(502, "STORAGE_UNAVAILABLE", "تعذر استلام الطلب الآن. يرجى المحاولة مرة أخرى.");
   }

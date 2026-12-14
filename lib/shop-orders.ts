@@ -2,6 +2,7 @@
 // key (lib/order-vault.ts) before storage; prices always come from the store's catalog, never from the browser.
 import { cleanEgyptPhone, isSoldOut, MAX_PRICE, SHOP_GOVERNORATES, shippingFeeFor, type ShopProduct, type ShopSettings } from "./shop.ts";
 import type { Shipment } from "./shipment.ts";
+import { applyOffers, type AppliedOffer, type ShopOffer } from "./shop-marketing.ts";
 
 export const MAX_LINES = 30;
 export const MAX_QUANTITY = 20;
@@ -43,6 +44,9 @@ export type ShopOrder = {
   cancelReason?: CancelReason;
   /** Pieces the customer gave back from a delivered order (back in stock; out of the sale). */
   returns?: ShopReturn[];
+  /** The store's offers that applied (lib/shop-marketing.ts) and what they saved: total = subtotal − discount + fee. */
+  discount?: number;
+  offers?: AppliedOffer[];
   /** Shipping company box (lib/shop-shipping.ts): company, tracking, extra charges it kept, what it paid over. */
   shipment?: Shipment;
   /** The order's edit history (lib/order-history.ts), sealed like the customer details (it holds them). */
@@ -128,9 +132,9 @@ export function stockChange(before: readonly CartLine[], after: readonly CartLin
  */
 export function checkOrderEdit(
   raw: unknown,
-  order: Pick<ShopOrder, "lines" | "stockTaken" | "status">,
+  order: Pick<ShopOrder, "lines" | "stockTaken" | "status"> & { discount?: number },
   products: readonly ShopProduct[],
-): { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; total: number } | Fail {
+): { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; discount: number; total: number } | Fail {
   if (typeof raw !== "object" || raw === null) return fail("بيانات الطلب ناقصة.");
   const value = raw as Record<string, unknown>;
   const cart = cleanCart(value.lines);
@@ -163,7 +167,9 @@ export function checkOrderEdit(
     shippingFee = Math.round(fee);
   }
   const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
-  return { lines, customer: customer.customer, shippingFee, note: oneLine(value.note, 500), subtotal, total: subtotal + (shippingFee ?? 0) };
+  // The offer discount the order was placed with stays (never more than the products now cost).
+  const discount = Math.min(order.discount ?? 0, subtotal);
+  return { lines, customer: customer.customer, shippingFee, note: oneLine(value.note, 500), subtotal, discount, total: subtotal - discount + (shippingFee ?? 0) };
 }
 
 function checkCustomer(raw: unknown): { customer: ShopCustomer } | Fail {
@@ -205,7 +211,7 @@ export const isOnSale = (product: ShopProduct) => !product.hidden && !isSoldOut(
  * Checks a checkout against the store's catalog and settings. Every line must be a product on sale, with one of
  * its sizes / colours when it has them. Returns the order's lines and money, and the customer's details.
  */
-export function checkCheckout(raw: unknown, products: readonly ShopProduct[], settings: ShopSettings): { lines: OrderLine[]; customer: ShopCustomer; subtotal: number; shippingFee: number | null; total: number } | Fail {
+export function checkCheckout(raw: unknown, products: readonly ShopProduct[], settings: ShopSettings, offers: readonly ShopOffer[] = []): { lines: OrderLine[]; customer: ShopCustomer; subtotal: number; discount: number; offers: AppliedOffer[]; shippingFee: number | null; total: number } | Fail {
   if (typeof raw !== "object" || raw === null) return fail("بيانات الطلب ناقصة.");
   const value = raw as Record<string, unknown>;
   const cart = cleanCart(value.lines);
@@ -225,8 +231,10 @@ export function checkCheckout(raw: unknown, products: readonly ShopProduct[], se
   const checked = checkCustomer(value.customer);
   if ("error" in checked) return checked;
   const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
-  const shippingFee = shippingFeeFor(settings, checked.customer.governorate, subtotal);
-  return { lines, customer: checked.customer, subtotal, shippingFee, total: subtotal + (shippingFee ?? 0) };
+  // The store's offers apply by themselves; free delivery counts what the customer pays after them.
+  const deal = applyOffers(lines, offers);
+  const shippingFee = shippingFeeFor(settings, checked.customer.governorate, subtotal - deal.discount);
+  return { lines, customer: checked.customer, subtotal, discount: deal.discount, offers: deal.applied, shippingFee, total: subtotal - deal.discount + (shippingFee ?? 0) };
 }
 
 export function parseShopOrder(raw: unknown): ShopOrder | null {

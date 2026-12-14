@@ -2857,3 +2857,27 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
   .product-order-thumb { width: 44px; height: 44px; }
   .product-order-moves { grid-column: 1 / -1; justify-content: flex-end; }
 }
+
+/* Store offers, cart suggestions and reviews (stores other than Blue Mood) */
+.shop-marketing-list, .shop-review-admin { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.shop-marketing-list li, .shop-review-admin li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+.shop-marketing-list p, .shop-review-admin p { margin: 2px 0 0; }
+.shop-review-admin li > div:first-of-type { flex: 1; min-width: 140px; }
+.shop-review-admin img, .shop-review-preview { width: 72px; height: 90px; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); }
+.shop-offer-pieces { flex-basis: 100%; display: grid; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; }
+.shop-offer-pieces-list { max-height: 220px; overflow-y: auto; display: grid; gap: 4px; }
+.sf-offers { display: grid; gap: 8px; }
+.sf-offer { display: grid; gap: 2px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px dashed var(--accent); background: var(--paper); }
+.sf-offer strong { color: var(--accent); }
+.sf-offer-note { margin: 0; padding: 8px 12px; border-radius: var(--radius); background: var(--paper); border: 1px dashed var(--accent); }
+.sf-discount dd { color: var(--accent); font-weight: 700; }
+.sf-suggest { display: grid; gap: 8px; margin-top: 12px; }
+.sf-suggest h2 { margin: 0; font-size: 1.05rem; }
+.sf-suggest ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 10px; overflow-x: auto; }
+.sf-suggest li { flex: 0 0 120px; }
+.sf-suggest a { display: grid; gap: 4px; text-decoration: none; font-size: .9rem; }
+.sf-suggest img, .sf-suggest .sf-no-photo { width: 120px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); }
+.sf-reviews { list-style: none; margin: 0; padding: 0 0 4px; display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; }
+.sf-reviews li { flex: 0 0 min(70%, 240px); scroll-snap-align: start; display: grid; gap: 6px; }
+.sf-reviews img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--paper); }
+.sf-reviews p { margin: 0; font-size: .92rem; }
