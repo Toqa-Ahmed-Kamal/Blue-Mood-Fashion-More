@@ -28,7 +28,7 @@ import { useAdminTableFit } from "@/components/admin/table-fit";
 import { editRecordProducts, editTotals } from "@/lib/order-edit";
 import { OldOrdersTab } from "@/components/admin/old-orders";
 import { WhatsAppLink, WhatsAppMenu, WhatsAppTargetPicker } from "@/components/admin/whatsapp-link";
-import { FinanceTab } from "@/components/admin/finance";
+import { FinanceTab, type FinancePart } from "@/components/admin/finance";
 import { InventoryTab } from "@/components/admin/inventory";
 import { PiecesTab } from "@/components/admin/pieces";
 import { QuantitySummaryTab } from "@/components/admin/quantity-summary";
@@ -91,11 +91,11 @@ const TABS = [
   { id: "reviews", label: "ريفيوهات العملاء", icon: MessageSquareHeart },
 ] as const;
 
-type NavItem = { tab: TabId; label: string; icon: typeof Wallet; anchor?: string };
+type NavItem = { tab: TabId; label: string; icon: typeof Wallet; anchor?: FinancePart };
 type NavGroup = { id: string; title: string; icon: typeof Wallet; items: NavItem[] };
 /**
- * The sidebar: sections in groups that open and close. Finance items open the finance section and
- * go straight to that part.
+ * The sidebar: sections in groups that open and close. Every item opens its own page: the finance
+ * items each open one part of the finance section, alone (not one long page to scroll).
  */
 const NAV_GROUPS: NavGroup[] = [
   { id: "overview", title: "نظرة عامة", icon: LayoutDashboard, items: [
@@ -161,19 +161,9 @@ const canOpen = (access: DashboardAccess, item: NavItem) => {
 const REPORT_TABS: readonly TabId[] = ["orders", "traffic", "journey"];
 const NAV_GROUPS_KEY = "bm-admin-nav-groups";
 
-/** Scrolls to a part of a section once it is on the page (sections load their data first). */
-function scrollToAnchor(anchor: string) {
-  const started = Date.now();
-  const tryScroll = () => {
-    const target = document.getElementById(anchor);
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
-    if (Date.now() - started < 8000) window.setTimeout(tryScroll, 120);
-  };
-  tryScroll();
-}
+/** The page a sidebar item opens, as it shows in the address (?page=…), so reload and back keep it. */
+const pageOf = (item: NavItem) => item.anchor ?? item.tab;
+const PAGE_PARAM = "page";
 const SIDEBAR_KEY = "bm-admin-sidebar";
 const isNarrow = () => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches;
 type TabId = (typeof TABS)[number]["id"];
@@ -190,7 +180,7 @@ type Report = AnalyticsReport;
 type OrderUpdate = (id: string, status: OrderStatus, value: number | null, at: string | null) => void;
 type DepositUpdate = (id: string, deposit: OrderRow["deposit"]) => void;
 
-export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAccess }) {
+export function AnalyticsDashboard({ access = OWNER, initialPage }: { access?: DashboardAccess; initialPage?: string }) {
   const router = useRouter();
   const has = (permission: string) => access.owner || access.permissions.includes(permission);
   // The sidebar shows only what this person may open; groups left empty are hidden.
@@ -203,9 +193,10 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  // Opens on "كل الأوردرات" (the section used every day), or the first section this person may open.
-  const [tab, setTab] = useState<TabId>(() => (has("orders") ? "all" : navItems[0]?.tab ?? "all"));
-  const [anchorAtStart] = useState<string | null>(() => (has("orders") ? null : navItems[0]?.anchor ?? null));
+  // Opens the page in the address (?page=…), else "كل الأوردرات" (the section used every day), or the first
+  // section this person may open.
+  const [startItem] = useState<NavItem | undefined>(() => navItems.find((item) => pageOf(item) === initialPage) ?? (has("orders") ? navItems.find((item) => item.tab === "all") : undefined) ?? navItems[0]);
+  const [tab, setTab] = useState<TabId>(() => startItem?.tab ?? "all");
   // What the team account sent and is waiting for approval (badge on "الفريق والعروض").
   const [teamPending, setTeamPending] = useState(0);
   const canProducts = has("products");
@@ -223,7 +214,7 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
     };
   }, [canProducts]);
   // Old Orders stays mounted once opened, so an import preview is not lost when switching tabs.
-  const [oldOpened, setOldOpened] = useState(false);
+  const [oldOpened, setOldOpened] = useState(() => startItem?.tab === "old");
   // Sections sidebar: open by default on wide screens, closed on phones; the choice is remembered.
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // Every table fits its card: wraps, and turns into cards when it still does not fit.
@@ -255,9 +246,10 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
     });
   }
 
-  // Which sidebar item is lit: the tab, and for finance the part last chosen.
-  const [anchor, setAnchor] = useState<string | null>(anchorAtStart);
-  const isActive = (item: NavItem) => tab === item.tab && (item.anchor ? (anchor ?? navItems.find((other) => other.tab === item.tab)?.anchor ?? "fin-summary") === item.anchor : true);
+  // Which sidebar item is lit: the tab, and for finance the part that is open.
+  const [anchor, setAnchor] = useState<FinancePart | null>(() => startItem?.anchor ?? null);
+  const financePart: FinancePart = anchor ?? navItems.find((item) => item.tab === "finance")?.anchor ?? "fin-summary";
+  const isActive = (item: NavItem) => tab === item.tab && (item.anchor ? financePart === item.anchor : true);
   const activeItem = navItems.find(isActive);
 
   // Sidebar groups open and close; the open ones are remembered. The group of the open section stays open.
@@ -287,16 +279,38 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
     setGroups(openGroups.includes(id) ? openGroups.filter((item) => item !== id) : [...openGroups, id]);
   }
 
-  function chooseTab(id: TabId, part?: string) {
-    const group = navGroups.find((item) => item.items.some((navItem) => navItem.tab === id && (navItem.anchor ?? null) === (part ?? navItem.anchor ?? null)));
-    if (group && !openGroups.includes(group.id)) setGroups([...openGroups, group.id]);
-    setTab(id);
-    setAnchor(part ?? null);
-    if (id === "old") setOldOpened(true);
+  /** Shows a sidebar item's page alone, from its top. `push`: adds it to the address and the back button. */
+  const showItem = useCallback((item: NavItem, push: boolean) => {
+    setTab(item.tab);
+    setAnchor(item.anchor ?? null);
+    if (item.tab === "old") setOldOpened(true);
     if (isNarrow()) setSidebarOpen(false);
-    if (part) scrollToAnchor(part);
-    else window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "auto" });
+    if (push) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get(PAGE_PARAM) !== pageOf(item)) {
+        url.searchParams.set(PAGE_PARAM, pageOf(item));
+        window.history.pushState(window.history.state, "", url);
+      }
+    }
+  }, []);
+
+  function chooseItem(item: NavItem) {
+    const group = navGroups.find((entry) => entry.items.includes(item));
+    if (group && !openGroups.includes(group.id)) setGroups([...openGroups, group.id]);
+    showItem(item, true);
   }
+
+  // Back / forward between pages opened from the sidebar.
+  useEffect(() => {
+    function onPop() {
+      const page = new URL(window.location.href).searchParams.get(PAGE_PARAM);
+      const item = navItems.find((entry) => pageOf(entry) === page) ?? startItem;
+      if (item) showItem(item, false);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [navItems, showItem, startItem]);
 
   const load = useCallback(async (from: string, to: string) => {
     setLoading(true);
@@ -383,12 +397,12 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
                     const first = navItems.find((other) => other.tab === item.tab) === item;
                     return (
                       <button
-                        key={`${item.tab}-${item.anchor ?? ""}`}
+                        key={pageOf(item)}
                         type="button"
                         id={first ? `tab-${item.tab}` : undefined}
                         aria-current={isActive(item) ? "page" : undefined}
                         className={isActive(item) ? "active" : ""}
-                        onClick={() => chooseTab(item.tab, item.anchor && first ? undefined : item.anchor)}
+                        onClick={() => chooseItem(item)}
                       >
                         <Icon size={16} aria-hidden="true" />
                         <span>{item.label}</span>
@@ -461,7 +475,7 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
             {tab === "quantities" && <QuantitySummaryTab />}
             {tab === "inventory" && <InventoryTab />}
             {tab === "pieces" && <PiecesTab />}
-            {tab === "finance" && (has("money") || has("products")) && <FinanceTab showMoney={has("money")} showProducts={has("products")} />}
+            {tab === "finance" && (has("money") || has("products")) && <FinanceTab showMoney={has("money")} showProducts={has("products")} part={financePart} />}
             {tab === "team" && has("products") && <TeamAdminTab onPendingChange={setTeamPending} owner={access.owner} />}
             {tab === "users" && access.owner && <UsersAdminTab />}
             {tab === "reviews" && has("products") && <ReviewsAdminTab />}
