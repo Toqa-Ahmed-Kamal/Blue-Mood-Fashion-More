@@ -17,7 +17,8 @@ import {
 } from "../lib/cart.ts";
 import { catalog, findProduct, priceOf, visibleCatalog } from "../lib/site-data.ts";
 
-const visible = (category) => visibleCatalog.filter((product) => product.category === category).map((product) => product.id);
+// Pieces that can go in an offer (the "sold singly only" ones are tested on their own).
+const visible = (category) => visibleCatalog.filter((product) => product.category === category && !product.noOffer).map((product) => product.id);
 const pajamas = visible("winter-pajamas");
 const blankets = visible("wearable-blankets");
 const robe = visible("robes")[0];
