@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fill, money, send } from "@/components/platform/shop-admin-common";
+import { CouriersTab } from "@/components/platform/shop-couriers";
 import { CustomersTab, OrdersTab } from "@/components/platform/shop-orders-tab";
 import { photoToBase64 } from "@/lib/photo-resize";
 import { isSoldOut, type ShopCategory, type ShopProduct, type ShopSettings } from "@/lib/shop";
@@ -11,7 +12,7 @@ import type { ShopOrderStatus } from "@/lib/shop-orders";
 // Dashboard screens of a store other than Blue Mood: products, sections and the store's settings.
 // Texts are neutral (no store name, no gender).
 const T = {
-  tabs: { orders: "الطلبات", customers: "العملاء", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
+  tabs: { orders: "الطلبات", customers: "العملاء", couriers: "شركات الشحن", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
   loading: "جارٍ التحميل…",
   loadFailed: "تعذر تحميل بيانات المتجر.",
   retry: "إعادة المحاولة",
@@ -92,7 +93,7 @@ const T = {
 const imageUrl = (id: string) => `/api/product-images/${id}`;
 
 type ShopData = { settings: ShopSettings; categories: ShopCategory[]; products: ShopProduct[]; governorates: string[] };
-type Tab = "orders" | "customers" | "products" | "categories" | "money" | "team" | "settings";
+type Tab = "orders" | "customers" | "couriers" | "products" | "categories" | "money" | "team" | "settings";
 
 /** Resizes a chosen photo in the browser and uploads it; returns its ID. */
 async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
@@ -113,7 +114,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
   const tabs = useMemo(
     () =>
       [
-        ...(can.orders ? (["orders", "customers"] as const) : []),
+        ...(can.orders ? (["orders", "customers", "couriers"] as const) : []),
         ...(can.catalog ? (["products", "categories"] as const) : []),
         ...(can.money ? (["money"] as const) : []),
         ...(can.team ? (["team"] as const) : []),
@@ -186,6 +187,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       </nav>
       {tab === "orders" && <OrdersTab onCount={setNewCount} storeName={storeName} />}
       {tab === "customers" && <CustomersTab />}
+      {tab === "couriers" && <CouriersTab />}
       {tab === "money" && <MoneyTab />}
       {tab === "team" && <TeamTab />}
       {(tab === "products" || tab === "categories" || tab === "settings") && error && !data && (
@@ -648,6 +650,7 @@ type MoneyReportView = {
   linesWithoutCost: number;
   gross: number;
   expenses: number;
+  shippingCharges: number;
   net: number;
   topProducts: { productId: string; name: string; pieces: number; revenue: number }[];
 };
@@ -726,8 +729,8 @@ function MoneyTab() {
           <div className="shop-kpis">
             <div><span>المبيعات</span><strong>{money(report.sold.revenue)}</strong><small>{report.sold.orders} طلب · {report.sold.pieces} قطعة</small></div>
             <div><span>تكلفة المنتجات</span><strong>{money(report.cost)}</strong>{report.linesWithoutCost > 0 && <small className="neutral-error">{report.linesWithoutCost} سطر بدون تكلفة</small>}</div>
-            <div><span>المصروفات</span><strong>{money(report.expenses)}</strong></div>
-            <div className={report.net < 0 ? "shop-kpi-loss" : "shop-kpi-gain"}><span>صافي المكسب</span><strong>{money(report.net)}</strong><small>قبل المصروفات: {money(report.gross)}</small></div>
+            <div><span>المصروفات</span><strong>{money(report.expenses)}</strong>{report.shippingCharges > 0 && <small>خصومات شركات الشحن: {money(report.shippingCharges)}</small>}</div>
+            <div className={report.net < 0 ? "shop-kpi-loss" : "shop-kpi-gain"}><span>صافي المكسب</span><strong>{money(report.net)}</strong><small>قبل المصروفات{report.shippingCharges > 0 ? " وخصومات الشحن" : ""}: {money(report.gross)}</small></div>
           </div>
           <p className="neutral-muted shop-money-note">
             المبيعات = الطلبات المؤكدة والمشحونة والمُسلّمة. طلبات جديدة لم تُؤكد بعد: {report.waiting.orders} ({money(report.waiting.revenue)}).

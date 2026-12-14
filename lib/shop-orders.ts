@@ -1,6 +1,7 @@
 // Orders of a store other than Blue Mood (pure, tested). The customer's details are sealed with the store's own
 // key (lib/order-vault.ts) before storage; prices always come from the store's catalog, never from the browser.
 import { cleanEgyptPhone, isSoldOut, MAX_PRICE, SHOP_GOVERNORATES, shippingFeeFor, type ShopProduct, type ShopSettings } from "./shop.ts";
+import type { Shipment } from "./shipment.ts";
 
 export const MAX_LINES = 30;
 export const MAX_QUANTITY = 20;
@@ -42,6 +43,8 @@ export type ShopOrder = {
   cancelReason?: CancelReason;
   /** Pieces the customer gave back from a delivered order (back in stock; out of the sale). */
   returns?: ShopReturn[];
+  /** Shipping company box (lib/shop-shipping.ts): company, tracking, extra charges it kept, what it paid over. */
+  shipment?: Shipment;
   /** The order's edit history (lib/order-history.ts), sealed like the customer details (it holds them). */
   history?: string;
 };

@@ -2,6 +2,7 @@
 // given back, what the courier collects, ready texts (shipping company, WhatsApp), the orders' filters and the
 // customers list. Storage applies the changes in lib/shop-orders-store.ts (changeOrder).
 import { cleanEgyptPhone, MAX_PRICE, type ShopProduct } from "./shop.ts";
+import { sanitizeShipment } from "./shipment.ts";
 import { CANCEL_REASONS, isCancelReason, MAX_QUANTITY, STATUS_LABELS, type CancelReason, type ShopCustomer, type ShopOrder, type ShopOrderStatus, type ShopReturn, type ShopSwap } from "./shop-orders.ts";
 
 type Fail = { error: string };
@@ -17,7 +18,8 @@ export type OrderChange =
   | { kind: "deposit"; amount: number | null }
   | { kind: "courier"; step: CourierStep; done: boolean }
   | { kind: "cancelReason"; reason: CancelReason | null }
-  | { kind: "returns"; returns: ReturnInput[] };
+  | { kind: "returns"; returns: ReturnInput[] }
+  | { kind: "shipment"; raw: unknown };
 
 /** One change from the dashboard: { deposit }, { courier: { step, done } }, { cancelReason } or { returns: [...] }. */
 export function parseOrderChange(body: Record<string, unknown>): OrderChange | null | Fail {
@@ -37,6 +39,7 @@ export function parseOrderChange(body: Record<string, unknown>): OrderChange | n
     if (!isCancelReason(body.cancelReason)) return fail("يرجى اختيار سبب من القائمة.");
     return { kind: "cancelReason", reason: body.cancelReason };
   }
+  if (body.shipment !== undefined) return { kind: "shipment", raw: body.shipment };
   if (body.returns !== undefined) {
     if (!Array.isArray(body.returns)) return fail("بيانات المرتجع غير صحيحة.");
     const returns: ReturnInput[] = [];
@@ -89,6 +92,18 @@ export function applyOrderChange(order: ShopOrder, change: OrderChange, now = ne
     const { courier: _previous, ...rest } = order;
     void _previous;
     return { order: courier.packedAt || courier.notifiedAt ? { ...rest, courier } : rest, ...same };
+  }
+  if (change.kind === "shipment") {
+    // The whole box each time (company, tracking, charges, collected); exchange trips are Blue Mood's only.
+    const raw = change.raw && typeof change.raw === "object" && !Array.isArray(change.raw) ? { ...(change.raw as Record<string, unknown>), trips: undefined } : change.raw;
+    const checked = sanitizeShipment(raw, order.shipment, now);
+    if ("error" in checked) return fail(checked.error);
+    const { shipment: _previous, ...rest } = order;
+    void _previous;
+    if (!checked.shipment) return { order: rest, ...same };
+    const { trips: _trips, ...shipment } = checked.shipment;
+    void _trips;
+    return { order: { ...rest, shipment }, ...same };
   }
   if (change.kind === "cancelReason") {
     if (order.status !== "cancelled") return fail("سبب الإلغاء للطلبات الملغاة فقط.");

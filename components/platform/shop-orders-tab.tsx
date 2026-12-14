@@ -7,6 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { OrderEditHistory } from "@/components/order-edit-history";
 import { InvoiceDialog } from "@/components/order-invoice";
 import { money, orderDate, send } from "@/components/platform/shop-admin-common";
+import { ShipmentBadges, ShipmentDialog } from "@/components/platform/shop-couriers";
+import type { Shipment } from "@/lib/shipment";
 import type { OrderEditEntry } from "@/lib/order-history";
 import { shopInvoice } from "@/lib/order-invoice-data";
 import { CANCEL_REASONS, ORDER_STATUSES, STATUS_LABELS, canAwaitReply, isCancelReason, whatsappLink, type CancelReason, type OrderLine, type ShopCourier, type ShopCustomer, type ShopDeposit, type ShopOrderStatus, type ShopReturn } from "@/lib/shop-orders";
@@ -28,6 +30,7 @@ export type AdminOrder = {
   courier?: ShopCourier;
   cancelReason?: CancelReason;
   returns?: ShopReturn[];
+  shipment?: Shipment;
   customer: ShopCustomer | null;
   /** What the order looked like before each edit (oldest first). */
   edits?: OrderEditEntry[];
@@ -86,6 +89,7 @@ export function OrdersTab({ onCount, storeName }: { onCount: (count: number) => 
   const [editing, setEditing] = useState<AdminOrder | null>(null);
   const [returning, setReturning] = useState<AdminOrder | null>(null);
   const [depositFor, setDepositFor] = useState<AdminOrder | null>(null);
+  const [shipFor, setShipFor] = useState<AdminOrder | null>(null);
   const [busy, setBusy] = useState(0);
   const [copied, setCopied] = useState(0);
 
@@ -193,6 +197,7 @@ export function OrdersTab({ onCount, storeName }: { onCount: (count: number) => 
               onEdit={() => setEditing(order)}
               onReturns={() => setReturning(order)}
               onDeposit={() => setDepositFor(order)}
+              onShipment={() => setShipFor(order)}
               onCopy={async () => {
                 if (order.customer && (await copyText(courierText(order, order.customer)))) {
                   setCopied(order.number);
@@ -226,6 +231,15 @@ export function OrdersTab({ onCount, storeName }: { onCount: (count: number) => 
           }}
         />
       )}
+      {shipFor && (
+        <ShipmentDialog
+          order={shipFor}
+          onClose={() => setShipFor(null)}
+          onSave={async (shipment) => {
+            if (await patch(shipFor, { shipment })) setShipFor(null);
+          }}
+        />
+      )}
       {depositFor && (
         <DepositDialog
           order={depositFor}
@@ -249,10 +263,11 @@ type CardProps = {
   onEdit: () => void;
   onReturns: () => void;
   onDeposit: () => void;
+  onShipment: () => void;
   onCopy: () => void;
 };
 
-function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, onReturns, onDeposit, onCopy }: CardProps) {
+function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, onReturns, onDeposit, onShipment, onCopy }: CardProps) {
   const customer = order.customer;
   const open = canAwaitReply(order.status);
   const packed = Boolean(order.courier?.packedAt);
@@ -278,6 +293,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
         {order.deposit && <span className="shop-badge good">عربون {money(order.deposit.amount)}</span>}
         {packed && open && <span className="shop-badge" title={orderDate(order.courier?.packedAt ?? "")}>تم التجهيز للشحن</span>}
         {notified && open && <span className="shop-badge" title={orderDate(order.courier?.notifiedAt ?? "")}>تم إبلاغ شركة الشحن</span>}
+        <ShipmentBadges order={order} />
         {piecesBack > 0 && <span className="shop-badge warn">مرتجع {piecesBack} قطعة</span>}
         {order.status === "cancelled" && order.cancelReason && <span className="shop-badge bad">{cancelReasonLabel(order.cancelReason)}</span>}
       </div>
@@ -362,6 +378,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
             <button type="button" className="platform-secondary" disabled={busy} aria-pressed={notified} onClick={() => onPatch({ courier: { step: "notified", done: !notified } })}>{notified ? "تم إبلاغ الشحن ✓" : "تم إبلاغ شركة الشحن"}</button>
           </>
         )}
+        {(order.status !== "new" || order.shipment) && <button type="button" className="platform-secondary" disabled={busy} onClick={onShipment}>{order.shipment ? "الشحن ✓" : "شركة الشحن"}</button>}
         <button type="button" className="platform-secondary" onClick={() => setInvoice(true)}>فاتورة</button>
         {customer && order.status !== "cancelled" && <button type="button" className="platform-secondary" disabled={busy} onClick={onCopy}>{copied ? "تم النسخ ✓" : "نسخ بيانات الشحن"}</button>}
         {order.status === "delivered" && <button type="button" className="platform-secondary" disabled={busy} onClick={onReturns}>{piecesBack ? `المرتجع (${piecesBack})` : "مرتجع"}</button>}

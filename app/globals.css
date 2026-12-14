@@ -2802,6 +2802,12 @@ button.order-cost-missing { font: inherit; font-size: inherit; cursor: pointer; 
 table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .shop-expense-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .shop-expense-form input, .shop-expense-form select { flex: 1 1 160px; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: inherit; }
+.shop-expense-form label.shop-check { display: flex; align-items: center; gap: 6px; }
+.shop-expense-form .shop-check input { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; }
+.shop-charges { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 0; }
+.shop-charges legend { font-weight: 600; padding: 0 4px; }
+.shop-charge-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 1.2fr) auto; gap: 6px; align-items: center; }
+@media (max-width: 560px) { .shop-charge-row { grid-template-columns: 1fr 1fr; } }
 .shop-link input { width: 100%; box-sizing: border-box; font: inherit; font-size: .85rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 .shop-section .platform-card h2 { margin: 0 0 10px; font-size: 1.1rem; }
 
