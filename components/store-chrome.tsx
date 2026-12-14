@@ -15,9 +15,9 @@ import { availableBundles } from "@/lib/bundles";
 import { categoryInfo, categoryOrder, isBigSize, offerPrice, visibleCatalog } from "@/lib/site-data";
 
 
-/** Menu links; "بيج سايز" only while that section has products. */
+/** Menu links; "بيج سايز" (a filter of the home page's search) only while it has products. */
 function navLinksNow() {
-  const bigSize = visibleCatalog.some((product) => isBigSize(product.id)) ? [{ href: "/#big-size", label: "بيج سايز" }] : [];
+  const bigSize = visibleCatalog.some((product) => isBigSize(product.id)) ? [{ href: "/?size=big#shop", label: "بيج سايز" }] : [];
   const bundles = availableBundles().length > 0 ? [{ href: "/#bundles", label: "عروض خاصة" }] : [];
   const categoryLinks = categoryOrder
     .filter((category) => visibleCatalog.some((product) => product.category === category))

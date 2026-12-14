@@ -10,15 +10,14 @@ import { BundlesSection } from "@/components/bundles";
 import { ProductCard, QuickView } from "@/components/product-card";
 import { OfferCountdown } from "@/components/promo";
 import { ReviewsSection } from "@/components/reviews-section";
+import { ShopFinder, useShopFinder } from "@/components/shop-finder";
 import { AnnouncementBar, CartBar, SiteFooter, SiteHeader } from "@/components/store-chrome";
 import { formatEGP } from "@/lib/format";
 import type { PublicReview } from "@/lib/reviews";
 import {
-  availableFirst,
   categoryInfo,
   categoryOrder,
   findProduct,
-  isBigSize,
   landingPromotion,
   offerCategories,
   offerOptions,
@@ -26,7 +25,6 @@ import {
   optionPrice,
   productsIn,
   startingPriceOf,
-  visibleCatalog,
   type CatalogCategory,
   type CatalogProduct,
 } from "@/lib/site-data";
@@ -62,7 +60,7 @@ const categoryCovers: Partial<Record<CatalogCategory, string>> = {
 
 export function BlueMoodHome({ reviews = [] }: { reviews?: PublicReview[] }) {
   const [quickView, setQuickView] = useState<CatalogProduct | null>(null);
-  const bigSizeItems = availableFirst(visibleCatalog.filter((product) => isBigSize(product.id)));
+  const finder = useShopFinder();
   // A category without products (e.g. a new one) is not shown until its first product is added.
   const shownCategories = categoryOrder.filter((category) => productsIn(category).length > 0);
 
@@ -114,6 +112,9 @@ export function BlueMoodHome({ reviews = [] }: { reviews?: PublicReview[] }) {
             );
           })}
         </section>
+
+        <ShopFinder filter={finder.filter} setFilter={finder.setFilter} categories={finder.categories} onQuickView={setQuickView} />
+        {finder.listener}
 
         <section className="container trust" aria-labelledby="trust-title">
           <h2 id="trust-title">ليه تطلبي من <bdi>Blue Mood</bdi>؟</h2>
@@ -193,19 +194,6 @@ export function BlueMoodHome({ reviews = [] }: { reviews?: PublicReview[] }) {
         <ReviewsSection reviews={reviews} />
 
         <BundlesSection />
-
-        {bigSizeItems.length > 0 && (
-          <section className="container catalog-section big-size-section" id="big-size" aria-labelledby="big-size-title">
-            <header className="section-head">
-              <span className="section-ornament" aria-hidden="true">✦</span>
-              <h2 id="big-size-title">بيج سايز</h2>
-              <p>مقاسات كبيرة مريحة · {bigSizeItems.length} موديل</p>
-            </header>
-            <div className="product-grid">
-              {bigSizeItems.map((product) => <ProductCard key={`big-${product.id}`} product={product} onQuickView={setQuickView} />)}
-            </div>
-          </section>
-        )}
 
         {shownCategories.map((category) => {
           const items = productsIn(category);

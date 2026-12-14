@@ -87,3 +87,12 @@ export function AskOnWhatsApp({ product, variant = "link", withLink = false }: {
     </a>
   );
 }
+
+/** Inline "ابعتيلنا على واتساب" link inside a sentence. */
+export function AskWhatsAppText({ text = "ابعتيلنا على واتساب" }: { text?: string }) {
+  return (
+    <a className="inline-wa" href={createWhatsAppUrl(GENERAL_QUESTION)} target="_blank" rel="noopener noreferrer" onClick={() => trackContact()}>
+      {text}
+    </a>
+  );
+}

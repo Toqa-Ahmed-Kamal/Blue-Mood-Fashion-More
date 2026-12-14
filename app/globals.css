@@ -671,6 +671,86 @@ h1, h2, h3 { font-family: var(--font-display); }
 .footer-bottom { margin-top: 32px; padding-top: 18px; border-top: 1px solid #33496a; font-size: 13px; }
 @media (min-width: 800px) { .footer-grid { grid-template-columns: 1fr auto; } }
 
+/* ───────────── Search and filters (home) ───────────── */
+.finder-section { padding-block: 26px 6px; scroll-margin-top: calc(var(--header-h) + 8px); }
+.finder-bar { display: flex; gap: 10px; align-items: stretch; }
+.finder-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 14px 8px;
+  min-height: 50px;
+  border-radius: 999px;
+  background: var(--paper);
+  border: 1.5px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  color: var(--muted);
+}
+.finder-search:focus-within { border-color: var(--brand); }
+.finder-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 16px; color: var(--navy); padding: 10px 0; }
+.finder-search input::-webkit-search-cancel-button { display: none; }
+.finder-clear-q { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 999px; background: var(--brand-soft); color: var(--navy); cursor: pointer; }
+.finder-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  color: var(--navy);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+.finder-toggle.open { border-color: var(--brand); color: var(--brand); }
+.finder-count { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--pink); color: #fff; font-size: 12px; }
+.finder-quick { display: flex; gap: 8px; margin-top: 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.finder-quick::-webkit-scrollbar { display: none; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  color: var(--navy);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--peri); }
+.chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch { width: 16px; height: 16px; border-radius: 999px; border: 1px solid rgba(31, 53, 80, 0.25); }
+.finder-panel {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-sm);
+}
+.finder-panel fieldset { border: 0; padding: 0; margin: 0; }
+.finder-panel legend { margin-bottom: 8px; font-family: var(--font-display); font-weight: 700; font-size: 16px; }
+.finder-panel-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.finder-results { padding-top: 18px; }
+.finder-results-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.finder-results-head h2 { font-size: 24px; font-weight: 700; }
+.finder-empty { padding: 26px 18px; border-radius: var(--radius-lg); background: var(--paper); color: var(--muted); line-height: 1.9; text-align: center; }
+.inline-wa { color: var(--whatsapp); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 900px) { .finder-quick { flex-wrap: wrap; overflow: visible; } }
+
 /* ───────────── WhatsApp ───────────── */
 .wa-float {
   position: fixed;
