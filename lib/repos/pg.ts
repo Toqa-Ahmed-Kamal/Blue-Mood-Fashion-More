@@ -389,6 +389,17 @@ export function createRepos(db: PlatformDb, options: { now?: () => Date } = {}):
       const inserted = await db.insert(plans).values({ ...plan, createdAt: now() }).onConflictDoNothing().returning({ id: plans.id });
       return inserted.length === 1;
     },
+    async save(plan: Plan, actor: Actor) {
+      return db.transaction(async (tx) => {
+        const [saved] = await tx
+          .insert(plans)
+          .values({ ...plan, createdAt: now() })
+          .onConflictDoUpdate({ target: plans.id, set: { name: plan.name, limits: plan.limits } })
+          .returning({ id: plans.id, name: plans.name, limits: plans.limits });
+        await audit(tx, actor, "plan.save", null, null, { planId: plan.id, name: plan.name, limits: plan.limits });
+        return saved;
+      });
+    },
   };
 
   const auditRepo: Repos["audit"] = {

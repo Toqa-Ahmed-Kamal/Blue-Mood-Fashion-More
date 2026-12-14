@@ -2921,3 +2921,7 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .platform-numbers b { font-weight: 700; }
 .platform-team .platform-hosts li { flex-wrap: wrap; gap: 0.4rem 0.8rem; }
 .platform-team select { min-width: 6rem; }
+.platform-plans { display: grid; gap: 0.8rem; }
+.platform-plan { border-top: 1px solid var(--line); padding-top: 0.8rem; }
+.platform-over { color: var(--danger); font-weight: 700; }
+.platform-plan-notice { margin: 0 0 1rem; padding: 0.7rem 0.9rem; border-radius: 10px; border: 1px solid var(--gold, var(--line)); background: var(--paper); font-weight: 600; }

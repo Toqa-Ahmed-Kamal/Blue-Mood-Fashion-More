@@ -18,7 +18,8 @@ export const tokenPurpose = pgEnum("token_purpose", TOKEN_PURPOSES);
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-export type PlanLimits = { products: number; staff: number; orders_per_month: number };
+/** price: the monthly price in EGP, shown to the super admin only (nothing collects it yet). */
+export type PlanLimits = { products: number; staff: number; orders_per_month: number; price?: number };
 
 export const plans = pgTable("plans", {
   id: text("id").primaryKey(),

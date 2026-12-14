@@ -15,10 +15,12 @@ type Props = {
   impersonating: boolean;
   can: { orders: boolean; catalog: boolean; marketing: boolean; money: boolean; team: boolean; settings: boolean };
   features?: StoreFeatures;
+  /** The plan's orders a month nearly or fully used. */
+  notice?: string | null;
 };
 
 /** The dashboard of a store other than Blue Mood: products, sections and settings. Shows the impersonation banner. */
-export function StoreDashboard({ storeName, userName, role, impersonating, can, features }: Props) {
+export function StoreDashboard({ storeName, userName, role, impersonating, can, features, notice }: Props) {
   const router = useRouter();
   async function signOut() {
     await fetch("/api/admin/logout", { method: "POST" }).catch(() => undefined);
@@ -45,6 +47,7 @@ export function StoreDashboard({ storeName, userName, role, impersonating, can, 
           </div>
           <button type="button" className="platform-secondary" onClick={signOut}>{storeTexts.signOut}</button>
         </header>
+        {notice && <p className="platform-plan-notice" role="status">{notice}</p>}
         <ShopAdmin can={can} storeName={storeName} features={features} />
       </main>
     </>

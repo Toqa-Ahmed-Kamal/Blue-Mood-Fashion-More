@@ -9,6 +9,7 @@
 // Memory holds host → storeId only. State, roles and users live in Redis so a change made on one server
 // instance is seen by all: every write through lib/platform/service.ts deletes the matching Redis entries.
 import { isPlatformDbConfigured } from "../db/client.ts";
+import type { PlanLimits } from "../db/schema.ts";
 import { getRepos } from "../repos/index.ts";
 import type { MemberRole, Repos, StoreStatus } from "../repos/types.ts";
 import { redisPipeline } from "../redis.ts";
@@ -153,9 +154,22 @@ export async function getUserState(userId: string): Promise<UserState | null> {
   return raw ? (JSON.parse(raw) as UserState) : null;
 }
 
-/** Called after every write that changes a store, a host, a membership or a user. */
-export async function invalidate(entries: { storeId?: string; hosts?: string[]; member?: { storeId: string; userId: string }; userId?: string }) {
+const PLAN_TTL = 600;
+
+/** A plan's limits (cached 10 minutes; null when there is no such plan or no database). */
+export async function getPlanLimits(planId: string): Promise<PlanLimits | null> {
+  if (!dbConfigured()) return null;
+  const raw = await cachedLookup(platformKey(`plan:${planId}`), PLAN_TTL, async () => {
+    const plan = await reposProvider().plans.get(planId);
+    return plan ? JSON.stringify(plan.limits) : null;
+  });
+  return raw ? (JSON.parse(raw) as PlanLimits) : null;
+}
+
+/** Called after every write that changes a store, a host, a membership, a user or a plan. */
+export async function invalidate(entries: { storeId?: string; hosts?: string[]; member?: { storeId: string; userId: string }; userId?: string; planId?: string }) {
   const keys: string[] = [];
+  if (entries.planId) keys.push(platformKey(`plan:${entries.planId}`));
   if (entries.storeId) keys.push(platformKey(`store:${entries.storeId}`));
   for (const host of entries.hosts ?? []) {
     keys.push(platformKey(`host:${normalizeHost(host)}`));

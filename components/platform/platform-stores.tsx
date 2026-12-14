@@ -9,7 +9,7 @@ import { FEATURE_IDS, STORE_FEATURES, type StoreFeature, type StoreFeatures } fr
 import type { StoreNumbers } from "@/lib/platform/store-numbers";
 import { fillText, platformTexts as t, storeTexts } from "@/messages/ar";
 
-type Plan = { id: string; name: string };
+type Plan = { id: string; name: string; limits: { products: number; staff: number; orders_per_month: number; price?: number } };
 type Props = { adminName: string; initialStores: StoreRow[]; plans: Plan[]; loadError: string | null };
 type ApiBody = { success?: boolean; error?: { message?: string } } & Record<string, unknown>;
 
@@ -35,6 +35,8 @@ const errorOf = (body: ApiBody) => body.error?.message ?? storeTexts.serviceUnav
 export function PlatformStores({ adminName, initialStores, plans, loadError }: Props) {
   const router = useRouter();
   const [stores, setStores] = useState(initialStores);
+  const [planList, setPlanList] = useState(plans);
+  const [showPlans, setShowPlans] = useState(false);
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -85,11 +87,14 @@ export function PlatformStores({ adminName, initialStores, plans, loadError }: P
       <div className="platform-toolbar">
         <input type="search" placeholder={t.search} value={search} onChange={(event) => setSearch(event.target.value)} aria-label={t.search} />
         {!creating && <button type="button" className="neutral-button" onClick={() => setCreating(true)}>{t.newStore}</button>}
+        <button type="button" className="platform-secondary" aria-expanded={showPlans} onClick={() => setShowPlans(!showPlans)}>الباقات</button>
       </div>
+
+      {showPlans && <PlansPanel plans={planList} onPlans={setPlanList} />}
 
       {creating && (
         <CreateStoreForm
-          plans={plans}
+          plans={planList}
           onCancel={() => setCreating(false)}
           onCreated={(store, link, ownerExisted) => {
             setStores((list) => [store, ...list]);
@@ -105,8 +110,8 @@ export function PlatformStores({ adminName, initialStores, plans, loadError }: P
       <ul className="platform-list">
         {shown.map((store) => (
           <li key={store.id} className="platform-store">
-            <StoreSummary store={store} numbers={numbers ? (numbers[store.id] ?? null) : undefined} open={openId === store.id} onToggle={() => setOpenId(openId === store.id ? null : store.id)} />
-            {openId === store.id && <StorePanel store={store} plans={plans} onChange={replace} />}
+            <StoreSummary store={store} plan={planList.find((plan) => plan.id === store.planId) ?? null} numbers={numbers ? (numbers[store.id] ?? null) : undefined} open={openId === store.id} onToggle={() => setOpenId(openId === store.id ? null : store.id)} />
+            {openId === store.id && <StorePanel store={store} plans={planList} onChange={replace} />}
           </li>
         ))}
       </ul>
@@ -125,7 +130,7 @@ function periodText(store: StoreRow) {
 }
 
 /** undefined = still adding up; null = couldn't be read. */
-function NumbersLine({ numbers }: { numbers: StoreNumbers | null | undefined }) {
+function NumbersLine({ numbers, plan }: { numbers: StoreNumbers | null | undefined; plan: Plan | null }) {
   if (numbers === undefined) return <span className="neutral-muted platform-numbers">بيحسب الأرقام…</span>;
   if (numbers === null) return <span className="neutral-muted platform-numbers">الأرقام مش متاحة دلوقتي</span>;
   return (
@@ -133,12 +138,15 @@ function NumbersLine({ numbers }: { numbers: StoreNumbers | null | undefined }) 
       <span>آخر ٣٠ يوم: <b>{count.format(numbers.orders)}</b> أوردر</span>
       <span>مبيعات <b>{count.format(numbers.sales)}</b> ج.م</span>
       <span>كل الأوردرات {count.format(numbers.allOrders)}</span>
-      <span>{count.format(numbers.products)} منتج</span>
+      <span>{count.format(numbers.products)}{plan ? ` من ${count.format(plan.limits.products)}` : ""} منتج</span>
+      <span className={plan && numbers.monthOrders >= plan.limits.orders_per_month ? "platform-over" : undefined}>
+        الشهر ده {count.format(numbers.monthOrders)}{plan ? ` من ${count.format(plan.limits.orders_per_month)}` : ""} أوردر
+      </span>
     </span>
   );
 }
 
-function StoreSummary({ store, numbers, open, onToggle }: { store: StoreRow; numbers: StoreNumbers | null | undefined; open: boolean; onToggle: () => void }) {
+function StoreSummary({ store, plan, numbers, open, onToggle }: { store: StoreRow; plan: Plan | null; numbers: StoreNumbers | null | undefined; open: boolean; onToggle: () => void }) {
   return (
     <div className="platform-summary">
       <span className="platform-dot" style={{ background: store.accentColor ?? "var(--brand)" }} aria-hidden="true" />
@@ -146,7 +154,7 @@ function StoreSummary({ store, numbers, open, onToggle }: { store: StoreRow; num
         <strong>{store.name}</strong>
         <span className="neutral-muted" dir="ltr">{store.hosts[0] ?? store.slug}</span>
         <span className="neutral-muted">{periodText(store)}</span>
-        <NumbersLine numbers={numbers} />
+        <NumbersLine numbers={numbers} plan={plan} />
       </div>
       <StatusBadge store={store} />
       <button type="button" className="platform-secondary" aria-expanded={open} onClick={onToggle}>{open ? t.close : t.manage}</button>
@@ -543,5 +551,64 @@ function TeamPanel({ storeUrl, onStore }: { storeUrl: string; onStore: (store: S
       <small className="neutral-muted">لو الإيميل له حساب، الدخول بنفس كلمة السر. لو جديد، بيطلعلك رابط لعمل كلمة سر.</small>
       {error && <p className="neutral-error" role="alert">{error}</p>}
     </div>
+  );
+}
+
+type PlanForm = { id: string; name: string; price: string; products: string; staff: string; ordersPerMonth: string };
+const toForm = (plan: Plan): PlanForm => ({ id: plan.id, name: plan.name, price: String(plan.limits.price ?? 0), products: String(plan.limits.products), staff: String(plan.limits.staff), ordersPerMonth: String(plan.limits.orders_per_month) });
+const EMPTY_PLAN: PlanForm = { id: "", name: "", price: "0", products: "100", staff: "2", ordersPerMonth: "1000" };
+
+/** Plans: name, monthly price and what each allows. A change applies to every store on the plan at once. */
+function PlansPanel({ plans, onPlans }: { plans: Plan[]; onPlans: (plans: Plan[]) => void }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <section className="platform-notice platform-plans">
+      <h2>الباقات</h2>
+      <p className="neutral-muted">
+        المنتجات والأوردرات في الشهر بيتطبقوا على المتجر على طول: لما يوصل للحد، إضافة منتج جديد بتتقفل، والموقع بيوقف استقبال أوردرات لحد أول الشهر الجاي. الفريق من غير المالك. السعر للعرض بس، مفيش تحصيل فلوس لسه.
+      </p>
+      {plans.map((plan) => <PlanRow key={plan.id} initial={toForm(plan)} isNew={false} onSaved={onPlans} />)}
+      {adding ? (
+        <PlanRow initial={EMPTY_PLAN} isNew onSaved={(list) => { onPlans(list); setAdding(false); }} onCancel={() => setAdding(false)} />
+      ) : (
+        <button type="button" className="platform-secondary" onClick={() => setAdding(true)}>باقة جديدة</button>
+      )}
+    </section>
+  );
+}
+
+function PlanRow({ initial, isNew, onSaved, onCancel }: { initial: PlanForm; isNew: boolean; onSaved: (plans: Plan[]) => void; onCancel?: () => void }) {
+  const [form, setForm] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const set = (field: keyof PlanForm) => (event: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [field]: event.target.value });
+  return (
+    <form
+      className="neutral-form platform-plan"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setMessage(null);
+        const result = await call("/api/platform/plans", "PUT", form);
+        setBusy(false);
+        if (!result.ok) return setMessage({ ok: false, text: errorOf(result.body) });
+        setMessage({ ok: true, text: "اتحفظت ✓" });
+        onSaved(result.body.plans as Plan[]);
+      }}
+    >
+      <div className="platform-grid">
+        <label>رمز الباقة<input dir="ltr" required disabled={!isNew} value={form.id} onChange={set("id")} placeholder="gold" /></label>
+        <label>الاسم<input required value={form.name} onChange={set("name")} /></label>
+        <label>السعر في الشهر (ج.م)<input type="number" min={0} required value={form.price} onChange={set("price")} /></label>
+        <label>أقصى عدد منتجات<input type="number" min={1} required value={form.products} onChange={set("products")} /></label>
+        <label>أقصى أوردرات في الشهر<input type="number" min={1} required value={form.ordersPerMonth} onChange={set("ordersPerMonth")} /></label>
+        <label>أفراد الفريق (من غير المالك)<input type="number" min={0} required value={form.staff} onChange={set("staff")} /></label>
+      </div>
+      <div className="platform-actions">
+        <button type="submit" className="neutral-button" disabled={busy}>{busy ? t.saving : isNew ? "ضيفي الباقة" : t.save}</button>
+        {onCancel && <button type="button" className="neutral-link" onClick={onCancel}>إلغاء</button>}
+        {message && <span className={message.ok ? "neutral-muted" : "neutral-error"} role={message.ok ? "status" : "alert"}>{message.text}</span>}
+      </div>
+    </form>
   );
 }

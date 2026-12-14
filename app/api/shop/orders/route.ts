@@ -4,13 +4,14 @@ import { storeGate } from "@/lib/admin-users";
 import { clientIp, hashIp } from "@/lib/analytics-store";
 import { sealRecord } from "@/lib/order-vault";
 import { getStoreState } from "@/lib/platform/store-directory";
+import { cairoMonthStart, ordersFull, storeLimits } from "@/lib/platform/plan-limits";
 import { loadStoreFeatures } from "@/lib/platform/store-features";
 import { readShopBody, shopFail, shopJson } from "@/lib/platform/shop-access";
 import { newOrderAlertText } from "@/lib/shop-alerts";
 import { loadTelegramAlert } from "@/lib/shop-alerts-store";
 import { loadMarketing } from "@/lib/shop-marketing-store";
 import { checkCheckout, type ShopOrder } from "@/lib/shop-orders";
-import { allowOrder, customerAad, nextOrderNumber, saveNewOrder } from "@/lib/shop-orders-store";
+import { allowOrder, countOrders, customerAad, nextOrderNumber, saveNewOrder } from "@/lib/shop-orders-store";
 import { giveStock, loadShop, takeStock } from "@/lib/shop-store";
 import { isBm, type StoreId } from "@/lib/store-keys";
 import { sendTelegramMessage } from "@/lib/telegram";
@@ -54,6 +55,12 @@ export async function POST(request: Request) {
     const [shop, marketing] = await Promise.all([loadShop(storeId), features.marketing ? loadMarketing(storeId).catch(() => null) : null]);
     const checked = checkCheckout(body, shop.products, shop.settings, marketing?.offers ?? []);
     if ("error" in checked) return shopFail(400, "INVALID_ORDER", checked.error);
+    // The plan's orders a month (from the 1st, Cairo time). If it can't be read, the order goes through.
+    const limits = await storeLimits(storeId);
+    if (limits) {
+      const thisMonth = await countOrders(storeId, cairoMonthStart()).catch(() => null);
+      if (thisMonth && ordersFull(thisMonth.since, limits)) return shopFail(409, "STORE_FULL", "المتجر مش بيستقبل طلبات جديدة من الموقع الشهر ده. يرجى التواصل مع المتجر مباشرة.");
+    }
     const number = await nextOrderNumber(storeId);
     const sealed = sealRecord(storeId, customerAad(number), checked.customer);
     if (!sealed) {

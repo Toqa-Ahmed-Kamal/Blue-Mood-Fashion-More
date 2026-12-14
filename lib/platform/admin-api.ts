@@ -8,7 +8,8 @@ import { isBm, toStoreId, type StoreId } from "../store-keys.ts";
 import type { Actor, Plan, Store } from "../repos/types.ts";
 import { PlatformError } from "./errors.ts";
 import { addStoreHost, createStore, createUser, platformRepos, removeMembership, removeStoreHost, setMembership, updateStore } from "./service.ts";
-import { effectiveStatus } from "./store-directory.ts";
+import { effectiveStatus, invalidate } from "./store-directory.ts";
+import { sanitizePlan } from "./plan-rules.ts";
 import { loadStoreFeatures, sanitizeFeatures, saveStoreFeatures } from "./store-features.ts";
 import { loadManyNumbers } from "./store-numbers.ts";
 import { emailSchema, hostSchema, personNameSchema } from "./validation.ts";
@@ -311,5 +312,22 @@ export function memberPasswordLinkFromPanel(storeId: string, userId: string, act
     const url = await passwordLink(id, member.userId, "reset_password", actor);
     if (!url) throw new PlatformError("INVALID_INPUT", "NO_HOST");
     return { url };
+  });
+}
+
+// ── Plans: name, monthly price and limits (products, team seats, orders a month) ───────────────────────────
+
+export function plansFromPanel() {
+  return run(async () => ({ plans: await platformRepos().plans.list() }));
+}
+
+/** Adds a plan or changes one: { id, name, price, products, staff, ordersPerMonth }. Stores on it follow at once. */
+export function savePlanFromPanel(body: Record<string, unknown>, actor: Actor) {
+  return run(async () => {
+    const checked = sanitizePlan(body);
+    if ("error" in checked) throw new PlatformError("INVALID_INPUT", checked.error);
+    const plan = await platformRepos().plans.save(checked.plan, actor);
+    await invalidate({ planId: plan.id }).catch(() => undefined);
+    return { plan, plans: await platformRepos().plans.list() };
   });
 }

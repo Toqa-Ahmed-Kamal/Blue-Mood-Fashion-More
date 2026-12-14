@@ -5,11 +5,13 @@ import { cairoDay, moneyReport } from "../shop-money.ts";
 import { countProducts } from "../shop-store.ts";
 import { countOrders, ordersBetween } from "../shop-orders-store.ts";
 import { isBm, type StoreId } from "../store-keys.ts";
+import { cairoMonthStart } from "./plan-rules.ts";
 
 export const NUMBERS_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-export type StoreNumbers = { orders: number; sales: number; cancelled: number; allOrders: number; products: number };
+/** monthOrders: since the 1st of this month in Cairo (what the plan's orders a month counts). */
+export type StoreNumbers = { orders: number; sales: number; cancelled: number; allOrders: number; monthOrders: number; products: number };
 
 /** The same sums as the store's own accounts tab (lib/shop-money.ts), over the last 30 days in Cairo. */
 export function sumOrders(orders: Parameters<typeof moneyReport>[0], now = Date.now()): { orders: number; sales: number; cancelled: number } {
@@ -24,8 +26,8 @@ export async function loadStoreNumbers(storeId: StoreId, now = Date.now()): Prom
   if (isBm(storeId)) return null;
   // A day early, so the first Cairo day is whole; sumOrders keeps only the 30 Cairo days.
   const from = now - (NUMBERS_DAYS + 1) * DAY_MS;
-  const [recent, counts, products] = await Promise.all([ordersBetween(storeId, from, now), countOrders(storeId, from), countProducts(storeId)]);
-  return { ...sumOrders(recent, now), allOrders: counts.total, products };
+  const [recent, counts, products] = await Promise.all([ordersBetween(storeId, from, now), countOrders(storeId, cairoMonthStart(now)), countProducts(storeId)]);
+  return { ...sumOrders(recent, now), allOrders: counts.total, monthOrders: counts.since, products };
 }
 
 /** A few stores at a time, so a long list doesn't flood the database; a store that fails reads as null. */
