@@ -358,6 +358,8 @@ function StorePanel({ store, plans, onChange }: { store: StoreRow; plans: Plan[]
 
       <FeatureSwitches storeUrl={storeUrl} />
 
+      <TeamPanel storeUrl={storeUrl} onStore={onChange} />
+
       <div>
         <h3>{t.hosts}</h3>
         <ul className="platform-hosts">
@@ -426,6 +428,119 @@ function FeatureSwitches({ storeUrl }: { storeUrl: string }) {
           ))}
         </ul>
       )}
+      {error && <p className="neutral-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+type Member = { userId: string; name: string; email: string; role: "owner" | "admin" | "staff" };
+type Team = { members: Member[]; seats: { used: number; limit: number | null } };
+const ROLES = ["owner", "admin", "staff"] as const;
+
+/** The store's team: add someone, change a role, take someone off, or make a new password link. */
+function TeamPanel({ storeUrl, onStore }: { storeUrl: string; onStore: (store: StoreRow) => void }) {
+  const [team, setTeam] = useState<Team | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [link, setLink] = useState<{ url: string; who: string } | null>(null);
+  const [form, setForm] = useState({ name: "", email: "", role: "staff" as Member["role"] });
+
+  useEffect(() => {
+    let live = true;
+    call(`${storeUrl}/members`, "GET").then((result) => {
+      if (!live) return;
+      if (result.ok) setTeam({ members: result.body.members as Member[], seats: result.body.seats as Team["seats"] });
+      else setError(errorOf(result.body));
+    });
+    return () => {
+      live = false;
+    };
+  }, [storeUrl]);
+
+  async function act(url: string, method: string, body?: object) {
+    setBusy(true);
+    setError(null);
+    const result = await call(url, method, body);
+    setBusy(false);
+    if (!result.ok) {
+      setError(errorOf(result.body));
+      return null;
+    }
+    if (Array.isArray(result.body.members)) setTeam({ members: result.body.members as Member[], seats: result.body.seats as Team["seats"] });
+    if (result.body.store) onStore(result.body.store as StoreRow);
+    return result.body;
+  }
+  const memberUrl = (member: Member) => `${storeUrl}/members/${encodeURIComponent(member.userId)}`;
+
+  return (
+    <div className="platform-team">
+      <h3>فريق المتجر</h3>
+      {team && (
+        <p className="neutral-muted">
+          {team.seats.limit === null ? `${team.seats.used} من غير المالك` : `${team.seats.used} من ${team.seats.limit} مسموح بيهم في الباقة (من غير المالك)`}
+        </p>
+      )}
+      {!team && !error && <p className="neutral-muted">بيحمّل…</p>}
+      {team && (
+        <ul className="platform-hosts">
+          {team.members.map((member) => (
+            <li key={member.userId}>
+              <span>
+                <strong>{member.name}</strong> <span className="neutral-muted" dir="ltr">{member.email}</span>
+              </span>
+              <span className="platform-actions">
+                <select
+                  aria-label={`صلاحية ${member.name}`}
+                  value={member.role}
+                  disabled={busy}
+                  onChange={(event) => void act(memberUrl(member), "PATCH", { role: event.target.value })}
+                >
+                  {ROLES.map((role) => <option key={role} value={role}>{storeTexts.roles[role]}</option>)}
+                </select>
+                <button
+                  type="button"
+                  className="neutral-link"
+                  disabled={busy}
+                  onClick={async () => {
+                    const body = await act(memberUrl(member), "POST");
+                    if (body && typeof body.url === "string") setLink({ url: body.url, who: member.name });
+                  }}
+                >
+                  رابط كلمة سر
+                </button>
+                <button type="button" className="neutral-link" disabled={busy} onClick={() => window.confirm(`تشيلي ${member.name} من المتجر؟ الحساب هيفضل موجود، بس الدخول للمتجر ده هيتقفل.`) && void act(memberUrl(member), "DELETE")}>
+                  شيل
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {link && (
+        <div>
+          <p className="neutral-muted">رابط لمرة واحدة لـ {link.who} (صالح ٤٨ ساعة). ابعتيه بنفسك:</p>
+          <OneTimeLink url={link.url} />
+        </div>
+      )}
+      <form
+        className="platform-inline"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const body = await act(`${storeUrl}/members`, "POST", form);
+          if (!body) return;
+          setForm({ name: "", email: "", role: "staff" });
+          if (typeof body.setPasswordUrl === "string") setLink({ url: body.setPasswordUrl, who: form.name || form.email });
+          else setLink(null);
+        }}
+      >
+        <input placeholder="الاسم" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} aria-label="الاسم" />
+        <input dir="ltr" type="email" required placeholder="email@example.com" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} aria-label="الإيميل" />
+        <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Member["role"] })} aria-label="الصلاحية">
+          {ROLES.map((role) => <option key={role} value={role}>{storeTexts.roles[role]}</option>)}
+        </select>
+        <button type="submit" className="platform-secondary" disabled={busy}>ضيفي للفريق</button>
+      </form>
+      <small className="neutral-muted">لو الإيميل له حساب، الدخول بنفس كلمة السر. لو جديد، بيطلعلك رابط لعمل كلمة سر.</small>
       {error && <p className="neutral-error" role="alert">{error}</p>}
     </div>
   );

@@ -2919,3 +2919,5 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .platform-features label span { display: grid; gap: 0.1rem; }
 .platform-numbers { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; font-size: 0.85rem; }
 .platform-numbers b { font-weight: 700; }
+.platform-team .platform-hosts li { flex-wrap: wrap; gap: 0.4rem 0.8rem; }
+.platform-team select { min-width: 6rem; }

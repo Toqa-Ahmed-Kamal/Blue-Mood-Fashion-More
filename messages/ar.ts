@@ -36,6 +36,9 @@ export const validationErrors: Record<string, string> = {
   USER_ID_FORMAT: "المستخدم غير صحيح.",
   STORE_ID_FORMAT: "المتجر غير صحيح.",
   COLOR_FORMAT: "اللون غير صحيح. مثال: #1f6feb",
+  ALREADY_MEMBER: "البريد ده عضو في المتجر بالفعل.",
+  ROLE_FORMAT: "اختاري الصلاحية: مالك أو مدير أو موظف.",
+  NO_HOST: "المتجر ملوش عنوان لسه. ضيفي عنوان الأول علشان يتعمل رابط كلمة السر.",
 };
 
 /** Store pages for any store other than Blue Mood, and the e-mail login. Neutral wording, no platform name. */

@@ -4,14 +4,14 @@
 import { newShopCategoryId } from "../shop.ts";
 import { saveCategories } from "../shop-store.ts";
 import { findTemplate, templateCategories } from "../shop-templates.ts";
-import { isBm, toStoreId } from "../store-keys.ts";
+import { isBm, toStoreId, type StoreId } from "../store-keys.ts";
 import type { Actor, Plan, Store } from "../repos/types.ts";
 import { PlatformError } from "./errors.ts";
-import { addStoreHost, createStore, platformRepos, removeStoreHost, updateStore } from "./service.ts";
+import { addStoreHost, createStore, createUser, platformRepos, removeMembership, removeStoreHost, setMembership, updateStore } from "./service.ts";
 import { effectiveStatus } from "./store-directory.ts";
 import { loadStoreFeatures, sanitizeFeatures, saveStoreFeatures } from "./store-features.ts";
 import { loadManyNumbers } from "./store-numbers.ts";
-import { hostSchema } from "./validation.ts";
+import { emailSchema, hostSchema, personNameSchema } from "./validation.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -218,5 +218,98 @@ export function storeNumbersFromPanel() {
     const page = await platformRepos().stores.list({ limit: 100 });
     const ids = page.items.map((store) => toStoreId(store.id)).filter((id): id is NonNullable<typeof id> => id !== null && !isBm(id));
     return { numbers: await loadManyNumbers(ids) };
+  });
+}
+
+// ── A store's team, from the super admin (owners too; the last owner can't be removed or demoted) ──────────
+
+const TEAM_ROLES = ["owner", "admin", "staff"] as const;
+type TeamRole = (typeof TEAM_ROLES)[number];
+const isTeamRole = (value: unknown): value is TeamRole => typeof value === "string" && (TEAM_ROLES as readonly string[]).includes(value);
+
+async function teamOf(storeId: StoreId) {
+  const repos = platformRepos();
+  const [members, store] = await Promise.all([repos.memberships.listForStore(storeId), repos.stores.getById(storeId)]);
+  if (!store) throw new PlatformError("STORE_NOT_FOUND");
+  const plan = await repos.plans.get(store.planId);
+  return {
+    members: members.map((member) => ({ userId: member.userId, name: member.name, email: member.email, role: member.role })),
+    seats: { used: members.filter((member) => member.role !== "owner").length, limit: plan?.limits.staff ?? null },
+    store: await toRow(store),
+  };
+}
+
+/** A one-time set-password link (48 h) on the store's own address, shown once. */
+async function passwordLink(storeId: StoreId, userId: string, purpose: "set_password" | "reset_password", actor: Actor, token?: string) {
+  const store = await platformRepos().stores.getById(storeId);
+  const host = store?.hosts[0];
+  if (!host) return null;
+  const value = token ?? (await platformRepos().tokens.createPasswordToken(userId, purpose, actor));
+  return `https://${host}/admin/set-password?token=${encodeURIComponent(value)}`;
+}
+
+export function storeTeamFromPanel(storeId: string) {
+  return run(async () => teamOf(await panelStore(storeId)));
+}
+
+/** { name, email, role }. An e-mail that has an account joins with it; a new one gets a set-password link. */
+export function addTeamMemberFromPanel(storeId: string, body: Record<string, unknown>, actor: Actor) {
+  return run(async () => {
+    const id = await panelStore(storeId);
+    const name = personNameSchema.safeParse(body.name);
+    const email = emailSchema.safeParse(body.email);
+    if (!email.success) throw new PlatformError("INVALID_INPUT", "EMAIL_FORMAT");
+    if (!isTeamRole(body.role)) throw new PlatformError("INVALID_INPUT", "ROLE_FORMAT");
+    const repos = platformRepos();
+    const existing = await repos.users.getByEmail(email.data);
+    let setPasswordUrl: string | null = null;
+    if (existing) {
+      if (existing.memberships.some((membership) => membership.storeId === id)) throw new PlatformError("INVALID_INPUT", "ALREADY_MEMBER");
+      await setMembership(existing.id, id, body.role, actor);
+    } else {
+      if (!name.success) throw new PlatformError("INVALID_INPUT", name.error.issues[0]?.message ?? "NAME_TOO_SHORT");
+      const created = await createUser({ name: name.data, email: email.data, memberships: [{ storeId: id, role: body.role }] }, actor);
+      setPasswordUrl = await passwordLink(id, created.user.id, "set_password", actor, created.passwordToken);
+    }
+    return { ...(await teamOf(id)), existing: existing !== null, setPasswordUrl };
+  });
+}
+
+async function memberOf(storeId: StoreId, userId: string) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(userId)) throw new PlatformError("USER_NOT_FOUND");
+  const member = (await platformRepos().memberships.listForStore(storeId)).find((item) => item.userId === userId);
+  if (!member) throw new PlatformError("USER_NOT_FOUND");
+  return member;
+}
+
+/** { role: owner | admin | staff }. */
+export function changeTeamMemberFromPanel(storeId: string, userId: string, body: Record<string, unknown>, actor: Actor) {
+  return run(async () => {
+    const id = await panelStore(storeId);
+    if (!isTeamRole(body.role)) throw new PlatformError("INVALID_INPUT", "ROLE_FORMAT");
+    const member = await memberOf(id, userId);
+    await setMembership(member.userId, id, body.role, actor);
+    return teamOf(id);
+  });
+}
+
+/** Takes the member off this store (their account stays). */
+export function removeTeamMemberFromPanel(storeId: string, userId: string, actor: Actor) {
+  return run(async () => {
+    const id = await panelStore(storeId);
+    const member = await memberOf(id, userId);
+    await removeMembership(member.userId, id, actor);
+    return teamOf(id);
+  });
+}
+
+/** A new one-time password link for this member (they lost theirs or forgot the password). */
+export function memberPasswordLinkFromPanel(storeId: string, userId: string, actor: Actor) {
+  return run(async () => {
+    const id = await panelStore(storeId);
+    const member = await memberOf(id, userId);
+    const url = await passwordLink(id, member.userId, "reset_password", actor);
+    if (!url) throw new PlatformError("INVALID_INPUT", "NO_HOST");
+    return { url };
   });
 }
