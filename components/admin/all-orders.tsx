@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, BadgeCheck, Check, CheckCircle2, Copy, FileText, Package, PackageX, PhoneCall, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
+import { ArrowLeftRight, BadgeCheck, Check, CheckCircle2, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Copy, FileText, Package, PackageX, PhoneCall, PackageCheck, Pencil, RefreshCw, RotateCcw, Send, Truck, Undo2, X, XCircle } from "lucide-react";
 
 import { OrderEditDialog } from "@/components/admin/order-edit-dialog";
 import { OrderEditHistory } from "@/components/order-edit-history";
@@ -24,6 +24,7 @@ import { findProduct, offerPieceCount, hasWeightFit } from "@/lib/site-data";
 
 const STATUS_LABELS: Record<OrderStatus, string> = { submitted: "مستني تأكيد", confirmed: "بيع مؤكد", delivered: "تم الاستلام", cancelled: "اتلغى", returned: "مرتجع" };
 const PAGE_SIZE = 30;
+const FOLD_KEY = "bm-admin-orders-folded";
 const cairoTime = (iso: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Cairo", dateStyle: "short", timeStyle: "short" }) : "—");
 
 /** Hours of the day for the time-of-day filter: 0 → "12 بالليل", 13 → "1 الضهر"… */
@@ -76,6 +77,39 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
   const [courierCompany, setCourierCompany] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
   const resetPage = () => setLimit(PAGE_SIZE);
+  // Small cards: one button folds every card to the customer, phone, pieces and total (remembered); each card's
+  // own arrow folds or opens that card alone.
+  const [foldAll, setFoldAll] = useState(false);
+  const [flipped, setFlipped] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let saved = false;
+    try {
+      saved = window.localStorage.getItem(FOLD_KEY) === "folded";
+    } catch {
+      saved = false;
+    }
+    // Reading the saved choice after mount keeps server and browser markup identical.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (saved) setFoldAll(true);
+  }, []);
+  function toggleFoldAll() {
+    const next = !foldAll;
+    setFoldAll(next);
+    setFlipped(new Set());
+    try {
+      window.localStorage.setItem(FOLD_KEY, next ? "folded" : "open");
+    } catch {
+      // Not remembered; still folds.
+    }
+  }
+  function toggleFold(orderId: string) {
+    setFlipped((current) => {
+      const next = new Set(current);
+      if (next.has(orderId)) next.delete(orderId);
+      else next.add(orderId);
+      return next;
+    });
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -190,7 +224,12 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
     <section className="admin-panel">
       <div className="admin-panel-head">
         <h2>كل الأوردرات {orders && `(${base.length})`}</h2>
-        <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} className={loading ? "spin" : undefined} /></button>
+        <div className="orders-head-actions">
+          <button type="button" className="admin-chip orders-fold-all" onClick={toggleFoldAll} aria-pressed={foldAll}>
+            {foldAll ? <><ChevronsUpDown size={15} aria-hidden="true" /> كبّري كل الأوردرات</> : <><ChevronsDownUp size={15} aria-hidden="true" /> صغّري كل الأوردرات</>}
+          </button>
+          <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} className={loading ? "spin" : undefined} /></button>
+        </div>
       </div>
 
       <div className="orders-filterbar">
@@ -361,7 +400,7 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
       {orders && rows.length === 0 && <p className="admin-muted empty">مفيش أوردرات بالاختيار ده.</p>}
 
       <div className="admin-orders">
-        {shown.map((order) => actions.card(order))}
+        {shown.map((order) => actions.card(order, { folded: foldAll !== flipped.has(order.orderId), onToggle: () => toggleFold(order.orderId) }))}
       </div>
       {rows.length > shown.length && (
         <button type="button" className="admin-more" onClick={() => setLimit((current) => current + PAGE_SIZE)}>اعرضي {Math.min(PAGE_SIZE, rows.length - shown.length)} أوردر كمان ({rows.length - shown.length} باقيين)</button>
@@ -445,7 +484,7 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
     void change(order, { deposit: null });
   }
 
-  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => { setReturnStart(undefined); setReturningId(order.orderId); }} onRefuse={() => setRefusingId(order.orderId)} onTrips={() => setTripsId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onAwaiting={(on) => void change(order, { awaitingReply: on })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onCosts={() => setCostingId(order.orderId)} />;
+  const card = (order: UnifiedOrder, fold?: Fold) => <UnifiedOrderCard key={order.orderId} order={order} fold={fold} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => { setReturnStart(undefined); setReturningId(order.orderId); }} onRefuse={() => setRefusingId(order.orderId)} onTrips={() => setTripsId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onAwaiting={(on) => void change(order, { awaitingReply: on })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onCosts={() => setCostingId(order.orderId)} />;
   const dialogs = (
     <>
       {costing && <FactoryCostDialog order={costing} onClose={() => setCostingId(null)} onSaved={() => { setCostingId(null); reload(); }} />}
@@ -660,7 +699,10 @@ function CourierCopyButton({ order }: { order: UnifiedOrder }) {
   );
 }
 
-function UnifiedOrderCard({ order, busy, showMoney, onRefuse, onTrips, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onAwaiting, onCancelReason, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onRefuse: () => void; onTrips: () => void; onCosts?: () => void; onAwaiting: (on: boolean) => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
+/** A card folded small (customer, phone, pieces, total) or open; no `fold` = always open, with no arrow. */
+type Fold = { folded: boolean; onToggle: () => void };
+
+function UnifiedOrderCard({ order, fold, busy, showMoney, onRefuse, onTrips, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onAwaiting, onCancelReason, onCosts }: { order: UnifiedOrder; fold?: Fold; busy: boolean; showMoney: boolean; onRefuse: () => void; onTrips: () => void; onCosts?: () => void; onAwaiting: (on: boolean) => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const chat = (text: string) => (order.phone ? whatsappChatUrl(order.phone, text) : null);
   const remaining = order.deposit && order.total !== null ? Math.max(0, order.total - netReturned(order.returns) - order.deposit.amount) : null;
@@ -682,10 +724,29 @@ function UnifiedOrderCard({ order, busy, showMoney, onRefuse, onTrips, onStatus,
   const back = returnedAmount(order.returns);
   const swapped = swapValue(order.returns);
   const [invoice, setInvoice] = useState(false);
+  const total = order.total === null ? `${formatEGP(order.value)} + الشحن` : formatEGP(order.total);
+  if (fold?.folded) {
+    return (
+      <article className={`admin-order admin-order-folded status-${order.status}`}>
+        <button type="button" className="admin-order-fold" onClick={fold.onToggle} aria-expanded={false} aria-label={`اعرضي كل تفاصيل الأوردر ${order.orderId}`} title="اعرضي كل التفاصيل"><ChevronDown size={18} aria-hidden="true" /></button>
+        <div className="admin-order-folded-body">
+          <div className="admin-order-folded-who">
+            <strong>{order.customerName || "—"}</strong>
+            {order.phone ? <a href={`tel:${order.phone}`} dir="ltr">{order.phone}</a> : <span>—</span>}
+            <small className="mono admin-muted" dir="ltr">{order.orderId}</small>
+            <span className={`status ${order.status}`}>{STATUS_LABELS[order.status]}</span>
+          </div>
+          <p className="admin-order-folded-items">{order.products.map((product) => `${product.name}${product.quantity > 1 ? ` × ${product.quantity}` : ""}`).join(" · ") || "—"}</p>
+        </div>
+        <strong className="admin-order-folded-total">{total}</strong>
+      </article>
+    );
+  }
   return (
     <article className={`admin-order status-${order.status}`}>
       <header className="admin-order-head">
         <div>
+          {fold && <button type="button" className="admin-order-fold" onClick={fold.onToggle} aria-expanded aria-label={`صغّري الأوردر ${order.orderId}`} title="صغّري الأوردر"><ChevronUp size={18} aria-hidden="true" /></button>}
           <strong dir="ltr" className="mono">{order.orderId}</strong>
           <span className="admin-muted" dir="ltr">{cairoTime(order.createdAt)}</span>
           <span className={`status ${order.status}`}>{STATUS_LABELS[order.status]}</span>
@@ -767,7 +828,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onRefuse, onTrips, onStatus,
           })()}
           <dl className="admin-totals">
             <div><dt>الشحن</dt><dd>{order.shippingCost === null ? "لسه هيتأكد" : formatEGP(order.shippingCost)}</dd></div>
-            <div className="grand"><dt>الإجمالي</dt><dd>{order.total === null ? `${formatEGP(order.value)} + الشحن` : formatEGP(order.total)}</dd></div>
+            <div className="grand"><dt>الإجمالي</dt><dd>{total}</dd></div>
             {order.returns.length > 0 && <div><dt>قطع رجعت</dt><dd>− {formatEGP(back)}</dd></div>}
             {swapped > 0 && <div><dt>قطع خدتها بدلها</dt><dd>+ {formatEGP(swapped)}</dd></div>}
             {order.returns.length > 0 && order.total !== null && <div className="grand"><dt>بعد المرتجع</dt><dd>{formatEGP(Math.max(0, order.total - back + swapped))}</dd></div>}

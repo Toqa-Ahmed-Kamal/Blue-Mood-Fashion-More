@@ -1297,6 +1297,22 @@ h1, h2, h3 { font-family: var(--font-display); }
 .admin-order .status.confirmed { background: #e2f5ea; color: #157a3e; }
 .admin-order .status.cancelled { background: #f6e1e4; color: var(--danger); }
 .admin-order-source { font-size: .82rem; color: var(--muted); }
+/* Fold: each card's arrow, the fold-all button, and the small card (customer, phone, pieces, total). */
+.orders-head-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.orders-fold-all { display: inline-flex; align-items: center; gap: 6px; }
+.admin-order-fold { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--navy); cursor: pointer; flex: none; }
+.admin-order-fold:hover { background: var(--brand-soft); }
+.admin-order.admin-order-folded { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; }
+.admin-order-folded-body { min-width: 0; display: grid; gap: 4px; }
+.admin-order-folded-who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.admin-order-folded-who a { color: var(--navy); font-weight: 600; }
+.admin-order-folded-who .mono { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; }
+.admin-order-folded-items { margin: 0; font-size: .84rem; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.admin-order-folded-total { white-space: nowrap; font-size: .95rem; }
+@media (max-width: 560px) {
+  .admin-order.admin-order-folded { grid-template-columns: auto minmax(0, 1fr); }
+  .admin-order-folded-total { grid-column: 2; }
+}
 .admin-order-source .dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; margin-inline-end: 6px; vertical-align: middle; }
 .admin-order-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; }
 .admin-order-customer, .admin-order-items { min-width: 0; }

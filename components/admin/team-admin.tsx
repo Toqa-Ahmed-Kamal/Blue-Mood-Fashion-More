@@ -25,8 +25,14 @@ function useAdminApi() {
   }, [router]);
 }
 
-/** The team account ("ادمن اكونت", password: owner only), what it sent for approval, and all bundles. */
-export function TeamAdminTab({ onPendingChange, owner = true }: { onPendingChange?: (count: number) => void; owner?: boolean }) {
+/** The team section, split into pages (one sidebar item each): the bundles, what the team sent for approval, the team account. */
+export const TEAM_PARTS = ["team-bundles", "team-approvals", "team-account"] as const;
+export type TeamPart = (typeof TEAM_PARTS)[number];
+/** What waits for the owner's yes: products the team sent, and bundles not live yet. */
+export type TeamPending = { products: number; bundles: number };
+
+/** The team account ("ادمن اكونت", password: owner only), what it sent for approval, and all bundles; `part` picks the page. */
+export function TeamAdminTab({ onPendingChange, owner = true, part = "team-bundles" }: { onPendingChange?: (pending: TeamPending) => void; owner?: boolean; part?: TeamPart }) {
   const api = useAdminApi();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [products, setProducts] = useState<PendingProduct[]>([]);
@@ -46,7 +52,7 @@ export function TeamAdminTab({ onPendingChange, owner = true }: { onPendingChang
       setEnabled(team.enabled);
       setProducts(approvals.products);
       setBundles(approvals.bundles);
-      onPendingChange?.(approvals.products.length + approvals.bundles.filter((bundle: BundleRow) => bundle.status === "pending").length);
+      onPendingChange?.({ products: approvals.products.length, bundles: approvals.bundles.filter((bundle: BundleRow) => bundle.status === "pending").length });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "مقدرناش نجيب البيانات.");
     } finally {
@@ -91,13 +97,13 @@ export function TeamAdminTab({ onPendingChange, owner = true }: { onPendingChang
   return (
     <section className="admin-panel team-admin" aria-labelledby="team-admin-title">
       <div className="admin-panel-head">
-        <h2 id="team-admin-title">الفريق والعروض</h2>
+        <h2 id="team-admin-title">{part === "team-account" ? "ادمن اكونت" : part === "team-approvals" ? `منتجات مستنية موافقتك (${products.length})` : `العروض (${bundles.length})`}</h2>
         <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} className={loading ? "spin" : undefined} /></button>
       </div>
       {error && <p className="admin-error" role="alert">{error}</p>}
       {note && <p className="admin-ok" role="status">{note}</p>}
 
-      {owner && <div className="team-card">
+      {part === "team-account" && owner && <div className="team-card">
         <h3><KeyRound size={17} aria-hidden="true" /> ادمن اكونت</h3>
         <p className="admin-muted small">حساب تاني يدخل من لينك لوحده. يقدر يضيف منتجات (صورة، اسم، وصف، سعر، مقاس) ويعمل عروض، ويعدّل ويمسح اللي هو ضافه بس. مش بيشوف الأوردرات ولا الفلوس ولا العميلات، وكل اللي بيضيفه بيستناكي توافقي عليه هنا قبل ما يظهر على الموقع.</p>
         <p>الحالة: <strong>{enabled === null ? "…" : enabled ? "شغال" : "مقفول"}</strong></p>
@@ -116,7 +122,7 @@ export function TeamAdminTab({ onPendingChange, owner = true }: { onPendingChang
         <p className="admin-muted small">تغيير الباسورد بيطلّعه من الحساب فورًا، ولازم يدخل بالباسورد الجديد.</p>
       </div>}
 
-      <h3 className="team-admin-sub">منتجات مستنية موافقتك ({products.length})</h3>
+      {part === "team-approvals" && <>
       {products.length === 0 ? <p className="admin-muted">مفيش حاجة مستنياكي.</p> : (
         <ul className="team-list">
           {products.map((product) => (
@@ -137,9 +143,11 @@ export function TeamAdminTab({ onPendingChange, owner = true }: { onPendingChang
         </ul>
       )}
       <p className="admin-muted small">بعد الموافقة، المنتج بيظهر في المنتجات والأسعار وتقدري تحطي سعر المصنع بتاعه من هناك.</p>
+      </>}
 
-      <h3 className="team-admin-sub">العروض ({bundles.length})</h3>
-      {bundles.length === 0 ? <p className="admin-muted">لسه مفيش عروض. اعملي واحد من &quot;افتحيه (اعملي عروض)&quot;.</p> : (
+      {part === "team-bundles" && <>
+      {owner && <p className="team-link"><a className="admin-chip" href="/team" target="_blank" rel="noreferrer"><ExternalLink size={14} /> اعملي عرض جديد</a></p>}
+      {bundles.length === 0 ? <p className="admin-muted">لسه مفيش عروض.{owner ? " اعملي واحد من \"اعملي عرض جديد\"." : ""}</p> : (
         <ul className="team-list">
           {bundles.map((bundle) => (
             <li key={bundle.id} className="team-item">
@@ -162,6 +170,7 @@ export function TeamAdminTab({ onPendingChange, owner = true }: { onPendingChang
           ))}
         </ul>
       )}
+      </>}
     </section>
   );
 }
