@@ -693,7 +693,7 @@ function UnifiedOrderCard({ order, busy, showMoney, onRefuse, onTrips, onStatus,
           {order.deposit && <span className="admin-deposit"><BadgeCheck size={14} aria-hidden="true" /> ديبوزيت {formatEGP(order.deposit.amount)}</span>}
           {handed ? <span className="admin-courier handed" title={cairoTime(order.courier?.handedAt ?? "")}><Truck size={14} aria-hidden="true" /> راح لشركة الشحن</span>
             : <>
-              {packed && <span className="admin-courier packed" title={cairoTime(order.courier?.packedAt ?? "")}><Package size={14} aria-hidden="true" /> اتجهز للشحن</span>}
+              {packed && (order.status === "submitted" || order.status === "confirmed") && <span className="admin-courier packed" title={cairoTime(order.courier?.packedAt ?? "")}><Package size={14} aria-hidden="true" /> اتجهز للشحن</span>}
               {notified && <span className="admin-courier" title={cairoTime(order.courier?.notifiedAt ?? "")}><Send size={14} aria-hidden="true" /> اتبلغت شركة الشحن</span>}
             </>}
           {order.returns.length > 0 && <span className="admin-courier returned"><Undo2 size={14} aria-hidden="true" /> مرتجع جزئي</span>}

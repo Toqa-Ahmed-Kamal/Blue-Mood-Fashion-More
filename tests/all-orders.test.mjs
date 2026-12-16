@@ -264,6 +264,25 @@ test("filters together: several statuses, each step has / has not, dates and off
   assert.deepEqual(countValues(["a", "", "b", "a"]), [{ value: "a", count: 2 }, { value: "b", count: 1 }]);
 });
 
+test("'packed' = packed and still here: delivered, cancelled, returned/refused or handed-over orders drop out", async () => {
+  const { matchesChoice, ORDER_FACTS } = await import("../lib/all-orders.ts");
+  const packedAt = "2026-12-10T10:00:00Z";
+  const orders = [
+    { id: 1, status: "confirmed", deposit: null, courier: { packedAt } },
+    { id: 2, status: "submitted", deposit: null, courier: { packedAt } },
+    { id: 3, status: "delivered", deposit: null, courier: { packedAt } },
+    { id: 4, status: "cancelled", deposit: null, courier: { packedAt } },
+    { id: 5, status: "returned", deposit: null, courier: { packedAt }, refusal: { whole: true } },
+    { id: 6, status: "confirmed", deposit: null, courier: { packedAt, handedAt: "2026-12-11T10:00:00Z" } },
+    { id: 7, status: "confirmed", deposit: null, courier: null },
+    { id: 8, status: "delivered", deposit: null, courier: null },
+  ];
+  const ids = (facts) => orders.filter((order) => matchesChoice(order, [], facts)).map((order) => order.id);
+  assert.deepEqual(ids({ packed: true }), [1, 2], "only the packed ones still here");
+  assert.deepEqual(ids({ packed: false }), [7], "not packed yet = open orders nobody packed");
+  assert.equal(ORDER_FACTS.find((item) => item.id === "packed").yes, "اتجهز للشحن ولسه عندي");
+});
+
 test("shipping company filter: any, one company (spaces and letter case aside), or orders with no company yet", () => {
   const box = (company) => ({ shipment: company === null ? null : { company, tracking: "", charges: [], collected: null, collectedAt: null } });
   const bosta = box("Bosta  Express"), jt = box("J&T"), blank = box(""), none = box(null);

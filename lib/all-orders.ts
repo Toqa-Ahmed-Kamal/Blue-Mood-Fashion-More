@@ -419,7 +419,7 @@ export const STATUS_CHOICES: { id: OrderStatus; label: string }[] = [
 export const ORDER_FACTS = [
   { id: "awaiting-reply", yes: "كلمت العميل ومستني رده", no: "مش مستني رد العميل" },
   { id: "deposit", yes: "دفع ديبوزيت", no: "من غير ديبوزيت" },
-  { id: "packed", yes: "اتجهز للشحن", no: "لسه ما اتجهزش" },
+  { id: "packed", yes: "اتجهز للشحن ولسه عندي", no: "لسه ما اتجهزش" },
   { id: "notified", yes: "اتبلغت شركة الشحن", no: "لسه ما اتبلغتش شركة الشحن" },
   { id: "handed", yes: "راح لشركة الشحن", no: "لسه مراحش لشركة الشحن" },
   { id: "returns", yes: "فيه قطع رجعت", no: "مفيش قطع رجعت" },
@@ -428,14 +428,18 @@ export const ORDER_FACTS = [
 export type OrderFact = (typeof ORDER_FACTS)[number]["id"];
 export type FactChoice = Partial<Record<OrderFact, boolean>>;
 
-type FactOrder = Pick<UnifiedOrder, "deposit" | "courier"> & { awaitingReplyAt?: string | null; returns?: PieceReturn[] };
+type FactOrder = Pick<UnifiedOrder, "deposit" | "courier"> & { awaitingReplyAt?: string | null; returns?: PieceReturn[]; status?: OrderStatus };
+
+/** Still open: waiting for confirmation or confirmed (not delivered, returned/refused or cancelled). */
+const isOpen = (order: FactOrder) => order.status === undefined || order.status === "submitted" || order.status === "confirmed";
 
 export function hasFact(order: FactOrder, fact: OrderFact) {
+  // Packed = packed and still here: no company took it, and it is not delivered, returned/refused or cancelled.
+  if (fact === "packed") return Boolean(order.courier?.packedAt) && !order.courier?.handedAt && isOpen(order);
   if (fact === "deposit") return order.deposit !== null;
   if (fact === "awaiting-reply") return Boolean(order.awaitingReplyAt);
   if (fact === "returns") return Boolean(order.returns?.length);
   if (fact === "return-open") return Boolean(order.returns?.some((item) => item.state !== "in_stock"));
-  if (fact === "packed") return Boolean(order.courier?.packedAt);
   if (fact === "notified") return Boolean(order.courier?.notifiedAt);
   return Boolean(order.courier?.handedAt);
 }
@@ -443,7 +447,12 @@ export function hasFact(order: FactOrder, fact: OrderFact) {
 /** Ticked statuses (any of them) and every chosen step (has / has not) together. */
 export function matchesChoice(order: FactOrder & Pick<UnifiedOrder, "status">, statuses: readonly OrderStatus[], facts: FactChoice) {
   if (statuses.length > 0 && !statuses.includes(order.status)) return false;
-  return (Object.entries(facts) as [OrderFact, boolean | undefined][]).every(([fact, wanted]) => wanted === undefined || hasFact(order, fact) === wanted);
+  return (Object.entries(facts) as [OrderFact, boolean | undefined][]).every(([fact, wanted]) => {
+    if (wanted === undefined) return true;
+    // "Not packed yet" = an open order nobody packed: a closed or handed-over order is not waiting to be packed.
+    if (fact === "packed" && !wanted) return !order.courier?.packedAt && !order.courier?.handedAt && isOpen(order);
+    return hasFact(order, fact) === wanted;
+  });
 }
 
 /** Ready-made combinations (the old one-click filters), set into the choices above. */
