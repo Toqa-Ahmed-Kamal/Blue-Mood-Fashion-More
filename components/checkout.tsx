@@ -23,6 +23,7 @@ import {
 import { UNSERVED_AREA_NOTE, findShippingRate, governorateShippingFee, isValidShippingArea, shippingAreasFor, shippingGovernorates, unservedAreasIn } from "@/lib/shipping-rates";
 import { findProduct, isSoldOut, offerPrice, optionName, priceOf } from "@/lib/site-data";
 import { SiteHeader } from "@/components/store-chrome";
+import { MANUAL_CHANNELS, type ManualChannel } from "@/lib/manual-order";
 
 type CustomerDetails = {
   name: string;
@@ -42,7 +43,7 @@ type OrderApiResponse = {
   error?: { message?: string };
 };
 
-type PlacedOrder = { orderId: string; whatsAppUrl: string | null; total: number | null };
+type PlacedOrder = { orderId: string; whatsAppUrl: string | null; total: number | null; manual?: boolean };
 
 const emptyCustomer: CustomerDetails = {
   name: "",
@@ -83,6 +84,20 @@ export function Checkout() {
   const checkoutTrackedRef = useRef(false);
   const cartKey = JSON.stringify(cart);
   const [soldOutNotice, setSoldOutNotice] = useState("");
+  // "أوردر يدوي": offered only when this browser is signed in to the dashboard (orders section).
+  const [admin, setAdmin] = useState<{ name: string } | null>(null);
+  const [manual, setManual] = useState(true);
+  const [channel, setChannel] = useState<ManualChannel | "">("");
+  const [channelError, setChannelError] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/admin/manual-order", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result: { allowed?: boolean; name?: string } | null) => { if (live && result?.allowed) setAdmin({ name: result.name ?? "" }); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const isManual = Boolean(admin && manual);
 
   // A piece that sold out after it was put in the cart is taken out (the cart drops it on load), and
   // the customer is told which — read from the cart as it was saved, before that cleanup.
@@ -135,6 +150,11 @@ export function Checkout() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isSubmitting || "error" in resolved) return;
+    if (isManual && !channel) {
+      setChannelError(true);
+      event.currentTarget.ownerDocument.getElementById("manual-channel")?.focus();
+      return;
+    }
     if (Object.keys(errors).length > 0) {
       setShowErrors(true);
       const firstInvalid = event.currentTarget.querySelector<HTMLElement>("[aria-invalid='true']");
@@ -143,7 +163,7 @@ export function Checkout() {
     }
 
     const snapshot = { ...customer };
-    const requestBody = { cart, customer: snapshot };
+    const requestBody = { cart, customer: snapshot, ...(isManual ? { manual: { channel } } : {}) };
     const fingerprint = JSON.stringify(requestBody);
     // Reuse the submission ID on retries of the same order so the server keeps the same order number.
     if (!attemptRef.current || attemptRef.current.fingerprint !== fingerprint) {
@@ -189,12 +209,13 @@ export function Checkout() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Journey steps not sent yet travel with the order, so its journey is complete.
-        body: JSON.stringify({ ...requestBody, submissionId: attemptRef.current.submissionId, attribution: readAttribution(), visit: currentVisitIds(), journey: takePendingJourney() }),
+        // A manual order carries none of the admin's own visit data.
+        body: JSON.stringify(isManual ? { ...requestBody, submissionId: attemptRef.current.submissionId } : { ...requestBody, submissionId: attemptRef.current.submissionId, attribution: readAttribution(), visit: currentVisitIds(), journey: takePendingJourney() }),
       });
       const result = await response.json().catch(() => null) as OrderApiResponse | null;
       if (!response.ok || result?.success !== true || !result.order) {
         setSubmitError(result?.error?.message || "معرفناش نسجل الطلب دلوقتي. ابعتيه لنا على واتساب مباشرة، أو جربي تاني.");
-        if (response.status >= 500 || !result) offerDirectWhatsApp();
+        if (!isManual && (response.status >= 500 || !result)) offerDirectWhatsApp();
         return;
       }
 
@@ -208,10 +229,11 @@ export function Checkout() {
       });
 
       // A saved order is a Lead (not yet a sale): Purchase is reserved for orders confirmed with the customer.
-      trackLead(cartSnapshot, order);
+      // A manual order is not one: the ads did not bring it.
+      if (!isManual) trackLead(cartSnapshot, order);
       attemptRef.current = null;
       updateCart(() => emptyCart);
-      setPlaced({ orderId: order.orderId, whatsAppUrl, total: order.total });
+      setPlaced({ orderId: order.orderId, whatsAppUrl, total: order.total, manual: isManual });
       window.scrollTo({ top: 0 });
     } catch {
       setSubmitError("مفيش اتصال بالإنترنت أو السيرفر مش بيرد. جربي تاني، أو ابعتي الطلب على واتساب مباشرة.");
@@ -275,7 +297,25 @@ export function Checkout() {
             )}
 
             <form id="checkout-form" className="checkout-card" onSubmit={submit} noValidate>
-              <h2>بيانات التوصيل</h2>
+              {admin && (
+                <div className={`manual-order${manual ? " on" : ""}`}>
+                  <label className="manual-order-toggle">
+                    <input type="checkbox" checked={manual} onChange={(e) => { setManual(e.target.checked); setSubmitError(""); }} />
+                    <span><strong>أوردر يدوي</strong> — بسجله لعميلة كلمتني{admin.name ? ` (داخلة باسم ${admin.name})` : ""}</span>
+                  </label>
+                  {manual && (
+                    <label className="field manual-order-channel">
+                      <span className="field-label">العميلة كلمتك منين؟</span>
+                      <select id="manual-channel" value={channel} aria-invalid={channelError && !channel} onChange={(e) => { setChannel(e.target.value as ManualChannel | ""); setChannelError(false); }}>
+                        <option value="">اختاري…</option>
+                        {MANUAL_CHANNELS.map((item) => <option key={item} value={item}>{item}</option>)}
+                      </select>
+                      {channelError && !channel ? <span className="field-error">اختاري العميلة كلمتك منين.</span> : <span className="field-hint">الأوردر هيتسجل &quot;أوردر يدوي&quot; ومش هيتحسب على الإعلانات.</span>}
+                    </label>
+                  )}
+                </div>
+              )}
+              <h2>{isManual ? "بيانات العميلة" : "بيانات التوصيل"}</h2>
               <div className="fields">
                 <Field label="الاسم بالكامل" error={fieldError("name")}>
                   <input autoComplete="name" maxLength={120} value={customer.name} onChange={(e) => update("name", e.target.value)} aria-invalid={!!fieldError("name")} />
@@ -349,9 +389,9 @@ export function Checkout() {
                 </a>
               )}
               <button type="submit" form="checkout-form" className="btn btn-primary btn-lg btn-block" disabled={isSubmitting} aria-busy={isSubmitting}>
-                {isSubmitting ? "بنسجل طلبك…" : <>تأكيد الطلب <ArrowLeft size={18} /></>}
+                {isSubmitting ? "بنسجل طلبك…" : <>{isManual ? "سجّلي الأوردر اليدوي" : "تأكيد الطلب"} <ArrowLeft size={18} /></>}
               </button>
-              <p className="trust-note"><ShieldCheck size={16} /> بنسجل الطلب الأول، وبعدها بيفتحلك واتساب برسالة جاهزة تبعتيها.</p>
+              {!isManual && <p className="trust-note"><ShieldCheck size={16} /> بنسجل الطلب الأول، وبعدها بيفتحلك واتساب برسالة جاهزة تبعتيها.</p>}
             </div>
           </aside>
         </div>
@@ -480,6 +520,7 @@ function OrderPlaced({ order }: { order: PlacedOrder }) {
       <SiteHeader />
       <main className="container placed">
         <span className="placed-icon"><Check size={34} strokeWidth={3} /></span>
+        {order.manual ? <ManualPlaced orderId={order.orderId} copied={copied} onCopy={() => void copy()} /> : <>
         <h1>طلبك اتسجل!</h1>
         <p>فاضل خطوة أخيرة: افتحي واتساب ودوسي <strong>إرسال</strong> على الرسالة الجاهزة عشان نأكد معاكي.</p>
 
@@ -500,6 +541,7 @@ function OrderPlaced({ order }: { order: PlacedOrder }) {
         )}
         <p className="fine-print">لو واتساب مفتحش، دوسي على الزرار تاني. الطلب مش هيتسجل مرتين.</p>
         <Link href="/" className="btn btn-outline">رجوع للمتجر</Link>
+        </>}
       </main>
     </div>
   );
@@ -515,4 +557,23 @@ function newSubmissionId() {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** After a manual order: its number, and the way to the dashboard (no WhatsApp message to send). */
+function ManualPlaced({ orderId, copied, onCopy }: { orderId: string; copied: boolean; onCopy: () => void }) {
+  return (
+    <>
+      <h1>الأوردر اليدوي اتسجل</h1>
+      <p>هتلاقيه في &quot;كل الأوردرات&quot; مستني تأكيد، ومكتوب عليه &quot;أوردر يدوي&quot;.</p>
+      <div className="order-number">
+        <span>رقم الطلب</span>
+        <strong dir="ltr">{orderId}</strong>
+        <button type="button" className="icon-text-btn" onClick={onCopy}>
+          {copied ? <><Check size={15} /> اتنسخ</> : <><Copy size={15} /> نسخ</>}
+        </button>
+      </div>
+      <a href="/admin" className="btn btn-primary btn-lg">افتحي الداشبورد <ArrowLeft size={18} /></a>
+      <Link href="/" className="btn btn-outline">أوردر يدوي تاني</Link>
+    </>
+  );
 }

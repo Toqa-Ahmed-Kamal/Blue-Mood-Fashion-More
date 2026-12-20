@@ -9,7 +9,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { CANCEL_REASONS, type OrderStatus } from "@/lib/analytics-report";
+import type { OrderStatus } from "@/lib/analytics-report";
+import { useCancelReasons } from "@/components/admin/use-cancel-reasons";
 import { ORDER_FILTERS, filterCounts, type UnifiedOrder } from "@/lib/all-orders";
 import type { FinanceReport } from "@/lib/finance";
 import { formatEGP } from "@/lib/format";
@@ -117,6 +118,7 @@ export function ChartsTab() {
     void load();
   }, [load]);
 
+  const cancelReasons = useCancelReasons().all;
   const view = useMemo(() => {
     if (!data) return null;
     const orders = data.orders.filter((order) => !order.archived && (!source || order.source === source) && (!from || cairoDay(new Date(order.createdAt)) >= from));
@@ -170,7 +172,7 @@ export function ChartsTab() {
     const statusCounts = filterCounts(orders);
     const cancelled = orders.filter((order) => order.status === "cancelled");
     const reasons = [
-      ...CANCEL_REASONS.map((reason) => ({ name: reason.label, value: cancelled.filter((order) => order.cancelReason === reason.id).length })),
+      ...cancelReasons.map((reason) => ({ name: reason.label, value: cancelled.filter((order) => order.cancelReason === reason.id).length })).filter((row) => row.value > 0 || !cancelReasons.find((reason) => reason.label === row.name)?.removed),
       { name: "من غير سبب", value: cancelled.filter((order) => !order.cancelReason).length },
     ];
 
@@ -222,7 +224,7 @@ export function ChartsTab() {
       hasStock: data.stock !== null,
       hasFinance: data.finance !== null,
     };
-  }, [data, source, from, to]);
+  }, [data, source, from, to, cancelReasons]);
 
   return (
     <section className="admin-charts" aria-label="الرسوم البيانية">

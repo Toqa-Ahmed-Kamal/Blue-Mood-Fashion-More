@@ -2,6 +2,7 @@
 //
 // Each order appears once. A site order is taken from the site (its status, deposit and totals);
 // when its customer details were never stored, the matching Telegram message fills them in.
+import { MANUAL_SOURCE, MANUAL_SOURCE_LABEL } from "./manual-order.ts";
 import { canAwaitReply, type AnalyticsOrder, type CancelReason, type Courier, type Deposit, type OrderStatus } from "./analytics-report.ts";
 import type { OrderMoney } from "./finance.ts";
 import { SHIPPING_SYSTEM_NOTES, type OldOrder } from "./old-orders.ts";
@@ -207,7 +208,7 @@ export function mergeAllOrders(live: { order: AnalyticsOrder; details: OrderDeta
       shippingCost: order.shippingCost,
       total: order.total,
       value: Math.max(0, (order.confirmedValue ?? order.total ?? order.subtotal) - netReturned(order.returns)),
-      origin: [order.source, order.campaign].filter(Boolean).join(" · "),
+      origin: order.source === MANUAL_SOURCE ? [MANUAL_SOURCE_LABEL, order.campaign, order.placedBy].filter(Boolean).join(" · ") : [order.source, order.campaign].filter(Boolean).join(" · "),
       trafficSource: order.source ?? "",
       campaign: order.campaign ?? "",
       returns: order.returns ?? [],

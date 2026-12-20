@@ -1,6 +1,7 @@
 import { isSameOrigin } from "@/lib/admin-auth";
 import { dashboardDenied, requireDashboardAccess } from "@/lib/admin-users";
 import { parseAwaitingReply, parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
+import { loadCancelReasons } from "@/lib/cancel-reasons-store";
 import { editSiteOrder, isOrderStatus, loadOrderDetails, setOrderAwaitingReply, setOrderCancelReason, setOrderCourier, setOrderDeposit, setOrderReturns, setOrderShipment, setOrderStatus } from "@/lib/analytics-store";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
 import { sanitizeOrderEdit } from "@/lib/order-edit";
@@ -120,9 +121,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ order
   }
   // Cancel reason only (cancelled orders): { cancelReason: id | null }.
   if (body.cancelReason !== undefined && body.status === undefined) {
-    const reason = parseCancelReason(body.cancelReason);
-    if (reason === undefined) return json(400, { success: false, error: { code: "INVALID_REASON", message: "اختاري سبب من القايمة." } });
     try {
+      const reason = parseCancelReason(body.cancelReason, await loadCancelReasons(storeOf(request)));
+      if (reason === undefined) return json(400, { success: false, error: { code: "INVALID_REASON", message: "اختاري سبب من القايمة." } });
       const order = await setOrderCancelReason(storeOf(request), orderId, reason);
       if (order === "not_cancelled") return json(409, { success: false, error: { code: "NOT_CANCELLED", message: "سبب الإلغاء بيتحدد للأوردر الملغي بس." } });
       if (!order) return json(404, { success: false, error: { code: "NOT_FOUND", message: "الطلب مش موجود." } });

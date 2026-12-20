@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckSquare, Download, ImageOff, RefreshCw, Square, X } from "lucide-react";
 
-import { CANCEL_REASONS, type OrderStatus } from "@/lib/analytics-report";
+import type { CancelReasonItem, OrderStatus } from "@/lib/analytics-report";
+import { useCancelReasons } from "@/components/admin/use-cancel-reasons";
 import { ORDER_FILTERS, isOrderFilter, matchesFilter, type OrderFilter } from "@/lib/all-orders";
 import type { PickerOrder, ProductSummary, QuantitySummary } from "@/lib/quantity-summary";
 import { categoryInfo } from "@/lib/site-data";
@@ -20,9 +21,9 @@ type ViewId = (typeof VIEWS)[number]["id"];
 const ALL_STATUSES: readonly OrderStatus[] = ["submitted", "confirmed", "delivered", "cancelled", "returned"];
 
 /** Order filters (same as "كل الأوردرات"), plus cancelled by reason. Value: "filter" or "cancelled:reason". */
-const ORDER_CHOICES = [
+const orderChoices = (reasons: readonly CancelReasonItem[]) => [
   ...ORDER_FILTERS.filter((item) => item.id !== "all").map((item) => ({ value: item.id, label: item.label })),
-  ...CANCEL_REASONS.map((reason) => ({ value: `cancelled:${reason.id}`, label: `اتلغى · ${reason.label}` })),
+  ...reasons.map((reason) => ({ value: `cancelled:${reason.id}`, label: `اتلغى · ${reason.label}${reason.removed ? " (اتمسح)" : ""}` })),
   { value: "cancelled:none", label: "اتلغى · من غير سبب" },
 ];
 
@@ -40,6 +41,7 @@ const PICKER_PAGE = 150;
 
 export function QuantitySummaryTab() {
   const router = useRouter();
+  const ORDER_CHOICES = orderChoices(useCancelReasons().all);
   const [data, setData] = useState<Response | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);

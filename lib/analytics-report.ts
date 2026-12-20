@@ -21,7 +21,10 @@ export function isSaleStatus(status: string) {
 export type Deposit = { amount: number; at: string };
 
 /** Why an order was cancelled (chosen from the admin's list; only on cancelled orders). */
-export const CANCEL_REASONS = [
+export type CancelReasonItem = { id: string; label: string; /** Taken off the list: still named on the orders that have it. */ removed?: boolean };
+
+/** The list before the admin changes it (the dashboard keeps its own copy once she does; see cancel-reasons-store.ts). */
+export const DEFAULT_CANCEL_REASONS: readonly CancelReasonItem[] = [
   { id: "no-answer", label: "العميل مأكدش ومش بيرد" },
   { id: "changed-mind", label: "العميل رجع في كلامه" },
   { id: "duplicate", label: "الأوردر متكرر" },
@@ -31,17 +34,27 @@ export const CANCEL_REASONS = [
   { id: "out-of-stock", label: "منتج مش موجود" },
   { id: "changing-products", label: "العميل هيغير المنتجات" },
   { id: "low-profit", label: "مكسبه أقل من 50 ج" },
-] as const;
-export type CancelReason = (typeof CANCEL_REASONS)[number]["id"];
+];
+/** @deprecated the default list only; read the admin's list with loadCancelReasons / useCancelReasons. */
+export const CANCEL_REASONS = DEFAULT_CANCEL_REASONS;
+export type CancelReason = string;
 
+const REASON_ID = /^[a-z0-9-]{1,40}$/;
+
+/** A well-formed reason id (whether it is on the list is checked by parseCancelReason). */
 export function isCancelReason(value: unknown): value is CancelReason {
-  return CANCEL_REASONS.some((reason) => reason.id === value);
+  return typeof value === "string" && REASON_ID.test(value);
 }
 
-/** { cancelReason: id | null } from the admin: the reason, null to clear it, undefined when invalid. */
-export function parseCancelReason(value: unknown): CancelReason | null | undefined {
+/** { cancelReason: id | null } from the admin: a reason on the list (not removed), null to clear it, undefined when invalid. */
+export function parseCancelReason(value: unknown, reasons: readonly CancelReasonItem[] = DEFAULT_CANCEL_REASONS): CancelReason | null | undefined {
   if (value === null || value === "") return null;
-  return isCancelReason(value) ? value : undefined;
+  return isCancelReason(value) && reasons.some((reason) => reason.id === value && !reason.removed) ? value : undefined;
+}
+
+/** The reason's name, removed ones included ("" when unknown). */
+export function cancelReasonLabel(reasons: readonly CancelReasonItem[], id: string | null | undefined) {
+  return (id && reasons.find((reason) => reason.id === id)?.label) || "";
 }
 
 /** Shipping steps (set from the admin): the parcel is packed and ready, the company was told, then it was handed to them. */
@@ -152,6 +165,8 @@ export type AnalyticsOrder = {
   awaitingReplyAt?: string;
   /** Why it was cancelled (cancelled orders only). */
   cancelReason?: CancelReason;
+  /** A manual order ("أوردر يدوي"): who placed it from the site. */
+  placedBy?: string;
   /** Went to the customer and she refused it (see order-refusal.ts). */
   refusal?: Refusal;
   /** Last time the admin edited the order (pieces, customer, shipping). */

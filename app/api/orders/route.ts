@@ -25,6 +25,8 @@ import {
   sendTelegramMessage,
 } from "@/lib/telegram";
 import { ensureCustomProducts } from "@/lib/custom-products-store";
+import { requireDashboardAccess } from "@/lib/admin-users";
+import { MANUAL_SOURCE, manualOrderNote, readManualOrder } from "@/lib/manual-order";
 import { offersName } from "@/lib/site-data";
 import { storeIdFromRequest } from "@/lib/platform/store-header";
 import { isBm, type StoreId } from "@/lib/store-keys";
@@ -171,6 +173,16 @@ export async function POST(request: Request) {
     return errorResponse(400, "INVALID_SUBMISSION_ID", "تعذر إنشاء مرجع آمن للطلب. أعيدي المحاولة.");
   }
 
+  // "أوردر يدوي": only someone signed in to the dashboard with the orders section may place one.
+  const manual = readManualOrder(body.manual);
+  if (manual === undefined) return errorResponse(400, "INVALID_MANUAL_ORDER", "اختاري العميلة كلمتك منين.");
+  let placedBy = "";
+  if (manual) {
+    const access = await requireDashboardAccess(request, ["orders"]);
+    if (access instanceof Response) return errorResponse(403, "MANUAL_ORDER_FORBIDDEN", "الأوردر اليدوي محتاج تكوني داخلة على الداشبورد بصلاحية الأوردرات. ادخلي من /admin وجربي تاني.");
+    placedBy = access.name;
+  }
+
   // Products added from the admin must be known before the cart is priced.
   await ensureCustomProducts(storeId);
   const cartResult = resolveCart(body.cart);
@@ -229,7 +241,7 @@ export async function POST(request: Request) {
     : shippingCost === null
     ? "تكلفة الشحن غير مؤكدة؛ يجب تأكيدها قبل التنفيذ."
     : "سعر الشحن مبدئي وقابل للتعديل. الإجمالي تقديري.";
-  const notes = [customer.notes, shippingNote].filter(Boolean).join("\n");
+  const notes = [manual ? manualOrderNote(manual.channel, placedBy) : "", customer.notes, shippingNote].filter(Boolean).join("\n");
 
   const order: OrderRecord = {
     orderId,
@@ -249,7 +261,8 @@ export async function POST(request: Request) {
     total: totals.total,
     notes,
     // Optional and best-effort: a missing or malformed value never blocks the order.
-    attribution: sanitizeAttribution(body.attribution),
+    // A manual order carries none: the admin's own visits are not the customer's.
+    attribution: manual ? undefined : sanitizeAttribution(body.attribution),
   };
 
   try {
@@ -267,7 +280,7 @@ export async function POST(request: Request) {
   // Dashboard copy, saved only after Telegram accepted the order and after the customer got her answer.
   // Best-effort: a Redis problem is logged and never affects the order.
   // Customer details are stored only encrypted; without ORDER_DATA_KEY they are not stored at all.
-  const visit = readVisitIds(body.visit);
+  const visit: OrderVisitIds = manual ? { sessionId: null, visitorId: null } : readVisitIds(body.visit);
   // Last journey steps the browser had not sent yet (e.g. a piece removed right before ordering).
   const pendingJourney = visit.sessionId && visit.visitorId ? sanitizeJourneyBatches(body.journey) : [];
   const ipHash = pendingJourney.length > 0 ? hashIp(clientIp(request)) : "";
@@ -284,7 +297,8 @@ export async function POST(request: Request) {
     try {
       const sealedDetails = sealOrderDetails(storeId, orderDetailsOf(order));
       if (!sealedDetails) console.warn("[analytics] ORDER_DATA_KEY missing or invalid: customer details not stored for the dashboard", { orderId });
-      await saveOrder(storeId, toAnalyticsOrder(order, order.attribution ?? null), { sealedDetails, visit });
+      const stored = toAnalyticsOrder(order, order.attribution ?? null);
+      await saveOrder(storeId, manual ? { ...stored, source: MANUAL_SOURCE, sourceType: "Direct", campaign: manual.channel, adContent: "", landingPage: "", placedBy } : stored, { sealedDetails, visit });
     } catch (error) {
       console.error("[analytics] order not saved to dashboard storage", {
         orderId,

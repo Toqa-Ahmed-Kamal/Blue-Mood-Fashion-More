@@ -12,6 +12,8 @@ export const TRAFFIC_SOURCES = [
   "Google",
   "Referral",
   "Direct",
+  /** Placed by the admin on the site for a customer who reached her elsewhere (lib/manual-order.ts). */
+  "Manual",
   "Unknown",
 ] as const;
 export type TrafficSource = (typeof TRAFFIC_SOURCES)[number];
@@ -31,6 +33,7 @@ const SOURCE_TYPE: Record<TrafficSource, SourceType> = {
   Google: "Organic",
   Referral: "Organic",
   Direct: "Direct",
+  Manual: "Direct",
   Unknown: "Unknown",
 };
 

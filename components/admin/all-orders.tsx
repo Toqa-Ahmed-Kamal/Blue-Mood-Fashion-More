@@ -12,7 +12,9 @@ import { ReturnsBox, ReturnsDialog } from "@/components/admin/order-returns";
 import { ShipmentBox, ShipmentDialog, TripsDialog, type OrderWindowProps } from "@/components/admin/order-shipment";
 import { WhatsAppLink, WhatsAppMenu } from "@/components/admin/whatsapp-link";
 import { MARGIN_PRESETS, NET_PROFIT_PRESETS, ORDER_FACTS, ORDER_SHORTCUTS, STATUS_CHOICES, areaOptions, countValues, courierCollection, courierText, governorateOptions, matchesChoice, matchesHours, matchesMargin, matchesNetProfit, matchesPlace, matchesReason, matchesSearch, matchesTime, matchesCompany, offerKindOf, withEdit, type FactChoice, type MarginRange, type OrderFact, type ReasonFilter, type UnifiedOrder } from "@/lib/all-orders";
-import { CANCEL_REASONS, isCancelReason, type CancelReason, type CourierStep, type OrderStatus } from "@/lib/analytics-report";
+import { isCancelReason, type CancelReason, type CourierStep, type OrderStatus } from "@/lib/analytics-report";
+import { CancelReasonsDialog } from "@/components/admin/cancel-reasons-dialog";
+import { useCancelReasons } from "@/components/admin/use-cancel-reasons";
 import { confirmationMessage, orderMessage, unavailableMessage, weightMessage, whatsappChatUrl } from "@/lib/customer-whatsapp";
 import { formatEGP } from "@/lib/format";
 import { bmInvoice } from "@/lib/order-invoice-data";
@@ -50,6 +52,7 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
   const [notStatuses, setNotStatuses] = useState<OrderStatus[]>([]);
   const [facts, setFacts] = useState<FactChoice>({});
   const [reason, setReason] = useState<ReasonFilter>("");
+  const cancelReasons = useCancelReasons();
   const [source, setSource] = useState<"" | "site" | "telegram">("");
   const [query, setQuery] = useState("");
   // From / to: a calendar with the time (Cairo). Hours: a time of day on any day (e.g. 8 to 11 at night).
@@ -310,9 +313,12 @@ export function AllOrdersTab({ showMoney = true }: { showMoney?: boolean }) {
             <label className="orders-field"><span>سبب الإلغاء</span>
               <select value={reason} onChange={(event) => { setReason(event.target.value as ReasonFilter); resetPage(); }} aria-label="سبب الإلغاء">
                 <option value="">كل الأسباب</option>
-                {CANCEL_REASONS.map((item) => <option key={item.id} value={item.id}>{item.label} ({scoped.filter((order) => order.status === "cancelled" && matchesReason(order, item.id)).length})</option>)}
+                {cancelReasons.all.map((item) => ({ item, count: scoped.filter((order) => order.status === "cancelled" && matchesReason(order, item.id)).length }))
+                  .filter(({ item, count }) => !item.removed || count > 0 || reason === item.id)
+                  .map(({ item, count }) => <option key={item.id} value={item.id}>{item.label}{item.removed ? " (اتمسح)" : ""} ({count})</option>)}
                 <option value="none">من غير سبب ({scoped.filter((order) => order.status === "cancelled" && matchesReason(order, "none")).length})</option>
               </select>
+              <button type="button" className="orders-link-btn" onClick={actions.openReasons}><Pencil size={13} /> ضيفي أو عدّلي الأسباب</button>
             </label>
           )}
           {showMoney && (
@@ -379,6 +385,7 @@ type OrdersUpdate = (update: (current: UnifiedOrder[] | null) => UnifiedOrder[] 
  * it opens, for any list of orders: "كل الأوردرات" and the order window of "شركات الشحن" share it.
  */
 function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { orders: UnifiedOrder[] | null; setOrders: OrdersUpdate; reload: () => void; setError: (message: string) => void; showMoney: boolean }) {
+  const [reasonsOpen, setReasonsOpen] = useState(false);
   const router = useRouter();
   const [busyId, setBusyId] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -445,9 +452,10 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
     void change(order, { deposit: null });
   }
 
-  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => { setReturnStart(undefined); setReturningId(order.orderId); }} onRefuse={() => setRefusingId(order.orderId)} onTrips={() => setTripsId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onAwaiting={(on) => void change(order, { awaitingReply: on })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onCosts={() => setCostingId(order.orderId)} />;
+  const card = (order: UnifiedOrder) => <UnifiedOrderCard key={order.orderId} order={order} busy={busyId === order.orderId} showMoney={showMoney} onStatus={(status) => void change(order, { status })} onDeposit={() => askDeposit(order)} onRemoveDeposit={() => removeDeposit(order)} onEdit={() => setEditingId(order.orderId)} onReturns={() => { setReturnStart(undefined); setReturningId(order.orderId); }} onRefuse={() => setRefusingId(order.orderId)} onTrips={() => setTripsId(order.orderId)} onShipment={() => setShippingId(order.orderId)} onCourier={(step, done) => void change(order, { courier: { step, done } })} onAwaiting={(on) => void change(order, { awaitingReply: on })} onCancelReason={(cancelReason) => void change(order, { cancelReason })} onManageReasons={() => setReasonsOpen(true)} onCosts={() => setCostingId(order.orderId)} />;
   const dialogs = (
     <>
+      {reasonsOpen && <CancelReasonsDialog onClose={() => setReasonsOpen(false)} />}
       {costing && <FactoryCostDialog order={costing} onClose={() => setCostingId(null)} onSaved={() => { setCostingId(null); reload(); }} />}
       {shippingId && orders?.some((order) => order.orderId === shippingId) && (
         <ShipmentDialog
@@ -520,7 +528,7 @@ function useOrderActions({ orders, setOrders, reload, setError, showMoney }: { o
       )}
     </>
   );
-  return { card, dialogs };
+  return { card, dialogs, openReasons: () => setReasonsOpen(true) };
 }
 
 /** "شركات الشحن": one order in a window in the middle of the screen, the same card as "كل الأوردرات" (every button). */
@@ -660,7 +668,11 @@ function CourierCopyButton({ order }: { order: UnifiedOrder }) {
   );
 }
 
-function UnifiedOrderCard({ order, busy, showMoney, onRefuse, onTrips, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onAwaiting, onCancelReason, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onRefuse: () => void; onTrips: () => void; onCosts?: () => void; onAwaiting: (on: boolean) => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void }) {
+/** The card's reason list: its last choice opens "أسباب الإلغاء" (not a reason id: has "_"). */
+const MANAGE_REASONS = "__manage";
+
+function UnifiedOrderCard({ order, busy, showMoney, onRefuse, onTrips, onStatus, onDeposit, onRemoveDeposit, onEdit, onReturns, onShipment, onCourier, onAwaiting, onCancelReason, onManageReasons, onCosts }: { order: UnifiedOrder; busy: boolean; showMoney: boolean; onRefuse: () => void; onTrips: () => void; onCosts?: () => void; onAwaiting: (on: boolean) => void; onStatus: (status: OrderStatus) => void; onDeposit: () => void; onRemoveDeposit: () => void; onEdit: () => void; onReturns: () => void; onShipment: () => void; onCourier: (step: CourierStep, done: boolean) => void; onCancelReason: (reason: CancelReason | null) => void; onManageReasons: () => void }) {
+  const cancelReasons = useCancelReasons();
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const chat = (text: string) => (order.phone ? whatsappChatUrl(order.phone, text) : null);
   const remaining = order.deposit && order.total !== null ? Math.max(0, order.total - netReturned(order.returns) - order.deposit.amount) : null;
@@ -793,9 +805,11 @@ function UnifiedOrderCard({ order, busy, showMoney, onRefuse, onTrips, onStatus,
         {(sold || order.status === "returned") && <button type="button" disabled={busy} className={order.refusal ? "danger courier-on returned" : "danger"} onClick={onRefuse} title="الأوردر راح للعميلة ورفضت تستلمه (مش إلغاء): السبب، والقطعة لو السبب فيها"><PackageX size={16} /> {order.refusal ? "رفضت الاستلام ✓" : order.status === "returned" ? "سبب رفض الاستلام" : "راح للعميلة ورفضت الاستلام"}</button>}
         {order.status !== "cancelled" && order.status !== "returned" && order.status !== "delivered" && <button type="button" disabled={busy} className="danger" onClick={() => onStatus("cancelled")} title="إلغاء"><XCircle size={16} /> إلغاء</button>}
         {order.status === "cancelled" && (
-          <select className={`admin-cancel-reason${order.cancelReason ? "" : " empty"}`} disabled={busy} value={order.cancelReason ?? ""} onChange={(event) => onCancelReason(isCancelReason(event.target.value) ? event.target.value : null)} aria-label="سبب الإلغاء">
+          <select className={`admin-cancel-reason${order.cancelReason ? "" : " empty"}`} disabled={busy} value={order.cancelReason ?? ""} onChange={(event) => { if (event.target.value === MANAGE_REASONS) return onManageReasons(); onCancelReason(isCancelReason(event.target.value) ? event.target.value : null); }} aria-label="سبب الإلغاء">
             <option value="">اختاري سبب الإلغاء…</option>
-            {CANCEL_REASONS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {cancelReasons.all.filter((item) => !item.removed || item.id === order.cancelReason).map((item) => <option key={item.id} value={item.id}>{item.label}{item.removed ? " (اتمسح)" : ""}</option>)}
+            {order.cancelReason && !cancelReasons.all.some((item) => item.id === order.cancelReason) && <option value={order.cancelReason}>{order.cancelReason}</option>}
+            <option value={MANAGE_REASONS}>＋ ضيفي أو عدّلي الأسباب…</option>
           </select>
         )}
         {shippingOpen && <button type="button" disabled={busy} className={order.awaitingReplyAt ? "courier-on awaiting" : undefined} aria-pressed={Boolean(order.awaitingReplyAt)} onClick={() => onAwaiting(!order.awaitingReplyAt)} title={order.awaitingReplyAt ? `من ${cairoTime(order.awaitingReplyAt)} — دوسي علشان تشيليها` : "كلمتي العميل ومستنية رده. العلامة بتتشال لوحدها لما الحالة تتغير."}><PhoneCall size={15} /> {order.awaitingReplyAt ? "مستني رد العميل ✓" : "كلمت العميل ومستني رده"}</button>}

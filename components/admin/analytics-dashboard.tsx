@@ -56,6 +56,7 @@ const SOURCE_COLORS: Record<TrafficSource, string> = {
   Google: "#e0a019",
   Referral: "#44749c",
   Direct: "#1f3550",
+  Manual: "#8a5a44",
   Unknown: "#b9b3ba",
 };
 

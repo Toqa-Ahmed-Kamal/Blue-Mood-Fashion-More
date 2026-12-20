@@ -1,5 +1,6 @@
 import { isSameOrigin } from "@/lib/admin-auth";
 import { requireDashboardAccess } from "@/lib/admin-users";
+import { loadCancelReasons } from "@/lib/cancel-reasons-store";
 import { applyCourierStep, canAwaitReply, isSaleStatus, parseAwaitingReply, parseCancelReason, parseCourierChange, parseDepositAmount } from "@/lib/analytics-report";
 import { isOrderStatus, withSwapCosts } from "@/lib/analytics-store";
 import { OLD_ORDER_ID_PATTERN, sanitizeOldOrder } from "@/lib/old-orders";
@@ -104,7 +105,7 @@ export async function PATCH(request: Request, context: Context) {
     // Cancel reason: kept through edits while the order stays cancelled; set only by { cancelReason: id | null }.
     let cancelReason = current.cancelReason;
     if (body.cancelReason !== undefined) {
-      const reason = parseCancelReason(body.cancelReason);
+      const reason = parseCancelReason(body.cancelReason, await loadCancelReasons(storeOf(request)));
       if (reason === undefined) return json(400, { success: false, error: { code: "INVALID_REASON", message: "اختاري سبب من القايمة." } });
       if (next.status !== "cancelled") return json(409, { success: false, error: { code: "NOT_CANCELLED", message: "سبب الإلغاء بيتحدد للأوردر الملغي بس." } });
       cancelReason = reason ?? undefined;

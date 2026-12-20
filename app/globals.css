@@ -2650,3 +2650,24 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 /* الأوردرات المحسوبة: the totals row */
 .admin-table tfoot .admin-total-row th, .admin-table tfoot .admin-total-row td { background: var(--paper); border-top: 2px solid var(--line); font-weight: 700; text-align: start; }
 .admin-table tfoot .admin-total-row small { font-weight: 400; }
+
+/* "أسباب الإلغاء": the list the admin edits, and the link that opens it from the filter. */
+.orders-link-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--brand); font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.cancel-reasons-dialog .admin-dialog-body { display: grid; gap: 12px; }
+.cancel-reasons-add, .cancel-reasons-edit { display: flex; gap: 8px; align-items: center; }
+.cancel-reasons-add input, .cancel-reasons-edit input { flex: 1; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+.cancel-reasons-add button { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cancel-reasons-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cancel-reasons-list > li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.cancel-reasons-list > li > span { flex: 1; }
+.cancel-reasons-list > li .cancel-reasons-edit { flex: 1; }
+.cancel-reasons-list .admin-icon-btn { width: 34px; height: 34px; }
+.cancel-reasons-list .admin-icon-btn.danger { color: #b42318; }
+.cancel-reasons-removed summary { cursor: pointer; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
+
+/* Checkout, signed in to the dashboard: "أوردر يدوي" for a customer who reached her elsewhere. */
+.manual-order { display: grid; gap: 10px; margin-bottom: 16px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 14px; background: #fbf7f2; }
+.manual-order.on { border-color: #8a5a44; background: #f8efe7; }
+.manual-order-toggle { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; line-height: 1.6; }
+.manual-order-toggle input { margin-top: 5px; width: 18px; height: 18px; accent-color: #8a5a44; }
+.cancel-reasons-dialog .admin-dialog-head h2 { font-family: inherit; }
