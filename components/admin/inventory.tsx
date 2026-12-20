@@ -33,7 +33,11 @@ function useApi() {
   }, [router]);
 }
 
-export function InventoryTab() {
+/** The stock, split into pages (one sidebar item each): the products and their counts, and the log of moves. */
+export const INVENTORY_PARTS = ["inv-stock", "inv-moves"] as const;
+export type InventoryPart = (typeof INVENTORY_PARTS)[number];
+
+export function InventoryTab({ part = "inv-stock" }: { part?: InventoryPart }) {
   const api = useApi();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
@@ -125,7 +129,7 @@ export function InventoryTab() {
 
   return (
     <>
-      <section className="admin-panel">
+      {part === "inv-stock" && <section className="admin-panel">
         <div className="admin-panel-head">
           <h2>المخزون · Inventory</h2>
           <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} className={loading ? "spin" : undefined} /></button>
@@ -210,11 +214,17 @@ export function InventoryTab() {
             </p>
           </>
         )}
-      </section>
+      </section>}
 
-      {data && (
+      {part === "inv-moves" && (
         <section className="admin-panel">
-          <div className="admin-panel-head"><h2>سجل الحركة</h2></div>
+          <div className="admin-panel-head">
+            <h2>سجل حركة المخزون</h2>
+            <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} className={loading ? "spin" : undefined} /></button>
+          </div>
+          {error && <p className="admin-error" role="alert">{error}</p>}
+          {!data && !error && <p className="admin-muted">جاري التحميل…</p>}
+          {data && <>
           {data.moves.length === 0 ? <p className="admin-muted empty">لسه مفيش حركة. ابدئي بجرد المنتجات.</p> : (
             <div className="admin-table-wrap">
               <table className="admin-table">
@@ -235,6 +245,7 @@ export function InventoryTab() {
             </div>
           )}
           <p className="admin-muted small">البيع مش بيظهر هنا كحركة؛ بيتحسب من الأوردرات المؤكدة والبيع المباشر. لو سجلتي حاجة غلط احذفيها والمخزون يتحسب من غيرها.</p>
+          </>}
         </section>
       )}
 

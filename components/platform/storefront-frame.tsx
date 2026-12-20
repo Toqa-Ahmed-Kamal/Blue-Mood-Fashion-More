@@ -6,6 +6,7 @@ import { shopImagePath } from "@/lib/shop";
 import { whatsappLink } from "@/lib/shop-orders";
 
 import { CartButton } from "./storefront";
+import { StoreTracking } from "./store-tracking";
 
 /** Header (logo, name, cart) and footer (about, contact, policy) around every page of a store's shop. */
 export function StorefrontFrame({ data, children }: { data: Storefront; children: React.ReactNode }) {
@@ -52,6 +53,7 @@ export function StorefrontFrame({ data, children }: { data: Storefront; children
           </details>
         )}
       </footer>
+      {data.features.stats && <StoreTracking pixelId={settings.metaPixelId ?? ""} />}
     </div>
   );
 }

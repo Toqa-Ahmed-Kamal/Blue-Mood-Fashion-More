@@ -201,7 +201,7 @@ test("sold out: by hand, or no stock left", async () => {
 
 test("stock is changed only by the all-or-nothing scripts, and a product save writes it only when asked", () => {
   const source = readFileSync(new URL("../lib/shop-store.ts", import.meta.url), "utf8");
-  assert.match(source, /if left and tonumber\(left\) < tonumber\(ARGV\[i \+ 1\]\) then return ARGV\[i\] end/);
+  assert.match(source, /if left and tonumber\(left\) < tonumber\(ARGV\[i \+ 1\]\) then return \{ ARGV\[i\] \} end/);
   assert.match(source, /if \(setStock\) commands\.push/);
   const route = readFileSync(new URL("../app/api/admin/shop/products/[productId]/route.ts", import.meta.url), "utf8");
   assert.match(route, /setStock: body\.stockChanged === true/);

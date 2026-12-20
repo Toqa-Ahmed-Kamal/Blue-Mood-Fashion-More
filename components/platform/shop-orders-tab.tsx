@@ -7,8 +7,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { OrderEditHistory } from "@/components/order-edit-history";
 import { InvoiceDialog } from "@/components/order-invoice";
 import { money, orderDate, send } from "@/components/platform/shop-admin-common";
+import { ShipmentBadges, ShipmentDialog } from "@/components/platform/shop-couriers";
+import { useStoreFeatures } from "@/components/platform/shop-features-context";
+import type { Shipment } from "@/lib/shipment";
 import type { OrderEditEntry } from "@/lib/order-history";
 import { shopInvoice } from "@/lib/order-invoice-data";
+import { paidShare, type AppliedOffer } from "@/lib/shop-marketing";
 import { CANCEL_REASONS, ORDER_STATUSES, STATUS_LABELS, canAwaitReply, isCancelReason, whatsappLink, type CancelReason, type OrderLine, type ShopCourier, type ShopCustomer, type ShopDeposit, type ShopOrderStatus, type ShopReturn } from "@/lib/shop-orders";
 import { NO_FILTERS, ORDER_FACTS, cancelReasonLabel, collectAmount, courierText, customerList, matchesOrder, orderMessages, returnedAmount, returnedByLine, shopReturnDifference, swapAmount, type OrderFact, type OrderFilters } from "@/lib/shop-order-tools";
 
@@ -28,6 +32,10 @@ export type AdminOrder = {
   courier?: ShopCourier;
   cancelReason?: CancelReason;
   returns?: ShopReturn[];
+  shipment?: Shipment;
+  /** Offers the checkout applied (the discount is on the order, lines keep their prices). */
+  discount?: number;
+  offers?: AppliedOffer[];
   customer: ShopCustomer | null;
   /** What the order looked like before each edit (oldest first). */
   edits?: OrderEditEntry[];
@@ -86,6 +94,7 @@ export function OrdersTab({ onCount, storeName }: { onCount: (count: number) => 
   const [editing, setEditing] = useState<AdminOrder | null>(null);
   const [returning, setReturning] = useState<AdminOrder | null>(null);
   const [depositFor, setDepositFor] = useState<AdminOrder | null>(null);
+  const [shipFor, setShipFor] = useState<AdminOrder | null>(null);
   const [busy, setBusy] = useState(0);
   const [copied, setCopied] = useState(0);
 
@@ -193,6 +202,7 @@ export function OrdersTab({ onCount, storeName }: { onCount: (count: number) => 
               onEdit={() => setEditing(order)}
               onReturns={() => setReturning(order)}
               onDeposit={() => setDepositFor(order)}
+              onShipment={() => setShipFor(order)}
               onCopy={async () => {
                 if (order.customer && (await copyText(courierText(order, order.customer)))) {
                   setCopied(order.number);
@@ -226,6 +236,15 @@ export function OrdersTab({ onCount, storeName }: { onCount: (count: number) => 
           }}
         />
       )}
+      {shipFor && (
+        <ShipmentDialog
+          order={shipFor}
+          onClose={() => setShipFor(null)}
+          onSave={async (shipment) => {
+            if (await patch(shipFor, { shipment })) setShipFor(null);
+          }}
+        />
+      )}
       {depositFor && (
         <DepositDialog
           order={depositFor}
@@ -249,10 +268,12 @@ type CardProps = {
   onEdit: () => void;
   onReturns: () => void;
   onDeposit: () => void;
+  onShipment: () => void;
   onCopy: () => void;
 };
 
-function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, onReturns, onDeposit, onCopy }: CardProps) {
+function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, onReturns, onDeposit, onShipment, onCopy }: CardProps) {
+  const { shipping } = useStoreFeatures();
   const customer = order.customer;
   const open = canAwaitReply(order.status);
   const packed = Boolean(order.courier?.packedAt);
@@ -278,6 +299,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
         {order.deposit && <span className="shop-badge good">عربون {money(order.deposit.amount)}</span>}
         {packed && open && <span className="shop-badge" title={orderDate(order.courier?.packedAt ?? "")}>تم التجهيز للشحن</span>}
         {notified && open && <span className="shop-badge" title={orderDate(order.courier?.notifiedAt ?? "")}>تم إبلاغ شركة الشحن</span>}
+        <ShipmentBadges order={order} />
         {piecesBack > 0 && <span className="shop-badge warn">مرتجع {piecesBack} قطعة</span>}
         {order.status === "cancelled" && order.cancelReason && <span className="shop-badge bad">{cancelReasonLabel(order.cancelReason)}</span>}
       </div>
@@ -333,6 +355,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
       )}
       {order.note && <p className="shop-order-note">ملاحظة داخلية: {order.note}</p>}
       <div className="shop-order-total">
+        {Boolean(order.discount) && <span title={(order.offers ?? []).map((item) => `${item.name}: ${money(item.discount)}`).join(" · ")}>خصم العروض: {money(order.discount ?? 0)}</span>}
         <span>التوصيل: {order.shippingFee === null ? "يُحدد مع العميل" : order.shippingFee === 0 ? "مجاني" : money(order.shippingFee)}</span>
         <strong>الإجمالي: {money(order.total)}</strong>
       </div>
@@ -362,6 +385,7 @@ function OrderCard({ order, storeName, busy, copied, onStatus, onPatch, onEdit, 
             <button type="button" className="platform-secondary" disabled={busy} aria-pressed={notified} onClick={() => onPatch({ courier: { step: "notified", done: !notified } })}>{notified ? "تم إبلاغ الشحن ✓" : "تم إبلاغ شركة الشحن"}</button>
           </>
         )}
+        {shipping && (order.status !== "new" || order.shipment) && <button type="button" className="platform-secondary" disabled={busy} onClick={onShipment}>{order.shipment ? "الشحن ✓" : "شركة الشحن"}</button>}
         <button type="button" className="platform-secondary" onClick={() => setInvoice(true)}>فاتورة</button>
         {customer && order.status !== "cancelled" && <button type="button" className="platform-secondary" disabled={busy} onClick={onCopy}>{copied ? "تم النسخ ✓" : "نسخ بيانات الشحن"}</button>}
         {order.status === "delivered" && <button type="button" className="platform-secondary" disabled={busy} onClick={onReturns}>{piecesBack ? `المرتجع (${piecesBack})` : "مرتجع"}</button>}
@@ -452,13 +476,15 @@ function ReturnsDialog({ order, products, onClose, onSave }: { order: AdminOrder
       return { ...current, [lineKey(line)]: next };
     });
   };
+  // An offer's discount is spread over the order's pieces: a returned piece gives back what was paid for it.
+  const share = paidShare(order);
   const differenceOf = (line: OrderLine) => {
     const draft = drafts[lineKey(line)];
-    const back = countOf(line) * line.price;
+    const back = countOf(line) * line.price * share;
     const price = draft.outcome === "exchange" ? Number(draft.price) || 0 : 0;
     return price - back;
   };
-  const amount = order.lines.reduce((sum, line) => sum + countOf(line) * line.price, 0);
+  const amount = Math.round(order.lines.reduce((sum, line) => sum + countOf(line) * line.price, 0) * share * 100) / 100;
   const swapped = order.lines.reduce((sum, line) => sum + (countOf(line) > 0 && drafts[lineKey(line)].outcome === "exchange" ? Number(drafts[lineKey(line)].price) || 0 : 0), 0);
   const difference = order.lines.reduce((sum, line) => sum + (countOf(line) > 0 ? differenceOf(line) : 0), 0);
   async function submit(event: React.FormEvent) {
@@ -744,7 +770,12 @@ function OrderEditDialog({ order, products, governorates, onClose, onSaved }: { 
             <small className="neutral-muted">لا تظهر للعميل.</small>
           </label>
         </div>
-        <p className="shop-order-total"><span>المنتجات: {money(subtotal)}</span><strong>الإجمالي: {money(subtotal + (Number(fee) || 0))}</strong></p>
+        <p className="shop-order-total">
+          <span>المنتجات: {money(subtotal)}</span>
+          {Boolean(order.discount) && <span>خصم العروض: {money(Math.min(order.discount ?? 0, subtotal))}</span>}
+          <strong>الإجمالي: {money(subtotal - Math.min(order.discount ?? 0, subtotal) + (Number(fee) || 0))}</strong>
+        </p>
+        {Boolean(order.discount) && <small className="neutral-muted">خصم العرض بيفضل زي ما اتحسب وقت الطلب. لو شلتي قطع من العرض، عدّلي الأسعار يدويًا لو محتاجة.</small>}
         {error && <p className="neutral-error" role="alert">{error}</p>}
         <div className="platform-actions">
           <button type="submit" className="neutral-button" disabled={busy}>{busy ? "جارٍ الحفظ…" : "حفظ التعديل"}</button>

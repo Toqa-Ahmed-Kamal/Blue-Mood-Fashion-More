@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import { applyOffers, cartSuggestions, offerProgress, type ShopOffer } from "@/lib/shop-marketing";
 import type { CartLine } from "@/lib/shop-orders";
 import type { ShopProduct } from "@/lib/shop";
+
+import { pixelOnce, pixelTrack } from "./store-tracking";
 
 // Browser parts of a store's shop (stores other than Blue Mood): the cart (kept in this browser, per store
 // address), choosing size / colour, the photo gallery and checkout. Neutral texts.
@@ -77,7 +80,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
   );
 }
 
-export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "sizes" | "colors" | "soldOut" | "stock"> }) {
+export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "sizes" | "colors" | "soldOut" | "stock"> & Partial<Pick<ShopProduct, "name" | "price">> }) {
   const most = Math.min(20, product.stock ?? 20);
   const [, setCart] = useCart();
   const [size, setSize] = useState(product.sizes.length === 1 ? product.sizes[0] : "");
@@ -96,6 +99,7 @@ export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "size
     if (existing) existing.quantity = Math.min(20, existing.quantity + quantity);
     else lines.push({ productId: product.id, size, color, quantity });
     setCart(lines);
+    pixelTrack("AddToCart", { content_ids: [product.id], content_name: product.name, content_type: "product", contents: [{ id: product.id, quantity, item_price: product.price }], value: (product.price ?? 0) * quantity });
     setMessage({ error: false, text: "تمت الإضافة إلى السلة." });
   }
 
@@ -133,7 +137,7 @@ export function AddToCart({ product }: { product: Pick<ShopProduct, "id" | "size
   );
 }
 
-type CheckoutProduct = Pick<ShopProduct, "id" | "name" | "price" | "images" | "sizes" | "colors" | "soldOut" | "stock">;
+type CheckoutProduct = Pick<ShopProduct, "id" | "name" | "price" | "images" | "categoryId" | "sizes" | "colors" | "soldOut" | "stock">;
 type CheckoutSettings = { defaultShippingFee: number | null; shippingFees: Record<string, number>; freeShippingFrom: number | null; whatsapp: string };
 
 function feeFor(settings: CheckoutSettings, governorate: string, subtotal: number) {
@@ -141,13 +145,13 @@ function feeFor(settings: CheckoutSettings, governorate: string, subtotal: numbe
   return settings.shippingFees[governorate] ?? settings.defaultShippingFee;
 }
 
-export function Checkout({ products, settings, governorates }: { products: CheckoutProduct[]; settings: CheckoutSettings; governorates: string[] }) {
+export function Checkout({ products, settings, governorates, offers = [] }: { products: CheckoutProduct[]; settings: CheckoutSettings; governorates: string[]; offers?: ShopOffer[] }) {
   const [cart, setCart] = useCart();
   const byId = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
   const [customer, setCustomer] = useState({ name: "", phone: "", governorate: "", area: "", address: "", notes: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState<{ number: number; total: number; shippingFee: number | null } | null>(null);
+  const [done, setDone] = useState<{ number: number; total: number; discount?: number; shippingFee: number | null } | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     // The cart lives in this browser: shown only after the page is running here.
@@ -158,7 +162,23 @@ export function Checkout({ products, settings, governorates }: { products: Check
   const lines = cart.map((line) => ({ line, product: byId.get(line.productId) }));
   const valid = lines.filter((item): item is { line: CartLine; product: CheckoutProduct } => Boolean(item.product));
   const subtotal = valid.reduce((sum, { line, product }) => sum + product.price * line.quantity, 0);
-  const fee = customer.governorate ? feeFor(settings, customer.governorate, subtotal) : null;
+  // Same rule as the server (lib/shop-marketing.ts): the server's total is the one that counts.
+  const priced = valid.filter(({ product }) => !product.soldOut).map(({ line, product }) => ({ productId: product.id, price: product.price, quantity: line.quantity }));
+  const deal = applyOffers(priced, offers);
+  const toPay = subtotal - deal.discount;
+  const fee = customer.governorate ? feeFor(settings, customer.governorate, toPay) : null;
+  const nearly = offerProgress(priced, offers).filter((entry) => entry.pieces > 0 && entry.missing > 0);
+  const suggested = cartSuggestions(priced, products, offers)
+    .map((id) => byId.get(id))
+    .filter((product): product is CheckoutProduct => Boolean(product));
+  // Pixel: the cart was opened, once per distinct cart in this tab.
+  const cartKey = valid.map(({ line }) => `${line.productId}:${line.quantity}`).join(",");
+  useEffect(() => {
+    if (!ready || !cartKey) return;
+    pixelOnce(`checkout:${cartKey}`, () => pixelTrack("InitiateCheckout", { content_ids: cartKey.split(",").map((item) => item.split(":")[0]), content_type: "product", value: toPay }));
+    // toPay follows the cart: the key is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, cartKey]);
   const set = (name: keyof typeof customer) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setCustomer((current) => ({ ...current, [name]: event.target.value }));
   const change = (index: number, quantity: number) =>
     setCart(cart.flatMap((line, i) => (i !== index ? [line] : quantity <= 0 ? [] : [{ ...line, quantity: Math.min(20, byId.get(line.productId)?.stock ?? 20, quantity) }])));
@@ -169,11 +189,13 @@ export function Checkout({ products, settings, governorates }: { products: Check
     setBusy(true);
     try {
       const response = await fetch("/api/shop/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: valid.map(({ line }) => line), customer }) });
-      const data = (await response.json().catch(() => null)) as { success?: boolean; order?: { number: number; total: number; shippingFee: number | null }; error?: { message?: string } } | null;
+      const data = (await response.json().catch(() => null)) as { success?: boolean; order?: { number: number; total: number; discount?: number; shippingFee: number | null }; error?: { message?: string } } | null;
       if (!response.ok || !data?.success || !data.order) {
         setError(data?.error?.message ?? "تعذر إرسال الطلب. يرجى المحاولة مرة أخرى.");
       } else {
-        setDone(data.order);
+        const order = data.order;
+        pixelOnce(`lead:${order.number}`, () => pixelTrack("Lead", { content_ids: valid.map(({ line }) => line.productId), content_type: "product", num_items: valid.reduce((sum, { line }) => sum + line.quantity, 0), value: order.total }, `order-${order.number}`));
+        setDone(order);
         setCart([]);
       }
     } catch {
@@ -188,6 +210,7 @@ export function Checkout({ products, settings, governorates }: { products: Check
       <section className="sf-card sf-done" role="status">
         <h1>تم استلام الطلب</h1>
         <p>رقم الطلب: <strong>{done.number}</strong></p>
+        {Boolean(done.discount) && <p>خصم العروض: <strong>{money(done.discount ?? 0)}</strong></p>}
         <p>الإجمالي: <strong>{money(done.total)}</strong>{done.shippingFee === null && " + التوصيل (يُحدد عند التأكيد)"}</p>
         <p className="neutral-muted">سيتم التواصل معك لتأكيد الطلب.</p>
         <div className="platform-actions">
@@ -242,10 +265,37 @@ export function Checkout({ products, settings, governorates }: { products: Check
         </ul>
         <dl className="sf-totals">
           <div><dt>المنتجات</dt><dd>{money(subtotal)}</dd></div>
+          {deal.applied.map((item) => (
+            <div key={item.offerId} className="sf-discount"><dt>{item.name}{item.groups > 1 ? ` (×${item.groups})` : ""}</dt><dd>− {money(item.discount)}</dd></div>
+          ))}
           <div><dt>التوصيل</dt><dd>{!customer.governorate ? "حسب المحافظة" : fee === null ? "يُحدد عند التأكيد" : fee === 0 ? "مجاني" : money(fee)}</dd></div>
-          <div className="sf-total"><dt>الإجمالي</dt><dd>{money(subtotal + (fee ?? 0))}</dd></div>
+          <div className="sf-total"><dt>الإجمالي</dt><dd>{money(toPay + (fee ?? 0))}</dd></div>
         </dl>
-        {settings.freeShippingFrom !== null && subtotal < settings.freeShippingFrom && <p className="neutral-muted">توصيل مجاني للطلبات من {money(settings.freeShippingFrom)}.</p>}
+        {nearly.map(({ offer, missing }) => (
+          <p key={offer.id} className="sf-offer-note">ضيفي {missing === 1 ? "قطعة واحدة" : `${missing} قطع`} كمان{offer.productIds.length ? " من منتجات العرض" : ""} وتاخدي <strong>{offer.name}</strong>.</p>
+        ))}
+        {settings.freeShippingFrom !== null && toPay < settings.freeShippingFrom && <p className="neutral-muted">توصيل مجاني للطلبات من {money(settings.freeShippingFrom)}.</p>}
+        {suggested.length > 0 && (
+          <div className="sf-suggest">
+            <h2>ممكن يعجبك كمان</h2>
+            <ul>
+              {suggested.map((product) => (
+                <li key={product.id}>
+                  <Link href={`/p/${product.id}`}>
+                    {product.images[0] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={imageUrl(product.images[0])} alt="" loading="lazy" />
+                    ) : (
+                      <div className="sf-no-photo" />
+                    )}
+                    <strong>{product.name}</strong>
+                    <span>{money(product.price)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
       <form className="sf-card neutral-form" onSubmit={submit}>
         <h2>بيانات التوصيل</h2>

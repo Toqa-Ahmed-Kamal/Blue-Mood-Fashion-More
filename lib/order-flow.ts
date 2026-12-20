@@ -39,6 +39,18 @@ export function normalizePhoneDigits(value: string) {
     .replace(/\D/g, "");
 }
 
+/**
+ * An Egyptian mobile number as 01xxxxxxxxx (11 digits: 010, 011, 012 or 015), or null.
+ * Accepts Arabic digits, spaces and dashes, and the country code (+20 / 0020 / 20).
+ */
+export function egyptianMobile(value: string) {
+  let digits = normalizePhoneDigits(value);
+  if (digits.startsWith("0020")) digits = digits.slice(4);
+  else if (digits.startsWith("20") && digits.length === 12) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith("1")) digits = `0${digits}`;
+  return /^01[0125]\d{8}$/.test(digits) ? digits : null;
+}
+
 export type OfferRequirements = {
   pajamaCount: number;
   wearableBlanketCount: number;

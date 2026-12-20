@@ -112,6 +112,13 @@ export async function listOrders(storeId: StoreId, limit = 500): Promise<OpenedO
   return orders;
 }
 
+/** How many orders the store has had in all, and since a time (ms). */
+export async function countOrders(storeId: StoreId, since: number) {
+  own(storeId);
+  const [total, recent] = await redisPipeline([["ZCARD", ORDERS(storeId)], ["ZCOUNT", ORDERS(storeId), since, "+inf"]], "read", 5000);
+  return { total: Number(total) || 0, since: Number(recent) || 0 };
+}
+
 /** Orders created between two times (ms), oldest first, without customer details (for the money report). */
 export async function ordersBetween(storeId: StoreId, from: number, to: number): Promise<Omit<ShopOrder, "sealed">[]> {
   own(storeId);
@@ -165,7 +172,7 @@ export type OrderUpdate =
  * Changes an order's status. Cancelling gives its pieces back to stock; leaving "cancelled" takes them again
  * (refused when there are not enough left).
  */
-export async function setOrderStatus(storeId: StoreId, number: number, status: ShopOrderStatus): Promise<OrderUpdate> {
+export async function setOrderStatus(storeId: StoreId, number: number, status: ShopOrderStatus, by = ""): Promise<OrderUpdate> {
   own(storeId);
   const order = await loadOrder(storeId, number);
   if (!order) return { ok: false, reason: "NOT_FOUND" };
@@ -173,10 +180,10 @@ export async function setOrderStatus(storeId: StoreId, number: number, status: S
   if (order.returns?.length && status !== order.status) return { ok: false, reason: "HAS_RETURNS" };
   let stockTaken = piecesTaken(order);
   if (status === "cancelled" && stockTaken) {
-    await giveStock(storeId, stockLines(order.lines));
+    await giveStock(storeId, stockLines(order.lines), { reason: "cancel", ref: String(number), by });
     stockTaken = false;
   } else if (status !== "cancelled" && !stockTaken) {
-    const short = await takeStock(storeId, stockLines(order.lines));
+    const short = await takeStock(storeId, stockLines(order.lines), { reason: "reorder", ref: String(number), by });
     if (short) return { ok: false, reason: "SHORT", productId: short };
     stockTaken = true;
   }
@@ -210,7 +217,7 @@ export async function setAwaitingReply(storeId: StoreId, number: number, on: boo
 export async function updateOrder(
   storeId: StoreId,
   number: number,
-  edit: { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; total: number },
+  edit: { lines: OrderLine[]; customer: ShopCustomer; shippingFee: number | null; note: string; subtotal: number; discount?: number; total: number },
   by = "",
 ): Promise<OrderUpdate | { ok: false; reason: "VAULT" }> {
   own(storeId);
@@ -225,9 +232,10 @@ export async function updateOrder(
   const history = edits.length ? sealRecord(storeId, historyAad(number), edits) : null;
   if (piecesTaken(order) && order.status !== "cancelled") {
     const { take, give } = stockChange(order.lines, edit.lines);
-    const short = await takeStock(storeId, take);
+    const why = { reason: "edit" as const, ref: String(number), by };
+    const short = await takeStock(storeId, take, why);
     if (short) return { ok: false, reason: "SHORT", productId: short };
-    await giveStock(storeId, give);
+    await giveStock(storeId, give, why);
   }
   const updated: ShopOrder = {
     ...order,
@@ -241,6 +249,10 @@ export async function updateOrder(
     ...(history ? { history } : {}),
     updatedAt: new Date().toISOString(),
   };
+  if (edit.discount !== undefined) {
+    if (edit.discount > 0) updated.discount = edit.discount;
+    else delete updated.discount;
+  }
   await redisPipeline(writeOrder(storeId, updated), "write");
   return { ok: true, order: open(storeId, updated) };
 }
@@ -249,16 +261,17 @@ export async function updateOrder(
  * Deposit, shipping steps, cancel reason or pieces given back (lib/shop-order-tools.ts). Given-back pieces go
  * back to stock; taking them off the list takes them from stock again (refused when not enough are left).
  */
-export async function changeOrder(storeId: StoreId, number: number, change: OrderChange, products: readonly ShopProduct[] = []): Promise<OrderUpdate> {
+export async function changeOrder(storeId: StoreId, number: number, change: OrderChange, products: readonly ShopProduct[] = [], by = ""): Promise<OrderUpdate> {
   own(storeId);
   const order = await loadOrder(storeId, number);
   if (!order) return { ok: false, reason: "NOT_FOUND" };
   const applied = applyOrderChange(order, change, new Date(), products);
   if ("error" in applied) return { ok: false, reason: "INVALID", message: applied.error };
   if (piecesTaken(order)) {
-    const short = await takeStock(storeId, applied.take);
+    // Pieces taken again come off the returns list; pieces given back are new returns.
+    const short = await takeStock(storeId, applied.take, { reason: "return-undo", ref: String(number), by });
     if (short) return { ok: false, reason: "SHORT", productId: short };
-    await giveStock(storeId, applied.give);
+    await giveStock(storeId, applied.give, { reason: "return", ref: String(number), by });
   }
   const updated: ShopOrder = { ...applied.order, updatedAt: new Date().toISOString() };
   await redisPipeline(writeOrder(storeId, updated), "write");

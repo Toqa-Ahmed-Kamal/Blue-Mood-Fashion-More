@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AdminAnalyticsPage() {
+export default async function AdminAnalyticsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // Checked here too, not only in proxy.ts.
   // This dashboard shows Blue Mood's catalog: any other store is sent to its own pages by the proxy, and is
   // refused here as well.
@@ -36,9 +36,13 @@ export default async function AdminAnalyticsPage() {
     loadProductEdits(storeId).catch(() => ({})),
   ]);
   const soldOut = [...new Set([...manualOut, ...autoOut])];
+  // Which page of the dashboard to open (?page=…, set when a sidebar item is chosen); checked against
+  // what this person may open in the dashboard itself.
+  const page = (await searchParams).page;
+  const initialPage = typeof page === "string" ? page : undefined;
   return (
     <CatalogSync products={products} soldOut={soldOut} prices={prices} wasPrices={wasPrices} bigSize={bigSize} edits={edits}>
-      <AnalyticsDashboard access={{ owner: access.owner, name: access.name, permissions: access.permissions }} />
+      <AnalyticsDashboard access={{ owner: access.owner, name: access.name, permissions: access.permissions }} initialPage={initialPage} />
     </CatalogSync>
   );
 }

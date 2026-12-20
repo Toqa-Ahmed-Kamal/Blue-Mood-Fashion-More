@@ -74,7 +74,11 @@ function useFinanceApi() {
  * `showMoney` ("الفلوس"): the profit report, expenses, direct sales, pieces taken. `showProducts` ("المنتجات والعروض"):
  * products, prices and the pricing calculator. The API sends no money figures to a user without "الفلوس".
  */
-export function FinanceTab({ showMoney = true, showProducts = true }: { showMoney?: boolean; showProducts?: boolean }) {
+/** The parts of the finance section; each opens as its own page from the sidebar. */
+export const FINANCE_PARTS = ["fin-summary", "fin-orders", "fin-expenses", "fin-direct", "fin-personal", "fin-products", "fin-calculator"] as const;
+export type FinancePart = (typeof FINANCE_PARTS)[number];
+
+export function FinanceTab({ showMoney = true, showProducts = true, part = "fin-summary" }: { showMoney?: boolean; showProducts?: boolean; part?: FinancePart }) {
   const api = useFinanceApi();
   const [preset, setPreset] = useState<string>("all");
   const [range, setRange] = useState({ from: "", to: "" });
@@ -102,27 +106,44 @@ export function FinanceTab({ showMoney = true, showProducts = true }: { showMone
   }, [load]);
 
   const report = data?.report;
+  const refreshButton = <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} className={loading ? "spin" : undefined} /></button>;
+  // The period: chosen on any money page, kept when moving between them.
+  const filters = (
+    <div className="admin-filters">
+      <div className="admin-presets small" role="group" aria-label="الفترة">
+        {PRESETS.map((item) => (
+          <button key={item.id} type="button" className={preset === item.id ? "active" : ""} onClick={() => { setPreset(item.id); setRange(item.range()); }}>{item.label}</button>
+        ))}
+      </div>
+      <label>من <input type="date" value={range.from} max={range.to || undefined} onChange={(event) => { setPreset("custom"); setRange((current) => ({ ...current, from: event.target.value })); }} /></label>
+      <label>لحد <input type="date" value={range.to} min={range.from || undefined} onChange={(event) => { setPreset("custom"); setRange((current) => ({ ...current, to: event.target.value })); }} /></label>
+    </div>
+  );
+  const isSummary = part === "fin-summary";
+  // Pages that follow the period get its bar on top (the products page does not use it).
+  const showRangeBar = showMoney && !isSummary && part !== "fin-products";
   return (
     <>
-      {!showMoney && (error || !data) && (
+      {showRangeBar && (
+        <section className="admin-panel admin-fin-range" aria-label="الفترة">
+          <div className="admin-panel-head">
+            <h2>الفترة</h2>
+            {refreshButton}
+          </div>
+          {filters}
+        </section>
+      )}
+      {!isSummary && (error || !data) && (
         <section className="admin-panel">
           {error ? <p className="admin-error" role="alert">{error}</p> : <p className="admin-muted">جاري التحميل…</p>}
         </section>
       )}
-      {showMoney && <section className="admin-panel" id="fin-summary">
+      {showMoney && isSummary && <section className="admin-panel" id="fin-summary">
         <div className="admin-panel-head">
           <h2>الإدارة المالية · Financial Management</h2>
-          <button type="button" className="admin-icon-btn" onClick={() => void load()} disabled={loading} aria-label="تحديث"><RefreshCw size={16} className={loading ? "spin" : undefined} /></button>
+          {refreshButton}
         </div>
-        <div className="admin-filters">
-          <div className="admin-presets small" role="group" aria-label="الفترة">
-            {PRESETS.map((item) => (
-              <button key={item.id} type="button" className={preset === item.id ? "active" : ""} onClick={() => { setPreset(item.id); setRange(item.range()); }}>{item.label}</button>
-            ))}
-          </div>
-          <label>من <input type="date" value={range.from} max={range.to || undefined} onChange={(event) => { setPreset("custom"); setRange((current) => ({ ...current, from: event.target.value })); }} /></label>
-          <label>لحد <input type="date" value={range.to} min={range.from || undefined} onChange={(event) => { setPreset("custom"); setRange((current) => ({ ...current, to: event.target.value })); }} /></label>
-        </div>
+        {filters}
         {error && <p className="admin-error" role="alert">{error}</p>}
         {data && !data.vaultConfigured && <p className="admin-note">الأوردرات القديمة مش محسوبة لأن ORDER_DATA_KEY مش متضاف.</p>}
         {!data && !error && <p className="admin-muted">جاري الحساب…</p>}
@@ -177,7 +198,7 @@ export function FinanceTab({ showMoney = true, showProducts = true }: { showMone
             {(report.counts.estimatedOrders > 0 || report.counts.missingCostOrders > 0 || report.counts.returnedOrders > 0) && (
               <div className="admin-qty-sources-box">
                 {report.counts.estimatedOrders > 0 && <div><span className="admin-flag warn">تكلفة تقديرية</span> {report.counts.estimatedOrders} أوردر اتأكد قبل ما سعر المصنع يتسجل، فتكلفته محسوبة بسعر المصنع الحالي.</div>}
-                {report.counts.missingCostOrders > 0 && <div><span className="admin-flag warn">تكلفة ناقصة</span> {report.counts.missingCostOrders} أوردر فيه منتج مالوش سعر مصنع لسه؛ القطع دي مش محسوبة في التكلفة. ضيفي سعرها من جدول المنتجات تحت.</div>}
+                {report.counts.missingCostOrders > 0 && <div><span className="admin-flag warn">تكلفة ناقصة</span> {report.counts.missingCostOrders} أوردر فيه منتج مالوش سعر مصنع لسه؛ القطع دي مش محسوبة في التكلفة. ضيفي سعرها من صفحة &quot;المنتجات والأسعار&quot;.</div>}
                 {report.counts.returnedOrders > 0 && <div><span className="admin-flag info">مرتجع</span> {report.counts.returnedOrders} أوردر مرتجع ({money(report.returnedValue)}) مش محسوب في المبيعات ولا التكلفة. شحن المرتجع يتسجل مصروف &quot;شحن المرتجعات&quot;.</div>}
               </div>
             )}
@@ -200,14 +221,14 @@ export function FinanceTab({ showMoney = true, showProducts = true }: { showMone
 
       {data && (
         <>
-          {showProducts && <ProductsPricing products={data.products} factories={data.factories} onSaved={load} />}
-          {showProducts && report && <PricingCalculator key={`${report.range.from}|${report.range.to}|${report.totals.expenses}`} products={data.products} report={report} />}
+          {showProducts && part === "fin-products" && <ProductsPricing products={data.products} factories={data.factories} onSaved={load} />}
+          {showProducts && part === "fin-calculator" && report && <PricingCalculator key={`${report.range.from}|${report.range.to}|${report.totals.expenses}`} products={data.products} report={report} />}
           {showMoney && (
             <>
-              <Expenses expenses={data.expenses} range={range} onChanged={load} />
-              <DirectSales sales={(data.directSales ?? []).filter((sale) => !isPersonalTake(sale))} products={data.products} range={range} onChanged={load} />
-              <PersonalTakes takes={(data.directSales ?? []).filter(isPersonalTake)} products={data.products} range={range} onChanged={load} />
-              {report && <OrdersProfit report={report} />}
+              {part === "fin-expenses" && <Expenses expenses={data.expenses} range={range} onChanged={load} />}
+              {part === "fin-direct" && <DirectSales sales={(data.directSales ?? []).filter((sale) => !isPersonalTake(sale))} products={data.products} range={range} onChanged={load} />}
+              {part === "fin-personal" && <PersonalTakes takes={(data.directSales ?? []).filter(isPersonalTake)} products={data.products} range={range} onChanged={load} />}
+              {part === "fin-orders" && report && <OrdersProfit report={report} />}
             </>
           )}
         </>
@@ -869,7 +890,7 @@ function DirectSales({ sales, products, range, onChanged }: { sales: DirectSale[
           </table>
         </div>
       )}
-      <p className="admin-muted small">المكسب = البيع − سعر المصنع − المصاريف اللي دفعتيها. البيع المباشر داخل في المبيعات وصافي المكسب فوق، لكن مصروفات الإعلانات والشحن بتتقسم على أوردرات الأونلاين بس. سعر المصنع بيتحفظ مع البيعة، فلو اتغير بعدين مكسبها مش بيتغير.</p>
+      <p className="admin-muted small">المكسب = البيع − سعر المصنع − المصاريف اللي دفعتيها. البيع المباشر داخل في المبيعات وصافي المكسب في &quot;ملخص المكسب&quot;، لكن مصروفات الإعلانات والشحن بتتقسم على أوردرات الأونلاين بس. سعر المصنع بيتحفظ مع البيعة، فلو اتغير بعدين مكسبها مش بيتغير.</p>
     </section>
   );
 }
@@ -1337,7 +1358,7 @@ function PricingCalculator({ products, report }: { products: ProductRow[]; repor
         الهامش محسوب على التكلفة الكاملة للقطعة (سعر المصنع + نصيبها من المصروفات)، والسعر المقترح مقرّب لأقرب ٥ ج.م لفوق.
       </p>
       <label className="admin-check"><input type="checkbox" checked={onlyMine} onChange={(event) => setOnlyMine(event.target.checked)} /> اعرضي بس المنتجات اللي هامشها الحالي أقل من {input.profitPercent}%</label>
-      {rows.length === 0 ? <p className="admin-muted empty">{missing > 0 ? "سجّلي سعر المصنع للمنتجات في الجدول اللي فوق علشان الحاسبة تشتغل." : "مفيش منتجات بالاختيار ده."}</p> : (
+      {rows.length === 0 ? <p className="admin-muted empty">{missing > 0 ? 'سجّلي سعر المصنع للمنتجات من صفحة "المنتجات والأسعار" علشان الحاسبة تشتغل.' : "مفيش منتجات بالاختيار ده."}</p> : (
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead><tr><th>المنتج</th><th>سعر المصنع</th><th>نصيبها من المصروفات</th><th>التكلفة الكاملة</th><th>السعر الحالي</th><th>المكسب الحالي في القطعة</th><th>السعر المقترح ({input.profitPercent}%)</th></tr></thead>

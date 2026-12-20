@@ -21,7 +21,11 @@ const monthLabel = (month: string) => `${MONTH_NAMES[Number(month.slice(5, 7)) -
 const TOP = 10;
 
 /** تحليل القطع: pieces out, in and left, and the products that sell most. */
-export function PiecesTab() {
+/** The pieces analysis, split into pages (one sidebar item each); the period choice stays on top of every page. */
+export const PIECES_PARTS = ["pieces-summary", "pieces-top", "pieces-trend", "pieces-still"] as const;
+export type PiecesPart = (typeof PIECES_PARTS)[number];
+
+export function PiecesTab({ part = "pieces-summary" }: { part?: PiecesPart }) {
   const router = useRouter();
   const [preset, setPreset] = useState<string>("all");
   const [range, setRange] = useState({ from: "", to: "" });
@@ -82,7 +86,7 @@ export function PiecesTab() {
         </div>
         {error && <p className="admin-error" role="alert">{error}</p>}
         {!report && !error && <p className="admin-muted">جاري الحساب…</p>}
-        {goods && (
+        {part === "pieces-summary" && goods && (
           <div className="goods-total">
             <div className="goods-total-head">
               <span>إجمالي القطع المتسجلة على السيستم</span>
@@ -103,7 +107,7 @@ export function PiecesTab() {
             <small className="admin-muted">&quot;في المخزن&quot; بيحسب المنتجات اللي عملتيلها جرد بس، فالإجمالي بيبقى صح لما كل البضاعة تكون متسجلة في المخزون. القطع اللي في أوردرات مستنية تأكيد لسه في المخزن.</small>
           </div>
         )}
-        {totals && (
+        {part === "pieces-summary" && totals && (
           <>
             <section className="admin-cards pieces">
               <div className="admin-card good"><span>طلع كام قطعة</span><strong>{count.format(totals.out)} <small>قطعة</small></strong><small>{count.format(totals.sold)} اتباعت{totals.personal ? ` + ${count.format(totals.personal)} ليكي` : ""}</small></div>
@@ -124,7 +128,7 @@ export function PiecesTab() {
         )}
       </section>
 
-      {report && (
+      {part === "pieces-top" && report && (
         <section className="admin-panel" id="pieces-top">
           <div className="admin-panel-head"><h2>أكتر المنتجات مبيعًا</h2></div>
           {sold.length === 0 ? <p className="admin-muted empty">مفيش مبيعات في الفترة دي.</p> : (
@@ -159,7 +163,8 @@ export function PiecesTab() {
         </section>
       )}
 
-      {report && (report.categories.length > 0 || report.months.length > 0) && (
+      {part === "pieces-trend" && report && report.categories.length === 0 && report.months.length === 0 && <section className="admin-panel"><p className="admin-muted empty">مفيش مبيعات في الفترة دي.</p></section>}
+      {part === "pieces-trend" && report && (report.categories.length > 0 || report.months.length > 0) && (
         <div className="pieces-grid">
           {report.categories.length > 0 && (
             <section className="admin-panel" id="pieces-categories">
@@ -184,7 +189,8 @@ export function PiecesTab() {
         </div>
       )}
 
-      {report && report.still.length > 0 && (
+      {part === "pieces-still" && report && report.still.length === 0 && <section className="admin-panel"><p className="admin-muted empty">كل المنتجات اللي في المخزون اتباع منها حاجة في الفترة دي.</p></section>}
+      {part === "pieces-still" && report && report.still.length > 0 && (
         <section className="admin-panel" id="pieces-still">
           <div className="admin-panel-head"><h2>عندك ومتباعتش في الفترة دي ({report.still.length})</h2></div>
           <p className="admin-muted small">منتجات في المخزون ومحدش اشتراها في الفترة اللي مختاراها — ممكن تعملي عليها عرض أو إعلان.</p>

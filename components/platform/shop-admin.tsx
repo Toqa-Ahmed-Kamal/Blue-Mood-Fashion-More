@@ -2,16 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fill, money, send } from "@/components/platform/shop-admin-common";
+import { fill, money, presetRange, send, todayCairo } from "@/components/platform/shop-admin-common";
+import { AlertsCard, announceNewOrders } from "@/components/platform/shop-alerts";
+import { PricingCalculator, ProductOrderDialog, StockLogDialog, type PricingProduct } from "@/components/platform/shop-catalog-tools";
+import { CouriersTab } from "@/components/platform/shop-couriers";
+import { MarketingTab } from "@/components/platform/shop-marketing-tab";
+import { StatsTab } from "@/components/platform/shop-stats-tab";
 import { CustomersTab, OrdersTab } from "@/components/platform/shop-orders-tab";
 import { photoToBase64 } from "@/lib/photo-resize";
+import { ALL_ON, type StoreFeatures } from "@/lib/platform/store-feature-list";
+import { FeaturesContext, useStoreFeatures } from "@/components/platform/shop-features-context";
 import { isSoldOut, type ShopCategory, type ShopProduct, type ShopSettings } from "@/lib/shop";
 import type { ShopOrderStatus } from "@/lib/shop-orders";
 
 // Dashboard screens of a store other than Blue Mood: products, sections and the store's settings.
 // Texts are neutral (no store name, no gender).
 const T = {
-  tabs: { orders: "الطلبات", customers: "العملاء", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
+  tabs: { orders: "الطلبات", customers: "العملاء", couriers: "شركات الشحن", marketing: "العروض والتقييمات", stats: "الإحصائيات", products: "المنتجات", categories: "الأقسام", money: "الحسابات", team: "الفريق", settings: "إعدادات المتجر" },
   loading: "جارٍ التحميل…",
   loadFailed: "تعذر تحميل بيانات المتجر.",
   retry: "إعادة المحاولة",
@@ -92,7 +99,7 @@ const T = {
 const imageUrl = (id: string) => `/api/product-images/${id}`;
 
 type ShopData = { settings: ShopSettings; categories: ShopCategory[]; products: ShopProduct[]; governorates: string[] };
-type Tab = "orders" | "customers" | "products" | "categories" | "money" | "team" | "settings";
+type Tab = "orders" | "customers" | "couriers" | "marketing" | "stats" | "products" | "categories" | "money" | "team" | "settings";
 
 /** Resizes a chosen photo in the browser and uploads it; returns its ID. */
 async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
@@ -106,33 +113,45 @@ async function uploadPhoto(file: File): Promise<{ ok: true; id: string } | { ok:
   return result.ok ? { ok: true, id: result.data.imageId } : result;
 }
 
-type Can = { orders: boolean; catalog: boolean; money: boolean; team: boolean; settings: boolean };
+type Can = { orders: boolean; catalog: boolean; marketing: boolean; money: boolean; team: boolean; settings: boolean };
 
-export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
+export function ShopAdmin({ can, storeName, features = ALL_ON }: { can: Can; storeName: string; features?: StoreFeatures }) {
   const { orders: canOrders, catalog: canCatalog, settings: canSettings } = can;
+  const alertsOn = features.alerts;
   const tabs = useMemo(
     () =>
       [
         ...(can.orders ? (["orders", "customers"] as const) : []),
+        ...(can.orders && features.shipping ? (["couriers"] as const) : []),
         ...(can.catalog ? (["products", "categories"] as const) : []),
+        ...(can.marketing && features.marketing ? (["marketing"] as const) : []),
+        ...((can.money || can.marketing) && features.stats ? (["stats"] as const) : []),
         ...(can.money ? (["money"] as const) : []),
         ...(can.team ? (["team"] as const) : []),
         ...(can.settings ? (["settings"] as const) : []),
       ] as Tab[],
-    [can.orders, can.catalog, can.money, can.team, can.settings],
+    [can.orders, can.catalog, can.marketing, can.money, can.team, can.settings, features.shipping, features.marketing, features.stats],
   );
   const needsShop = canCatalog || canSettings;
   const [tab, setTab] = useState<Tab>(tabs[0] ?? "products");
   const [data, setData] = useState<ShopData | null>(null);
   const [error, setError] = useState("");
-  const [newCount, setNewCount] = useState(0);
+  const [newCount, setCount] = useState(0);
+  // The last count seen: a higher one on the next check means new orders came in (sound / notification).
+  const lastCount = useRef<number | null>(null);
+  const setNewCount = useCallback((count: number) => {
+    lastCount.current = count;
+    setCount(count);
+  }, []);
 
   useEffect(() => {
     if (!canOrders) return;
     let stopped = false;
     const check = async () => {
       const result = await send<{ newCount: number }>("/api/admin/shop/orders?only=count", "GET");
-      if (!stopped && result.ok) setNewCount(result.data.newCount);
+      if (stopped || !result.ok) return;
+      if (lastCount.current !== null && alertsOn) announceNewOrders(result.data.newCount - lastCount.current);
+      setNewCount(result.data.newCount);
     };
     void check();
     const timer = window.setInterval(check, 60_000);
@@ -140,7 +159,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [canOrders]);
+  }, [canOrders, alertsOn, setNewCount]);
 
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, "");
@@ -164,6 +183,7 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
   if (tabs.length === 0) return <p className="neutral-muted shop-empty">{T.staffOnly}</p>;
 
   return (
+    <FeaturesContext.Provider value={features}>
     <div className="shop-admin">
       <nav className="shop-tabs" role="tablist">
         {tabs.map((id) => (
@@ -186,6 +206,9 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       </nav>
       {tab === "orders" && <OrdersTab onCount={setNewCount} storeName={storeName} />}
       {tab === "customers" && <CustomersTab />}
+      {tab === "couriers" && <CouriersTab />}
+      {tab === "marketing" && <MarketingTab />}
+      {tab === "stats" && <StatsTab />}
       {tab === "money" && <MoneyTab />}
       {tab === "team" && <TeamTab />}
       {(tab === "products" || tab === "categories" || tab === "settings") && error && !data && (
@@ -198,7 +221,9 @@ export function ShopAdmin({ can, storeName }: { can: Can; storeName: string }) {
       {data && tab === "products" && <ProductsTab data={data} setData={setData} />}
       {data && tab === "categories" && <CategoriesTab data={data} setData={setData} />}
       {data && tab === "settings" && <SettingsTab data={data} setData={setData} />}
+      {tab === "settings" && features.alerts && <AlertsCard />}
     </div>
+    </FeaturesContext.Provider>
   );
 }
 
@@ -210,6 +235,8 @@ function ProductsTab({ data, setData }: TabProps) {
   const [query, setQuery] = useState("");
   const [section, setSection] = useState("");
   const [editing, setEditing] = useState<ShopProduct | "new" | null>(null);
+  const [tool, setTool] = useState<"order" | "stock" | null>(null);
+  const { productTools } = useStoreFeatures();
   const [error, setError] = useState("");
   const categoryName = (id: string | null) => data.categories.find((category) => category.id === id)?.name ?? null;
 
@@ -245,6 +272,8 @@ function ProductsTab({ data, setData }: TabProps) {
           <option value="none">{T.noCategory}</option>
         </select>
         <button type="button" className="neutral-button" onClick={() => setEditing("new")}>{T.addProduct}</button>
+        {productTools && <button type="button" className="platform-secondary" disabled={data.products.length < 2} onClick={() => setTool("order")}>ترتيب المنتجات</button>}
+        {productTools && <button type="button" className="platform-secondary" onClick={() => setTool("stock")}>سجل المخزون</button>}
       </div>
       <p className="neutral-muted">{fill(T.productsCount, { count: data.products.length })}</p>
       {error && <p className="neutral-error" role="alert">{error}</p>}
@@ -284,6 +313,8 @@ function ProductsTab({ data, setData }: TabProps) {
         </ul>
       )}
       {editing && <ProductDialog product={editing === "new" ? null : editing} categories={data.categories} onClose={() => setEditing(null)} onSaved={saved} />}
+      {productTools && tool === "order" && <ProductOrderDialog products={data.products} categories={data.categories} onClose={() => setTool(null)} onSaved={(products) => setData((current) => current && { ...current, products })} />}
+      {productTools && tool === "stock" && <StockLogDialog products={data.products} onClose={() => setTool(null)} />}
     </section>
   );
 }
@@ -496,6 +527,7 @@ function CategoriesTab({ data, setData }: TabProps) {
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 function SettingsTab({ data, setData }: TabProps) {
+  const { stats } = useStoreFeatures();
   const initial = data.settings;
   const [form, setForm] = useState(() => ({
     tagline: initial.tagline,
@@ -508,6 +540,7 @@ function SettingsTab({ data, setData }: TabProps) {
     defaultShippingFee: initial.defaultShippingFee === null ? "" : String(initial.defaultShippingFee),
     freeShippingFrom: initial.freeShippingFrom === null ? "" : String(initial.freeShippingFrom),
     policy: initial.policy,
+    metaPixelId: initial.metaPixelId ?? "",
   }));
   const [fees, setFees] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial.shippingFees).map(([name, fee]) => [name, String(fee)])));
   const [logo, setLogo] = useState<string | null>(initial.logoImageId);
@@ -592,6 +625,13 @@ function SettingsTab({ data, setData }: TabProps) {
             {T.tiktok}
             <input dir="ltr" inputMode="url" value={form.tiktok} onChange={set("tiktok")} />
           </label>
+          {stats && (
+            <label>
+              رقم بيكسل فيسبوك (Meta Pixel ID)
+              <input dir="ltr" inputMode="numeric" placeholder="مثلاً 123456789012345" maxLength={20} value={form.metaPixelId} onChange={set("metaPixelId")} />
+              <small className="neutral-muted">من مدير الأحداث في فيسبوك. بيتسجل لكل زيارة وإضافة للسلة وفتح السلة وكل طلب (Lead). سيبيه فاضي لو مش عايزة بيكسل.</small>
+            </label>
+          )}
         </div>
       </section>
       <section className="platform-card">
@@ -648,41 +688,30 @@ type MoneyReportView = {
   linesWithoutCost: number;
   gross: number;
   expenses: number;
+  shippingCharges: number;
   net: number;
   topProducts: { productId: string; name: string; pieces: number; revenue: number }[];
 };
 type Expense = { id: string; date: string; name: string; amount: number };
 
-const todayCairo = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
-function presetRange(preset: "this" | "last" | "30"): { from: string; to: string } {
-  const today = todayCairo();
-  const [year, month] = today.split("-").map(Number);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  if (preset === "this") return { from: `${year}-${pad(month)}-01`, to: today };
-  if (preset === "last") {
-    const y = month === 1 ? year - 1 : year;
-    const m = month === 1 ? 12 : month - 1;
-    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` };
-  }
-  const start = new Date(Date.parse(`${today}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
-  return { from: start, to: today };
-}
 
 function MoneyTab() {
+  const { productTools } = useStoreFeatures();
   const [range, setRange] = useState(() => presetRange("this"));
   const [report, setReport] = useState<MoneyReportView | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [products, setProducts] = useState<PricingProduct[]>([]);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ name: "", amount: "", date: todayCairo() });
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (from: string, to: string) => {
     setError("");
-    const result = await send<{ report: MoneyReportView; expenses: Expense[] }>(`/api/admin/shop/money?from=${from}&to=${to}`, "GET");
+    const result = await send<{ report: MoneyReportView; expenses: Expense[]; products?: PricingProduct[] }>(`/api/admin/shop/money?from=${from}&to=${to}`, "GET");
     if (!result.ok) return setError(result.message);
     setReport(result.data.report);
     setExpenses(result.data.expenses);
+    setProducts(result.data.products ?? []);
   }, []);
 
   useEffect(() => {
@@ -726,8 +755,8 @@ function MoneyTab() {
           <div className="shop-kpis">
             <div><span>المبيعات</span><strong>{money(report.sold.revenue)}</strong><small>{report.sold.orders} طلب · {report.sold.pieces} قطعة</small></div>
             <div><span>تكلفة المنتجات</span><strong>{money(report.cost)}</strong>{report.linesWithoutCost > 0 && <small className="neutral-error">{report.linesWithoutCost} سطر بدون تكلفة</small>}</div>
-            <div><span>المصروفات</span><strong>{money(report.expenses)}</strong></div>
-            <div className={report.net < 0 ? "shop-kpi-loss" : "shop-kpi-gain"}><span>صافي المكسب</span><strong>{money(report.net)}</strong><small>قبل المصروفات: {money(report.gross)}</small></div>
+            <div><span>المصروفات</span><strong>{money(report.expenses)}</strong>{report.shippingCharges > 0 && <small>خصومات شركات الشحن: {money(report.shippingCharges)}</small>}</div>
+            <div className={report.net < 0 ? "shop-kpi-loss" : "shop-kpi-gain"}><span>صافي المكسب</span><strong>{money(report.net)}</strong><small>قبل المصروفات{report.shippingCharges > 0 ? " وخصومات الشحن" : ""}: {money(report.gross)}</small></div>
           </div>
           <p className="neutral-muted shop-money-note">
             المبيعات = الطلبات المؤكدة والمشحونة والمُسلّمة. طلبات جديدة لم تُؤكد بعد: {report.waiting.orders} ({money(report.waiting.revenue)}).
@@ -770,6 +799,7 @@ function MoneyTab() {
               </table>
             )}
           </div>
+          {productTools && <PricingCalculator key={`${report.from}|${report.to}|${report.expenses}|${report.sold.pieces}`} products={products} expenses={report.expenses} soldPieces={report.sold.pieces} />}
         </>
       )}
     </section>

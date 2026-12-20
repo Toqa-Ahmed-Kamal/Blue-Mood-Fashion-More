@@ -96,6 +96,9 @@ export const catalog: CatalogProduct[] = [
   { id: "bm-robe-005", name: "روب فرو تركواز بطبعة دباديب", category: "robes", image: "/images/robe/1000508107.jpg", imageAlt: "روب فرو طويل تركواز بغطاء رأس وحزام مطبوع عليه دباديب", hidden: true },
 
   // ── بيجامات ──
+  // Newest pajamas first in their section. Imported velvet, sold singly only (not in any offer): 430 "بدل 500".
+  { id: "bm-winter-pajama-057", name: "بيجاما قطيفة مستوردة نبيتي ببنطلون مورد ألوان", category: "winter-pajamas", image: "/images/bejama/burgundy-velvet-feather-print-pajama.jpg", imageAlt: "بلوزة قطيفة نبيتي برقبة V وكم طويل، وبنطلون قطيفة واسع مطبوع بريش ملون أحمر وأزرق ودهبي", price: 430, wasPrice: 500, maxWeightKg: 85, fixedPrice: true, noOffer: true },
+  { id: "bm-winter-pajama-058", name: "بيجاما قطيفة مستوردة كحلي ببنطلون ورق شجر", category: "winter-pajamas", image: "/images/bejama/navy-velvet-leaf-print-pajama.jpg", imageAlt: "بلوزة قطيفة كحلي بكم طويل، وبنطلون قطيفة واسع أبيض مطبوع عليه ورق شجر كحلي ووردي", price: 430, wasPrice: 500, maxWeightKg: 85, fixedPrice: true, noOffer: true },
   { id: "bm-winter-pajama-001", name: "بيجاما بطبعة دب", category: "winter-pajamas", image: "/images/bejama/pink-gray-bear-print-pajama-set.jpg", imageAlt: "تيشيرت وردي عليه رسمة دب رمادي وبنطلون رمادي بطبعة دببة بيضاء", maxWeightKg: 70 },
   { id: "bm-winter-pajama-002", name: "بيجاما بطبعة بقرة", category: "winter-pajamas", image: "/images/bejama/brown-cow-print-pajamas.jpg", imageAlt: "تيشيرت بني بجيب مطبوع وبنطلون أبيض بطبعة بقرة" },
   { id: "bm-winter-pajama-003", name: "بيجاما كريمي بطبعة دب", category: "winter-pajamas", image: "/images/bejama/cream-bear-print-pajamas.jpg", imageAlt: "بيجاما كريمية عليها رسمة دبدوب وبالونات وبنطلون مقلم بورود صغيرة", maxWeightKg: 70 },
@@ -149,9 +152,6 @@ export const catalog: CatalogProduct[] = [
   { id: "bm-winter-pajama-047", name: "بيجاما فرو لبني وبنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/blue-kitty-gingham-pajama.jpg", imageAlt: "بلوزة فرو لبني بكم طويل عليها قطة مطرزة بفيونكة، وبنطلون كاروهات لبني وأبيض", hidden: true },
   { id: "bm-winter-pajama-048", name: "طقم فرو أصفر بكابشون", category: "winter-pajamas", image: "/images/bejama/yellow-fleece-hoodie-pajama.jpg", imageAlt: "طقم فرو أصفر فاتح، هودي بكابشون وجيب كانجارو وكتابة سودا على الصدر، وبنطلون واسع" },
   { id: "bm-winter-pajama-049", name: "بيجاما قطيفة حمراء ببنطلون كحلي مورد", category: "winter-pajamas", image: "/images/bejama/red-velvet-navy-floral-pajama.jpg", imageAlt: "بلوزة قطيفة حمراء بكم طويل عليها رسمة ورود وورق شجر، وبنطلون كحلي واسع مطبوع عليه ورود حمراء صغيرة", price: 390, maxWeightKg: 85, fixedPrice: true },
-  // Imported velvet, sold singly only (not in any offer): 430 "بدل 500".
-  { id: "bm-winter-pajama-057", name: "بيجاما قطيفة مستوردة نبيتي ببنطلون مورد ألوان", category: "winter-pajamas", image: "/images/bejama/burgundy-velvet-feather-print-pajama.jpg", imageAlt: "بلوزة قطيفة نبيتي برقبة V وكم طويل، وبنطلون قطيفة واسع مطبوع بريش ملون أحمر وأزرق ودهبي", price: 430, wasPrice: 500, maxWeightKg: 85, fixedPrice: true, noOffer: true },
-  { id: "bm-winter-pajama-058", name: "بيجاما قطيفة مستوردة كحلي ببنطلون ورق شجر", category: "winter-pajamas", image: "/images/bejama/navy-velvet-leaf-print-pajama.jpg", imageAlt: "بلوزة قطيفة كحلي بكم طويل، وبنطلون قطيفة واسع أبيض مطبوع عليه ورق شجر كحلي ووردي", price: 430, wasPrice: 500, maxWeightKg: 85, fixedPrice: true, noOffer: true },
   // Added hidden: the owner sets the price and the size from the dashboard, then shows them.
   { id: "bm-winter-pajama-050", name: "بيجاما أخضر مورد ببنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/green-floral-gingham-pajama.jpg", imageAlt: "قميص بيجاما أخضر بكم طويل وزراير مطبوع عليه ورد أبيض صغير بياقة كاروهات، وبنطلون كاروهات أخضر وأبيض", hidden: true },
   { id: "bm-winter-pajama-051", name: "بيجاما برتقالي مورد ببنطلون كاروهات", category: "winter-pajamas", image: "/images/bejama/orange-floral-gingham-pajama.jpg", imageAlt: "قميص بيجاما برتقالي بكم طويل وزراير مطبوع عليه ورد صغير بياقة كاروهات، وبنطلون كاروهات برتقالي وأبيض", hidden: true },
@@ -202,7 +202,7 @@ export const catalog: CatalogProduct[] = [
 ];
 
 // Sections taken off the store (their products stay in the catalog for past orders, stock and finance).
-export const closedCategories: readonly CatalogCategory[] = ["abayas"];
+export const closedCategories: readonly CatalogCategory[] = [];
 
 /** On the store and orderable: not hidden, and its section is open. */
 export function isOnStore(product: CatalogProduct) {
@@ -453,8 +453,39 @@ export function availableFirst<T extends { id: string }>(products: T[]): T[] {
   return [...products.filter((product) => !isSoldOut(product.id)), ...products.filter((product) => isSoldOut(product.id))];
 }
 
+// ── Order of the products inside each store section (set from the admin's "ترتيب المنتجات", stored in Redis) ──
+// Per section, the product IDs in the order the owner chose. A product not in the saved list (added or shown
+// after the order was saved) comes first, as a new arrival, in the code's order; with nothing saved the
+// section keeps the code's order.
+export type ProductOrder = Partial<Record<CatalogCategory, string[]>>;
+const productRank = new Map<string, number>();
+
+export function setProductOrder(order: Readonly<ProductOrder>) {
+  productRank.clear();
+  for (const ids of Object.values(order)) {
+    if (!Array.isArray(ids)) continue;
+    ids.forEach((id, index) => {
+      if (!productRank.has(id)) productRank.set(id, index);
+    });
+  }
+}
+
+/** True once the owner has saved an order that places this product. */
+export function hasStoreRank(id: string) {
+  return productRank.has(id);
+}
+
+/** Products in the owner's order (see setProductOrder); a new array, the input is left as it is. */
+export function inStoreOrder<T extends { id: string }>(products: readonly T[]): T[] {
+  // map + sort on a copy, not toSorted: this runs in customers' browsers, older phones included.
+  return products
+    .map((product, index) => ({ product, index, rank: productRank.get(product.id) ?? -1 }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.product);
+}
+
 export function productsIn(category: CatalogCategory) {
-  return availableFirst(visibleCatalog.filter((product) => product.category === category));
+  return availableFirst(inStoreOrder(visibleCatalog.filter((product) => product.category === category)));
 }
 
 export const landingPromotion = {

@@ -32,6 +32,7 @@ const BM_STORE_ID_ALLOWED = new Map([
   ["app/(bm)/checkout/page.tsx", "Blue Mood storefront"],
   ["app/(bm)/offer/[offerId]/page.tsx", "Blue Mood storefront"],
   ["app/(bm)/bundle/[bundleId]/page.tsx", "Blue Mood storefront"],
+  ["app/(bm)/p/[productId]/page.tsx", "Blue Mood storefront (one product page)"],
 ]);
 
 test("BM_STORE_ID appears only in the allowlist", () => {

@@ -70,7 +70,11 @@ function bucketsBetween(from: string, to: string, key: (day: string) => string) 
   return keys;
 }
 
-export function ChartsTab() {
+/** The charts, split into pages (one sidebar item each), so no page is one long scroll. */
+export const CHARTS_PARTS = ["charts-sales", "charts-status", "charts-pieces", "charts-profit", "charts-places", "charts-stock"] as const;
+export type ChartsPart = (typeof CHARTS_PARTS)[number];
+
+export function ChartsTab({ part = "charts-sales" }: { part?: ChartsPart }) {
   const router = useRouter();
   const [preset, setPreset] = useState<(typeof PRESETS)[number]["id"]>("30");
   const [source, setSource] = useState<"" | "site" | "telegram">("");
@@ -245,6 +249,7 @@ export function ChartsTab() {
 
       {view && (
         <div className={loading ? "admin-charts-body refreshing" : "admin-charts-body"}>
+          {part === "charts-sales" && <>
           <div className="admin-cards admin-chart-tiles">
             <Tile label="الأوردرات" value={integer.format(view.tiles.orders)} note={`${integer.format(view.tiles.soldOrders)} مؤكد أو اتسلم`} />
             <Tile label="القطع المطلوبة" value={integer.format(view.tiles.pieces)} note="من غير الملغي والمرتجع" />
@@ -287,27 +292,30 @@ export function ChartsTab() {
             </ChartCard>
           </div>
 
-          <div className="admin-grid-2">
+          </>}
+
+          {part === "charts-status" && <div className="admin-grid-2">
             <RankedBars title="حالة الأوردرات والشحن" note="نفس فلاتر كل الأوردرات (الأوردر ممكن يبقى في أكتر من واحدة، زي مؤكد ومع شركة الشحن)." rows={view.statuses} unit="أوردر" keepZero />
             <RankedBars title="أسباب الإلغاء" note={view.cancelledCount ? `${integer.format(view.cancelledCount)} أوردر اتلغى في الفترة دي.` : "مفيش أوردرات اتلغت في الفترة دي."} rows={view.reasons} unit="أوردر" keepZero />
-          </div>
+          </div>}
 
-          <div className="admin-grid-2">
+          {part === "charts-pieces" && <div className="admin-grid-2">
             <RankedBars title="أكتر 10 قطع اتطلبت" note="القطع في الأوردرات اللي مش ملغية ولا مرتجعة." rows={view.products} unit="قطعة" />
             <RankedBars title="القطع حسب القسم" note="نفس القطع، مجموعة على القسم." rows={view.categories} unit="قطعة" />
-          </div>
+          </div>}
 
-          <div className="admin-grid-2">
+          {part === "charts-profit" && <div className="admin-grid-2">
             <RankedBars title="هامش الربح للأوردر" note="عدد الأوردرات في كل مدى هامش (تمن القطع − سعر المصنع، من غير الشحن). الملغي والمرتجع مش محسوبين." rows={view.margins} unit="أوردر" keepZero keepOrder />
             <RankedBars title="المصروفات حسب النوع" note={view.hasFinance ? "اللي اتسجل في المصروفات في الفترة دي (شراء البضاعة من المصنع منهم بس مش بيتخصم من المكسب)." : "أرقام الفلوس مجتش."} rows={view.expenses} unit="ج.م" money />
-          </div>
+          </div>}
 
-          <div className="admin-grid-2">
+          {part === "charts-places" && <div className="admin-grid-2">
             <RankedBars title="أكتر المحافظات" note="عدد الأوردرات من كل محافظة." rows={view.governorates} unit="أوردر" />
             <RankedBars title="الأوردرات جت منين" note="مصدر الزيارة لأوردرات الموقع، وتيليجرام للأوردرات القديمة." rows={view.sources} unit="أوردر" />
-          </div>
+          </div>}
 
-          {view.hasStock && (
+          {part === "charts-stock" && !view.hasStock && <Empty text="المخزون مش متسجل لسه." />}
+          {part === "charts-stock" && view.hasStock && (
             <div className="admin-grid-2">
               <ChartCard title="حالة المخزون" note="عدد المنتجات في كل حالة دلوقتي (مش مرتبط بالفترة)." table={{ head: ["الحالة", "منتجات"], rows: view.stockStates.map((row) => [row.name, row.value]) }}>
                 <ChartBox height={Math.max(180, view.stockStates.length * 44)}>

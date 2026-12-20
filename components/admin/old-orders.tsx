@@ -53,7 +53,11 @@ function useAdminApi() {
 }
 
 /** `active`: the tab is on screen. It stays mounted (to keep an import preview) and reloads each time it is opened again. */
-export function OldOrdersTab({ active = true }: { active?: boolean }) {
+/** The old orders, split into pages (one sidebar item each): the saved list, the Telegram import, the factory quantities. */
+export const OLD_PARTS = ["old-list", "old-import", "old-quantities"] as const;
+export type OldPart = (typeof OLD_PARTS)[number];
+
+export function OldOrdersTab({ active = true, part = "old-list" }: { active?: boolean; part?: OldPart }) {
   const api = useAdminApi();
   const [orders, setOrders] = useState<OldOrder[] | null>(null);
   const [unreadable, setUnreadable] = useState(0);
@@ -87,10 +91,11 @@ export function OldOrdersTab({ active = true }: { active?: boolean }) {
     <>
       {error && <p className="admin-error" role="alert">{error}</p>}
       {unreadable > 0 && <p className="admin-note">فيه {unreadable} أوردر متخزن مش قادرين نفكه بالمفتاح الحالي (ORDER_DATA_KEY اتغير).</p>}
-      <ImportPanel saved={orders ?? []} ready={orders !== null} onImported={load} />
-      {orders === null ? (!error && <p className="admin-muted">جاري التحميل…</p>) : (
-        <SavedOrders orders={orders} onUpdated={replace} onDeleted={(id) => setOrders((current) => current?.filter((item) => item.orderId !== id) ?? null)} />
-      )}
+      {/* Kept mounted while another page is open, so a file being checked before saving isn't lost. */}
+      <div hidden={part !== "old-import"}><ImportPanel saved={orders ?? []} ready={orders !== null} onImported={load} /></div>
+      {part !== "old-import" && (orders === null ? (!error && <p className="admin-muted">جاري التحميل…</p>) : (
+        <SavedOrders view={part === "old-quantities" ? "quantities" : "list"} orders={orders} onUpdated={replace} onDeleted={(id) => setOrders((current) => current?.filter((item) => item.orderId !== id) ?? null)} />
+      ))}
     </>
   );
 }
@@ -312,7 +317,8 @@ function Flags({ info, warnings, live }: { info?: DuplicateInfo; warnings: strin
 
 // ── Saved orders ──────────────────────────────────────────────────────────
 
-function SavedOrders({ orders, onUpdated, onDeleted }: { orders: OldOrder[]; onUpdated: (order: OldOrder) => void; onDeleted: (id: string) => void }) {
+/** `view`: the list of orders, or the factory quantities of the same filtered orders (the filters show on both). */
+function SavedOrders({ view, orders, onUpdated, onDeleted }: { view: "list" | "quantities"; orders: OldOrder[]; onUpdated: (order: OldOrder) => void; onDeleted: (id: string) => void }) {
   const api = useAdminApi();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -382,7 +388,7 @@ function SavedOrders({ orders, onUpdated, onDeleted }: { orders: OldOrder[]; onU
     <>
       <section className="admin-panel">
         <div className="admin-panel-head">
-          <h2>الأوردرات القديمة المحفوظة ({rows.length}{rows.length !== orders.length ? ` من ${orders.length}` : ""})</h2>
+          <h2>{view === "quantities" ? "اختاري الأوردرات القديمة" : "الأوردرات القديمة المحفوظة"} ({rows.length}{rows.length !== orders.length ? ` من ${orders.length}` : ""})</h2>
         </div>
         <div className="admin-filters">
           <input type="search" className="admin-search" placeholder="بحث: رقم الطلب، الاسم، الموبايل، العنوان، المنتج" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(PAGE_SIZE); }} aria-label="بحث" />
@@ -403,7 +409,7 @@ function SavedOrders({ orders, onUpdated, onDeleted }: { orders: OldOrder[]; onU
           <label>لحد <input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
         </div>
         {error && <p className="admin-error" role="alert">{error}</p>}
-        {orders.length === 0 ? <p className="admin-muted empty">مفيش أوردرات قديمة متحفظة لسه. ارفعي ملف تيليجرام من فوق.</p> : rows.length === 0 ? (
+        {orders.length === 0 ? <p className="admin-muted empty">مفيش أوردرات قديمة متحفظة لسه. ارفعي ملف تيليجرام من صفحة &quot;استيراد من تيليجرام&quot;.</p> : view === "quantities" ? null : rows.length === 0 ? (
           <p className="admin-muted empty">مفيش أوردرات بالفلاتر دي.</p>
         ) : (
           <>
@@ -499,7 +505,7 @@ function SavedOrders({ orders, onUpdated, onDeleted }: { orders: OldOrder[]; onU
         )}
       </section>
 
-      <QuantitiesPanel orders={rows} />
+      {view === "quantities" && <QuantitiesPanel orders={rows} />}
 
       {editingOrder && (
         <OrderEditDialog
@@ -624,7 +630,7 @@ function QuantitiesPanel({ orders }: { orders: OldOrder[] }) {
         </div>
       )}
       <p className="admin-muted small">
-        الحساب على الأوردرات الظاهرة في القائمة فوق (حسب البحث والفلاتر). كل موديل في الكتالوج لون واحد، فاسم المنتج بيحدد اللون؛ عمود &quot;اللون&quot; بيتملي بس لو كتبتيه في تعديل الأوردر. ملف &quot;Excel للمصنع&quot; مفيهوش أي بيانات عميلات.
+        الحساب على الأوردرات القديمة اللي مختاراها بالبحث والفلاتر فوق. كل موديل في الكتالوج لون واحد، فاسم المنتج بيحدد اللون؛ عمود &quot;اللون&quot; بيتملي بس لو كتبتيه في تعديل الأوردر. ملف &quot;Excel للمصنع&quot; مفيهوش أي بيانات عميلات.
       </p>
     </section>
   );

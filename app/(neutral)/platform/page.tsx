@@ -17,7 +17,7 @@ export default async function PlatformPage() {
     <PlatformStores
       adminName={admin.name}
       initialStores={result.ok ? result.value.stores : []}
-      plans={result.ok ? result.value.plans.map((plan) => ({ id: plan.id, name: plan.name })) : []}
+      plans={result.ok ? result.value.plans : []}
       loadError={result.ok ? null : platformErrorText(result.code, result.detail)}
     />
   );

@@ -96,6 +96,8 @@ export interface PlansRepo {
   get(id: string): Promise<Plan | null>;
   /** Inserts the plan, or leaves an existing one untouched (seed). True when it was inserted. */
   ensure(plan: Plan): Promise<boolean>;
+  /** Adds the plan or changes its name and limits (audited "plan.save"). */
+  save(plan: Plan, actor: Actor): Promise<Plan>;
 }
 
 export interface AuditRepo {

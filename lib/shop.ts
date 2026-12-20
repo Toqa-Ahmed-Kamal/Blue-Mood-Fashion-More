@@ -61,6 +61,8 @@ export type ShopSettings = {
   /** Orders at or above this total ship free; null = never. */
   freeShippingFrom: number | null;
   policy: string;
+  /** The store's own Meta (Facebook) Pixel ID: digits only; "" = none. */
+  metaPixelId: string;
 };
 
 export const EMPTY_SETTINGS: ShopSettings = {
@@ -76,6 +78,7 @@ export const EMPTY_SETTINGS: ShopSettings = {
   shippingFees: {},
   freeShippingFrom: null,
   policy: "",
+  metaPixelId: "",
 };
 
 export const SHOP_GOVERNORATES: readonly string[] = shippingGovernorates;
@@ -172,6 +175,8 @@ export function sanitizeShopSettings(raw: unknown): { settings: ShopSettings } |
   }
   const logo = value.logoImageId === null || value.logoImageId === undefined || value.logoImageId === "" ? null : String(value.logoImageId);
   if (logo !== null && !IMAGE_ID.test(logo)) return fail("صورة الشعار غير صالحة.");
+  const pixel = typeof value.metaPixelId === "string" || typeof value.metaPixelId === "number" ? String(value.metaPixelId).replace(/\s+/g, "") : "";
+  if (pixel && !/^\d{5,20}$/.test(pixel)) return fail("رقم بيكسل فيسبوك أرقام بس (من 5 لـ 20 رقم).");
   const fee = money(value.defaultShippingFee, "سعر التوصيل", { allowZero: true });
   if ("error" in fee) return fee;
   const free = money(value.freeShippingFrom, "الشحن المجاني");
@@ -196,6 +201,7 @@ export function sanitizeShopSettings(raw: unknown): { settings: ShopSettings } |
       shippingFees,
       freeShippingFrom: free.value,
       policy: multiLine(value.policy, 3000),
+      metaPixelId: pixel,
     },
   };
 }

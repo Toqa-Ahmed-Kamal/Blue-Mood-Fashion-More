@@ -59,10 +59,11 @@ export function bmInvoice(order: UnifiedOrder, storeName = "Blue Mood"): Invoice
 const SHOP_STATUS: Record<ShopOrderStatus, string> = { new: "قيد المراجعة", confirmed: "مؤكد", shipped: "تم الشحن", delivered: "تم التسليم", cancelled: "ملغي" };
 
 /** An order of a store other than Blue Mood. */
-export function shopInvoice(order: Pick<ShopOrder, "number" | "createdAt" | "status" | "lines" | "subtotal" | "shippingFee" | "total" | "governorate" | "deposit" | "returns">, customer: ShopCustomer | null, storeName: string): InvoiceData {
+export function shopInvoice(order: Pick<ShopOrder, "number" | "createdAt" | "status" | "lines" | "subtotal" | "shippingFee" | "total" | "governorate" | "deposit" | "returns" | "discount" | "offers">, customer: ShopCustomer | null, storeName: string): InvoiceData {
   const back = shopReturned(order);
   const swapped = swapAmount(order);
   const rows: InvoiceRow[] = [{ label: "المنتجات", amount: order.subtotal }];
+  if (order.discount) rows.push({ label: order.offers?.length ? `خصم ${order.offers.map((item) => item.name).join(" + ")}` : "خصم العرض", amount: order.discount, minus: true });
   rows.push(order.shippingFee === null ? { label: "التوصيل", amount: null, text: LATER } : { label: "التوصيل", amount: order.shippingFee });
   rows.push({ label: "الإجمالي", amount: order.total, grand: true });
   if (back > 0) rows.push({ label: "قطع مرتجعة", amount: back, minus: true });

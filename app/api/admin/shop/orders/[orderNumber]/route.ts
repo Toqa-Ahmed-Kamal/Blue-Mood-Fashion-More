@@ -1,4 +1,5 @@
-import { readShopBody, requireShopAccess, shopFail, shopJson, storageFailed } from "@/lib/platform/shop-access";
+import { featureOff, readShopBody, requireShopAccess, shopFail, shopJson, storageFailed } from "@/lib/platform/shop-access";
+import { loadStoreFeatures } from "@/lib/platform/store-features";
 import { checkOrderEdit, isOrderStatus } from "@/lib/shop-orders";
 import { parseOrderChange, withoutCosts } from "@/lib/shop-order-tools";
 import { changeOrder, getOrder, setAwaitingReply, setOrderStatus, updateOrder, type OrderUpdate } from "@/lib/shop-orders-store";
@@ -46,9 +47,10 @@ export async function PATCH(request: Request, context: Context) {
   const change = parseOrderChange(body);
   if (change && "error" in change) return shopFail(400, "INVALID_CHANGE", change.error);
   if (change) {
+    if (change.kind === "shipment" && !(await loadStoreFeatures(gate.storeId)).shipping) return featureOff();
     try {
       const { products } = await loadShop(gate.storeId);
-      return answer(await changeOrder(gate.storeId, number, change, products), products);
+      return answer(await changeOrder(gate.storeId, number, change, products, gate.access.name), products);
     } catch {
       return storageFailed("تحديث الطلب");
     }
@@ -56,7 +58,7 @@ export async function PATCH(request: Request, context: Context) {
   if (!isOrderStatus(body.status)) return shopFail(400, "INVALID_STATUS", "حالة الطلب غير صحيحة.");
   try {
     const { products } = await loadShop(gate.storeId);
-    return answer(await setOrderStatus(gate.storeId, number, body.status), products);
+    return answer(await setOrderStatus(gate.storeId, number, body.status, gate.access.name), products);
   } catch {
     return storageFailed("تحديث الطلب");
   }

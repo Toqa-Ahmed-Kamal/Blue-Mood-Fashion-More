@@ -6,6 +6,7 @@ import { AddToCart, ProductGallery } from "@/components/platform/storefront";
 import { StorefrontFrame } from "@/components/platform/storefront-frame";
 import { loadStorefront } from "@/lib/platform/shop-page";
 import { isSoldOut, shopImagePath } from "@/lib/shop";
+import { offersFor } from "@/lib/shop-marketing";
 import { whatsappLink } from "@/lib/shop-orders";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 export default async function ShopProductPage(props: Props) {
   const { data, product } = await find(props);
   const section = data.shop.categories.find((category) => category.id === product.categoryId);
+  const offers = offersFor(data.marketing.offers, product.id);
   const ask = data.shop.settings.whatsapp ? whatsappLink(data.shop.settings.whatsapp, `استفسار عن: ${product.name}`) : null;
   return (
     <StorefrontFrame data={data}>
@@ -55,7 +57,12 @@ export default async function ShopProductPage(props: Props) {
             {money(product.price)}
             {product.wasPrice !== null && <s>{money(product.wasPrice)}</s>}
           </p>
-          <AddToCart product={{ id: product.id, sizes: product.sizes, colors: product.colors, soldOut: isSoldOut(product), stock: product.stock }} />
+          {offers.map((offer) => (
+            <p key={offer.id} className="sf-offer-note">
+              <strong>{offer.name}:</strong> أي {offer.count} قطع{offer.productIds.length ? " من منتجات العرض" : ""} بـ {money(offer.price)}. الخصم بيتحسب لوحده في السلة.
+            </p>
+          ))}
+          <AddToCart product={{ id: product.id, name: product.name, price: product.price, sizes: product.sizes, colors: product.colors, soldOut: isSoldOut(product), stock: product.stock }} />
           {ask && <a className="platform-secondary sf-ask" href={ask} target="_blank" rel="noopener noreferrer">استفسار عبر واتساب</a>}
           {product.description && <p className="sf-pre sf-description">{product.description}</p>}
         </div>

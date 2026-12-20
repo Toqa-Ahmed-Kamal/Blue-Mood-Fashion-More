@@ -17,21 +17,20 @@ import {
 } from "../lib/cart.ts";
 import { catalog, findProduct, priceOf, visibleCatalog } from "../lib/site-data.ts";
 
-const visible = (category) => visibleCatalog.filter((product) => product.category === category).map((product) => product.id);
+// Pieces that can go in an offer (the "sold singly only" ones are tested on their own).
+const visible = (category) => visibleCatalog.filter((product) => product.category === category && !product.noOffer).map((product) => product.id);
 const pajamas = visible("winter-pajamas");
 const blankets = visible("wearable-blankets");
 const robe = visible("robes")[0];
-// A second single piece for the cart tests (the abayas section is closed).
-const abaya = visible("robes")[1];
+const abaya = visible("abayas")[0];
 const hiddenAbaya = catalog.find((product) => product.hidden && product.category === "abayas").id;
 
-test("the store has its sections with enough pieces for both offers; the abayas section is closed", () => {
+test("the store has its sections with enough pieces for both offers; the abayas section is open again", () => {
   for (const category of ["robes", "winter-pajamas", "wearable-blankets"]) {
     assert.ok(visible(category).length > 0, category);
   }
-  assert.deepEqual(visible("abayas"), [], "no abayas on the store");
-  const closed = catalog.find((product) => product.category === "abayas" && !product.hidden).id;
-  assert.equal(resolveCart({ items: [{ productId: closed, quantity: 1 }] }).error, "INVALID_ITEM", "an abaya can't be ordered");
+  assert.ok(visible("abayas").length > 0, "abayas are on the store");
+  assert.equal(resolveCart({ items: [{ productId: abaya, quantity: 1 }] }).error, undefined, "an abaya can be ordered");
   assert.ok(pajamas.length >= 4);
   assert.ok(blankets.length >= 1);
 });

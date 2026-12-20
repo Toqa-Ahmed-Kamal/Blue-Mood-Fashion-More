@@ -3,8 +3,11 @@
 //   sold        orders confirmed, shipped or delivered (a "new" order is not counted yet; cancelled never)
 //   revenue     what the sold orders' products sold for (delivery fees are shown apart: they go to the courier)
 //   cost        each line's cost as it was when ordered; lines without a cost are counted and shown
-//   gross       revenue − cost;  net = gross − the period's expenses
+//   gross       revenue − cost;  net = gross − the period's expenses − extra charges the shipping companies kept
+//               (overweight, return shipping…) on the period's orders, cancelled ones included
 //   returns     pieces given back from a delivered order come off its revenue and cost
+import { chargesTotal } from "./shipment.ts";
+import { paidShare } from "./shop-marketing.ts";
 import { returnedAmount, returnedByLine, swapAmount } from "./shop-order-tools.ts";
 import type { ShopOrder, ShopOrderStatus } from "./shop-orders.ts";
 import { MAX_PRICE } from "./shop.ts";
@@ -66,11 +69,13 @@ export type MoneyReport = {
   linesWithoutCost: number;
   gross: number;
   expenses: number;
+  /** Extra money the shipping companies kept on the period's orders (a cost, cancelled orders included). */
+  shippingCharges: number;
   net: number;
   topProducts: { productId: string; name: string; pieces: number; revenue: number }[];
 };
 
-type ReportOrder = Pick<ShopOrder, "createdAt" | "status" | "lines" | "subtotal" | "shippingFee"> & Partial<Pick<ShopOrder, "returns">>;
+type ReportOrder = Pick<ShopOrder, "createdAt" | "status" | "lines" | "subtotal" | "shippingFee"> & Partial<Pick<ShopOrder, "returns" | "shipment" | "discount">>;
 
 export function moneyReport(orders: readonly ReportOrder[], expenses: readonly Pick<ShopExpense, "date" | "amount">[], from: string, to: string): MoneyReport {
   const inRange = (day: string) => day >= from && day <= to;
@@ -79,18 +84,21 @@ export function moneyReport(orders: readonly ReportOrder[], expenses: readonly P
   const waiting = { orders: 0, revenue: 0 };
   let cost = 0;
   let linesWithoutCost = 0;
+  let shippingCharges = 0;
   const products = new Map<string, { productId: string; name: string; pieces: number; revenue: number }>();
   for (const order of orders) {
     if (!inRange(cairoDay(order.createdAt))) continue;
     counts[order.status] += 1;
+    shippingCharges += chargesTotal(order.shipment);
     if (order.status === "new") {
       waiting.orders += 1;
-      waiting.revenue += order.subtotal;
+      waiting.revenue += order.subtotal - (order.discount ?? 0);
     }
     if (!SOLD.includes(order.status)) continue;
     sold.orders += 1;
     // Pieces the customer gave back are out of the sale (their price and cost); pieces taken instead are in.
-    sold.revenue += order.subtotal - returnedAmount(order) + swapAmount(order);
+    // An offer's discount comes off (the returned pieces' share of it too, inside returnedAmount).
+    sold.revenue += order.subtotal - (order.discount ?? 0) - returnedAmount(order) + swapAmount(order);
     sold.delivery += order.shippingFee ?? 0;
     const back = returnedByLine(order);
     for (const line of order.lines) {
@@ -103,7 +111,7 @@ export function moneyReport(orders: readonly ReportOrder[], expenses: readonly P
       else cost += line.cost * quantity;
       const entry = products.get(line.productId) ?? { productId: line.productId, name: line.name, pieces: 0, revenue: 0 };
       entry.pieces += quantity;
-      entry.revenue += line.price * quantity;
+      entry.revenue += Math.round(line.price * quantity * paidShare(order) * 100) / 100;
       products.set(line.productId, entry);
     }
     for (const item of order.returns ?? []) {
@@ -130,7 +138,8 @@ export function moneyReport(orders: readonly ReportOrder[], expenses: readonly P
     linesWithoutCost,
     gross,
     expenses: spent,
-    net: gross - spent,
+    shippingCharges: Math.round(shippingCharges * 100) / 100,
+    net: Math.round((gross - spent - shippingCharges) * 100) / 100,
     topProducts: [...products.values()].sort((a, b) => b.revenue - a.revenue || b.pieces - a.pieces).slice(0, 10),
   };
 }

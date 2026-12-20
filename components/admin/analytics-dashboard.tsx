@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, BadgeCheck, MessageSquareHeart, Settings, ShieldCheck, ChartLine, ChevronDown, LayoutDashboard, Megaphone, ShoppingCart, Store, UsersRound, Boxes, Calculator, ChartColumn, ChartPie, ClipboardList, Contact, Gift, HandCoins, Link2, Receipt, Tags, TrendingUp, Users, CheckCircle2, PackageCheck, ExternalLink, Eye, LogOut, Menu, Package, PanelRightClose, Pencil, RefreshCw, RotateCcw, Route, ShoppingBag, Truck, Undo2, Wallet, X, XCircle } from "lucide-react";
+import { Archive, BadgeCheck, CalendarDays, Funnel, History, KeyRound, Layers, ListChecks, MapPin, Percent, Share2, Target, Trophy, Upload, MessageSquareHeart, Settings, ShieldCheck, ChartLine, ChevronDown, LayoutDashboard, ListOrdered, Megaphone, ShoppingCart, Store, UsersRound, Boxes, Calculator, ChartColumn, ChartPie, ClipboardList, Contact, Gift, HandCoins, Link2, Receipt, Tags, TrendingUp, Users, CheckCircle2, PackageCheck, ExternalLink, Eye, LogOut, Menu, Package, PanelRightClose, Pencil, RefreshCw, RotateCcw, Route, ShoppingBag, Truck, Undo2, Wallet, X, XCircle } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -22,19 +22,20 @@ import {
 import { AllOrdersTab, OrderWindow } from "@/components/admin/all-orders";
 import { CouriersTab } from "@/components/admin/order-shipment";
 import { ContactsTab } from "@/components/admin/contacts";
-import { ChartsTab } from "@/components/admin/charts";
+import { ChartsTab, CHARTS_PARTS, type ChartsPart } from "@/components/admin/charts";
 import { OrderEditDialog } from "@/components/admin/order-edit-dialog";
 import { useAdminTableFit } from "@/components/admin/table-fit";
 import { editRecordProducts, editTotals } from "@/lib/order-edit";
-import { OldOrdersTab } from "@/components/admin/old-orders";
+import { OldOrdersTab, OLD_PARTS, type OldPart } from "@/components/admin/old-orders";
 import { WhatsAppLink, WhatsAppMenu, WhatsAppTargetPicker } from "@/components/admin/whatsapp-link";
-import { FinanceTab } from "@/components/admin/finance";
-import { InventoryTab } from "@/components/admin/inventory";
-import { PiecesTab } from "@/components/admin/pieces";
+import { FinanceTab, FINANCE_PARTS, type FinancePart } from "@/components/admin/finance";
+import { InventoryTab, INVENTORY_PARTS, type InventoryPart } from "@/components/admin/inventory";
+import { PiecesTab, PIECES_PARTS, type PiecesPart } from "@/components/admin/pieces";
 import { QuantitySummaryTab } from "@/components/admin/quantity-summary";
-import { TeamAdminTab } from "@/components/admin/team-admin";
+import { TeamAdminTab, TEAM_PARTS, type TeamPart, type TeamPending } from "@/components/admin/team-admin";
 import { UsersAdminTab } from "@/components/admin/users-admin";
 import { ReviewsAdminTab } from "@/components/admin/reviews-admin";
+import { ProductOrderTab } from "@/components/admin/product-order";
 import { TrackedLinksTab } from "@/components/admin/tracked-links";
 import type { Touch } from "@/lib/attribution";
 import type { AnalyticsOrder, AnalyticsReport, OrderRow, OrderStatus } from "@/lib/analytics-report";
@@ -86,31 +87,46 @@ const TABS = [
   { id: "pieces", label: "تحليل القطع", icon: ChartPie },
   { id: "finance", label: "الإدارة المالية", icon: Wallet },
   { id: "team", label: "الفريق والعروض", icon: UsersRound },
+  { id: "order", label: "ترتيب المنتجات", icon: ListOrdered },
   { id: "users", label: "المستخدمين والصلاحيات", icon: ShieldCheck },
   { id: "reviews", label: "ريفيوهات العملاء", icon: MessageSquareHeart },
 ] as const;
 
-type NavItem = { tab: TabId; label: string; icon: typeof Wallet; anchor?: string };
+/** One page of a section that is split into pages (finance, charts, visits, …). */
+type PagePart = FinancePart | ChartsPart | PiecesPart | OldPart | InventoryPart | TeamPart | TrafficPart | JourneyPart;
+type NavItem = { tab: TabId; label: string; icon: typeof Wallet; anchor?: PagePart };
 type NavGroup = { id: string; title: string; icon: typeof Wallet; items: NavItem[] };
 /**
- * The sidebar: sections in groups that open and close. Finance items open the finance section and
- * go straight to that part.
+ * The sidebar: sections in groups that open and close. Every item opens its own page: a section with
+ * several parts (finance, charts, visits, …) has one item per part, and each opens that part alone
+ * (not one long page to scroll).
  */
 const NAV_GROUPS: NavGroup[] = [
   { id: "overview", title: "نظرة عامة", icon: LayoutDashboard, items: [
-    { tab: "charts", label: "الرسوم البيانية", icon: ChartLine },
+    { tab: "charts", label: "الأوردرات والمبيعات", icon: ChartLine, anchor: "charts-sales" },
+    { tab: "charts", label: "حالة الأوردرات والإلغاء", icon: ListChecks, anchor: "charts-status" },
+    { tab: "charts", label: "القطع والأقسام", icon: ChartPie, anchor: "charts-pieces" },
+    { tab: "charts", label: "المكسب والمصروفات", icon: Percent, anchor: "charts-profit" },
+    { tab: "charts", label: "المحافظات والمصادر", icon: MapPin, anchor: "charts-places" },
+    { tab: "charts", label: "حالة المخزون", icon: Boxes, anchor: "charts-stock" },
   ] },
   { id: "orders", title: "الأوردرات", icon: ShoppingCart, items: [
     { tab: "all", label: "كل الأوردرات", icon: ClipboardList },
     { tab: "couriers", label: "شركات الشحن", icon: Truck },
     { tab: "contacts", label: "أسماء وأرقام العملاء", icon: Contact },
     { tab: "orders", label: "أوردرات الموقع", icon: ShoppingBag },
-    { tab: "old", label: "الأوردرات القديمة", icon: Archive },
+    { tab: "old", label: "الأوردرات القديمة", icon: Archive, anchor: "old-list" },
+    { tab: "old", label: "استيراد من تيليجرام", icon: Upload, anchor: "old-import" },
+    { tab: "old", label: "كميات الأوردرات القديمة", icon: Package, anchor: "old-quantities" },
   ] },
   { id: "stock", title: "البضاعة", icon: Boxes, items: [
-    { tab: "inventory", label: "المخزون", icon: Boxes },
+    { tab: "inventory", label: "المخزون", icon: Boxes, anchor: "inv-stock" },
+    { tab: "inventory", label: "سجل حركة المخزون", icon: History, anchor: "inv-moves" },
     { tab: "quantities", label: "حصر كميات المصنع", icon: Package },
-    { tab: "pieces", label: "تحليل القطع", icon: ChartPie },
+    { tab: "pieces", label: "ملخص القطع", icon: ChartPie, anchor: "pieces-summary" },
+    { tab: "pieces", label: "أكتر المنتجات مبيعًا", icon: Trophy, anchor: "pieces-top" },
+    { tab: "pieces", label: "المبيعات حسب القسم والشهر", icon: CalendarDays, anchor: "pieces-trend" },
+    { tab: "pieces", label: "قطع متباعتش", icon: Layers, anchor: "pieces-still" },
   ] },
   { id: "money", title: "الفلوس", icon: Wallet, items: [
     { tab: "finance", label: "ملخص المكسب", icon: Wallet, anchor: "fin-summary" },
@@ -121,13 +137,23 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "store", title: "المنتجات والعروض", icon: Store, items: [
     { tab: "finance", label: "المنتجات والأسعار", icon: Tags, anchor: "fin-products" },
+    { tab: "order", label: "ترتيب المنتجات", icon: ListOrdered },
     { tab: "finance", label: "حاسبة التسعير", icon: Calculator, anchor: "fin-calculator" },
-    { tab: "team", label: "الفريق والعروض", icon: UsersRound },
+    { tab: "team", label: "العروض", icon: Gift, anchor: "team-bundles" },
+    { tab: "team", label: "منتجات الفريق للموافقة", icon: UsersRound, anchor: "team-approvals" },
+    { tab: "team", label: "ادمن اكونت", icon: KeyRound, anchor: "team-account" },
     { tab: "reviews", label: "ريفيوهات العملاء", icon: MessageSquareHeart },
   ] },
   { id: "marketing", title: "التسويق", icon: Megaphone, items: [
-    { tab: "traffic", label: "الزيارات", icon: ChartColumn },
-    { tab: "journey", label: "رحلة العميلة والمنتجات", icon: Users },
+    { tab: "traffic", label: "الزيارات يوم بيوم", icon: ChartColumn, anchor: "traffic-daily" },
+    { tab: "traffic", label: "مصادر الزيارات", icon: Share2, anchor: "traffic-sources" },
+    { tab: "traffic", label: "أداء كل مصدر", icon: ClipboardList, anchor: "traffic-performance" },
+    { tab: "traffic", label: "قيمة الطلبات والتحويل", icon: TrendingUp, anchor: "traffic-value" },
+    { tab: "traffic", label: "أفضل الحملات", icon: Target, anchor: "traffic-campaigns" },
+    { tab: "traffic", label: "Facebook و Instagram", icon: Megaphone, anchor: "traffic-meta" },
+    { tab: "journey", label: "رحلة العميلة", icon: Funnel, anchor: "journey-funnel" },
+    { tab: "journey", label: "المنتجات الأكثر مشاهدة", icon: Eye, anchor: "journey-top" },
+    { tab: "journey", label: "كل المنتجات", icon: Users, anchor: "journey-products" },
     { tab: "links", label: "لينكات المتابعة", icon: Link2 },
   ] },
   { id: "settings", title: "الإعدادات", icon: Settings, items: [
@@ -140,11 +166,11 @@ export type DashboardAccess = { owner: boolean; name: string; permissions: strin
 const OWNER: DashboardAccess = { owner: true, name: "", permissions: ["orders", "stock", "products", "money", "marketing"] };
 /** The sections a sidebar item needs (all of them). Kept in step with the checks in the admin APIs. */
 function itemNeeds(item: NavItem): string[] | "owner" {
-  if (item.tab === "users") return "owner";
+  if (item.tab === "users" || item.anchor === "team-account") return "owner";
   if (item.tab === "charts") return ["money"];
   if (item.tab === "all" || item.tab === "orders" || item.tab === "old" || item.tab === "couriers" || item.tab === "contacts") return ["orders"];
   if (item.tab === "inventory" || item.tab === "quantities" || item.tab === "pieces") return ["stock"];
-  if (item.tab === "team" || item.tab === "reviews") return ["products"];
+  if (item.tab === "team" || item.tab === "reviews" || item.tab === "order") return ["products"];
   if (item.tab === "traffic" || item.tab === "journey" || item.tab === "links") return ["marketing"];
   if (item.anchor === "fin-products") return ["products"];
   if (item.anchor === "fin-calculator") return ["products", "money"];
@@ -159,19 +185,11 @@ const canOpen = (access: DashboardAccess, item: NavItem) => {
 const REPORT_TABS: readonly TabId[] = ["orders", "traffic", "journey"];
 const NAV_GROUPS_KEY = "bm-admin-nav-groups";
 
-/** Scrolls to a part of a section once it is on the page (sections load their data first). */
-function scrollToAnchor(anchor: string) {
-  const started = Date.now();
-  const tryScroll = () => {
-    const target = document.getElementById(anchor);
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
-    if (Date.now() - started < 8000) window.setTimeout(tryScroll, 120);
-  };
-  tryScroll();
-}
+/** The page a sidebar item opens, as it shows in the address (?page=…), so reload and back keep it. */
+const pageOf = (item: NavItem) => item.anchor ?? item.tab;
+/** The item for a page in the address; an older address that names a whole section opens its first page. */
+const itemForPage = (items: NavItem[], page: string | null | undefined) => (page ? items.find((item) => pageOf(item) === page) ?? items.find((item) => item.tab === page) : undefined);
+const PAGE_PARAM = "page";
 const SIDEBAR_KEY = "bm-admin-sidebar";
 const isNarrow = () => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches;
 type TabId = (typeof TABS)[number]["id"];
@@ -188,7 +206,7 @@ type Report = AnalyticsReport;
 type OrderUpdate = (id: string, status: OrderStatus, value: number | null, at: string | null) => void;
 type DepositUpdate = (id: string, deposit: OrderRow["deposit"]) => void;
 
-export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAccess }) {
+export function AnalyticsDashboard({ access = OWNER, initialPage }: { access?: DashboardAccess; initialPage?: string }) {
   const router = useRouter();
   const has = (permission: string) => access.owner || access.permissions.includes(permission);
   // The sidebar shows only what this person may open; groups left empty are hidden.
@@ -201,11 +219,12 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  // Opens on "كل الأوردرات" (the section used every day), or the first section this person may open.
-  const [tab, setTab] = useState<TabId>(() => (has("orders") ? "all" : navItems[0]?.tab ?? "all"));
-  const [anchorAtStart] = useState<string | null>(() => (has("orders") ? null : navItems[0]?.anchor ?? null));
-  // What the team account sent and is waiting for approval (badge on "الفريق والعروض").
-  const [teamPending, setTeamPending] = useState(0);
+  // Opens the page in the address (?page=…), else "كل الأوردرات" (the section used every day), or the first
+  // section this person may open.
+  const [startItem] = useState<NavItem | undefined>(() => itemForPage(navItems, initialPage) ?? (has("orders") ? navItems.find((item) => item.tab === "all") : undefined) ?? navItems[0]);
+  const [tab, setTab] = useState<TabId>(() => startItem?.tab ?? "all");
+  // What the team account sent and is waiting for approval (badges on "العروض" and "منتجات الفريق للموافقة").
+  const [teamPending, setTeamPending] = useState<TeamPending>({ products: 0, bundles: 0 });
   const canProducts = has("products");
   useEffect(() => {
     if (!canProducts) return;
@@ -213,7 +232,7 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
     fetch("/api/admin/approvals", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((result) => {
-        if (alive && result?.success) setTeamPending(result.products.length + result.bundles.filter((bundle: { status: string }) => bundle.status === "pending").length);
+        if (alive && result?.success) setTeamPending({ products: result.products.length, bundles: result.bundles.filter((bundle: { status: string }) => bundle.status === "pending").length });
       })
       .catch(() => undefined);
     return () => {
@@ -221,7 +240,7 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
     };
   }, [canProducts]);
   // Old Orders stays mounted once opened, so an import preview is not lost when switching tabs.
-  const [oldOpened, setOldOpened] = useState(false);
+  const [oldOpened, setOldOpened] = useState(() => startItem?.tab === "old");
   // Sections sidebar: open by default on wide screens, closed on phones; the choice is remembered.
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // Every table fits its card: wraps, and turns into cards when it still does not fit.
@@ -253,9 +272,18 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
     });
   }
 
-  // Which sidebar item is lit: the tab, and for finance the part last chosen.
-  const [anchor, setAnchor] = useState<string | null>(anchorAtStart);
-  const isActive = (item: NavItem) => tab === item.tab && (item.anchor ? (anchor ?? navItems.find((other) => other.tab === item.tab)?.anchor ?? "fin-summary") === item.anchor : true);
+  // Which sidebar item is lit: the tab, and for a section split into pages the page that is open.
+  const [anchor, setAnchor] = useState<PagePart | null>(() => startItem?.anchor ?? null);
+  /** The open page of a split section: the one chosen, else the first one this person may open, else its first. */
+  function partOf<T extends PagePart>(tabId: TabId, parts: readonly T[]): T {
+    const isPart = (value: PagePart | null | undefined): value is T => !!value && (parts as readonly PagePart[]).includes(value);
+    if (tab === tabId && isPart(anchor)) return anchor;
+    const first = navItems.find((item) => item.tab === tabId && isPart(item.anchor))?.anchor;
+    return isPart(first) ? first : parts[0];
+  }
+  const financePart = partOf("finance", FINANCE_PARTS);
+  const openPart = anchor ?? navItems.find((item) => item.tab === tab)?.anchor ?? null;
+  const isActive = (item: NavItem) => tab === item.tab && (item.anchor ? openPart === item.anchor : true);
   const activeItem = navItems.find(isActive);
 
   // Sidebar groups open and close; the open ones are remembered. The group of the open section stays open.
@@ -285,16 +313,38 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
     setGroups(openGroups.includes(id) ? openGroups.filter((item) => item !== id) : [...openGroups, id]);
   }
 
-  function chooseTab(id: TabId, part?: string) {
-    const group = navGroups.find((item) => item.items.some((navItem) => navItem.tab === id && (navItem.anchor ?? null) === (part ?? navItem.anchor ?? null)));
-    if (group && !openGroups.includes(group.id)) setGroups([...openGroups, group.id]);
-    setTab(id);
-    setAnchor(part ?? null);
-    if (id === "old") setOldOpened(true);
+  /** Shows a sidebar item's page alone, from its top. `push`: adds it to the address and the back button. */
+  const showItem = useCallback((item: NavItem, push: boolean) => {
+    setTab(item.tab);
+    setAnchor(item.anchor ?? null);
+    if (item.tab === "old") setOldOpened(true);
     if (isNarrow()) setSidebarOpen(false);
-    if (part) scrollToAnchor(part);
-    else window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "auto" });
+    if (push) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get(PAGE_PARAM) !== pageOf(item)) {
+        url.searchParams.set(PAGE_PARAM, pageOf(item));
+        window.history.pushState(window.history.state, "", url);
+      }
+    }
+  }, []);
+
+  function chooseItem(item: NavItem) {
+    const group = navGroups.find((entry) => entry.items.includes(item));
+    if (group && !openGroups.includes(group.id)) setGroups([...openGroups, group.id]);
+    showItem(item, true);
   }
+
+  // Back / forward between pages opened from the sidebar.
+  useEffect(() => {
+    function onPop() {
+      const page = new URL(window.location.href).searchParams.get(PAGE_PARAM);
+      const item = itemForPage(navItems, page) ?? startItem;
+      if (item) showItem(item, false);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [navItems, showItem, startItem]);
 
   const load = useCallback(async (from: string, to: string) => {
     setLoading(true);
@@ -364,7 +414,7 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
             const GroupIcon = group.icon;
             const open = openGroups.includes(group.id);
             const hasActive = group.items.some(isActive);
-            const badge = (item: NavItem) => (item.tab === "orders" && report ? report.totals.pending : item.tab === "team" ? teamPending : 0);
+            const badge = (item: NavItem) => (item.tab === "orders" && report ? report.totals.pending : item.anchor === "team-approvals" ? teamPending.products : item.anchor === "team-bundles" ? teamPending.bundles : 0);
             const groupBadge = group.items.reduce((sum, item) => sum + badge(item), 0);
             return (
               <div key={group.id} className={`admin-nav-group${open ? " open" : ""}${hasActive ? " has-active" : ""}`}>
@@ -381,12 +431,12 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
                     const first = navItems.find((other) => other.tab === item.tab) === item;
                     return (
                       <button
-                        key={`${item.tab}-${item.anchor ?? ""}`}
+                        key={pageOf(item)}
                         type="button"
                         id={first ? `tab-${item.tab}` : undefined}
                         aria-current={isActive(item) ? "page" : undefined}
                         className={isActive(item) ? "active" : ""}
-                        onClick={() => chooseTab(item.tab, item.anchor && first ? undefined : item.anchor)}
+                        onClick={() => chooseItem(item)}
                       >
                         <Icon size={16} aria-hidden="true" />
                         <span>{item.label}</span>
@@ -442,27 +492,29 @@ export function AnalyticsDashboard({ access = OWNER }: { access?: DashboardAcces
 
       {REPORT_TABS.includes(tab) && error && <p className="admin-error" role="alert">{error}</p>}
       {REPORT_TABS.includes(tab) && !report && loading && <p className="admin-muted">جاري التحميل…</p>}
-      {REPORT_TABS.includes(tab) && report && <OverviewCards report={report} />}
+      {/* The visits overview: on the site orders, and on the first page of visits and of the journey (not on every page). */}
+      {REPORT_TABS.includes(tab) && report && (tab === "orders" || openPart === "traffic-daily" || openPart === "journey-funnel") && <OverviewCards report={report} />}
       {(
         <>
           <div id={`panel-${tab}`} aria-label={TABS.find((item) => item.id === tab)?.label}>
-            {tab === "charts" && has("money") && <ChartsTab />}
+            {tab === "charts" && has("money") && <ChartsTab part={partOf("charts", CHARTS_PARTS)} />}
             {navItems.length === 0 && <p className="admin-note">مفيش أقسام مفتوحالك لسه. اطلبي من صاحبة المتجر تختارلك الأقسام.</p>}
             {tab === "all" && has("orders") && <AllOrdersTab showMoney={has("money")} />}
             {tab === "couriers" && has("orders") && <CouriersTab showMoney={has("money")} OrderWindow={OrderWindow} />}
       {tab === "contacts" && has("orders") && <ContactsTab />}
-            {tab === "traffic" && report && <TrafficTab report={report} />}
-            {tab === "journey" && report && <JourneyTab report={report} />}
+            {tab === "traffic" && report && <TrafficTab report={report} part={partOf("traffic", TRAFFIC_PARTS)} />}
+            {tab === "journey" && report && <JourneyTab report={report} part={partOf("journey", JOURNEY_PARTS)} />}
             {tab === "links" && has("marketing") && <TrackedLinksTab describe={journeyText} />}
             {tab === "orders" && report && <OrdersPanel report={report} onOrderUpdated={applyOrderUpdate} onDepositUpdated={applyDeposit} onEdited={() => void load(range.from, range.to)} />}
-            {oldOpened && <div hidden={tab !== "old"}><OldOrdersTab active={tab === "old"} /></div>}
+            {oldOpened && <div hidden={tab !== "old"}><OldOrdersTab active={tab === "old"} part={partOf("old", OLD_PARTS)} /></div>}
             {tab === "quantities" && <QuantitySummaryTab />}
-            {tab === "inventory" && <InventoryTab />}
-            {tab === "pieces" && <PiecesTab />}
-            {tab === "finance" && (has("money") || has("products")) && <FinanceTab showMoney={has("money")} showProducts={has("products")} />}
-            {tab === "team" && has("products") && <TeamAdminTab onPendingChange={setTeamPending} owner={access.owner} />}
+            {tab === "inventory" && <InventoryTab part={partOf("inventory", INVENTORY_PARTS)} />}
+            {tab === "pieces" && <PiecesTab part={partOf("pieces", PIECES_PARTS)} />}
+            {tab === "finance" && (has("money") || has("products")) && <FinanceTab showMoney={has("money")} showProducts={has("products")} part={financePart} />}
+            {tab === "team" && has("products") && <TeamAdminTab onPendingChange={setTeamPending} owner={access.owner} part={partOf("team", TEAM_PARTS)} />}
             {tab === "users" && access.owner && <UsersAdminTab />}
             {tab === "reviews" && has("products") && <ReviewsAdminTab />}
+            {tab === "order" && has("products") && <ProductOrderTab />}
           </div>
         </>
       )}
@@ -495,14 +547,21 @@ function OverviewCards({ report }: { report: Report }) {
 
 // ── 1. Traffic ─────────────────────────────────────────────────────────────
 
-function TrafficTab({ report }: { report: Report }) {
+/** The visits section, split into pages (one sidebar item each). */
+const TRAFFIC_PARTS = ["traffic-daily", "traffic-sources", "traffic-performance", "traffic-value", "traffic-campaigns", "traffic-meta"] as const;
+type TrafficPart = (typeof TRAFFIC_PARTS)[number];
+/** The customer journey section, split into pages (one sidebar item each). */
+const JOURNEY_PARTS = ["journey-funnel", "journey-top", "journey-products"] as const;
+type JourneyPart = (typeof JOURNEY_PARTS)[number];
+
+function TrafficTab({ report, part }: { report: Report; part: TrafficPart }) {
   const sourcesWithSessions = report.bySource.filter((row) => row.sessions > 0);
   const activeSources = report.bySource.filter((row) => row.sessions > 0 || row.submitted > 0);
   const metaAds = report.bySource.filter((row) => row.source === "Facebook Ads" || row.source === "Instagram Ads");
 
   return (
     <>
-      <Panel title="الزيارات والطلبات يوم بيوم">
+      {part === "traffic-daily" && <Panel title="الزيارات والطلبات يوم بيوم">
         <ChartBox height={290}>
           <LineChart data={report.timeline} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#ecdfd6" />
@@ -516,9 +575,9 @@ function TrafficTab({ report }: { report: Report }) {
             <Line yAxisId="o" type="monotone" dataKey="confirmed" name="Confirmed" stroke="#1c9d50" strokeWidth={2} dot={false} />
           </LineChart>
         </ChartBox>
-      </Panel>
+      </Panel>}
 
-      <div className="admin-grid-2">
+      {part === "traffic-sources" && <div className="admin-grid-2">
         <Panel title="مصادر الزيارات">
           {sourcesWithSessions.length === 0 ? <Empty /> : (
             <ChartBox height={260}>
@@ -547,9 +606,9 @@ function TrafficTab({ report }: { report: Report }) {
           </ChartBox>
           <TypeTable rows={report.byType} />
         </Panel>
-      </div>
+      </div>}
 
-      <Panel title="أداء كل مصدر">
+      {part === "traffic-performance" && <Panel title="أداء كل مصدر">
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>
@@ -574,11 +633,9 @@ function TrafficTab({ report }: { report: Report }) {
           </table>
         </div>
         <p className="admin-muted small">الطلب بيتحسب لآخر مصدر غير مباشر (Last Non-Direct Touch). يعني لو عميلة جت من إعلان ورجعت بعدين مباشرة، الطلب بيتحسب للإعلان، فنسبة التحويل للمصادر المدفوعة ممكن تطلع أعلى شوية من نسبة الجلسات بتاعتها.</p>
-      </Panel>
+      </Panel>}
 
-      <SourceCampaignPanel report={report} />
-
-      <div className="admin-grid-2">
+      {part === "traffic-value" && <div className="admin-grid-2">
         <Panel title="قيمة الطلبات حسب المصدر">
           {activeSources.length === 0 ? <Empty /> : (
             <ChartBox height={Math.max(220, activeSources.length * 34)}>
@@ -609,10 +666,14 @@ function TrafficTab({ report }: { report: Report }) {
             </ChartBox>
           )}
         </Panel>
-      </div>
+      </div>}
 
-      <div className="admin-grid-2">
-        <Panel title="Facebook Ads مقابل Instagram Ads">
+      {part === "traffic-campaigns" && <>
+        <CampaignPanel report={report} />
+        <SourceCampaignPanel report={report} />
+      </>}
+
+      {part === "traffic-meta" && <Panel title="Facebook Ads مقابل Instagram Ads">
           <ChartBox height={240}>
             <BarChart data={metaAds} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#ecdfd6" />
@@ -626,9 +687,7 @@ function TrafficTab({ report }: { report: Report }) {
             </BarChart>
           </ChartBox>
           <p className="admin-muted small">علشان الفصل ده يشتغل، لازم روابط إعلانات Meta يبقى فيها <code dir="ltr">utm_source={"{{site_source_name}}"}&amp;utm_medium=paid</code>.</p>
-        </Panel>
-        <CampaignPanel report={report} />
-      </div>
+        </Panel>}
     </>
   );
 }
@@ -671,7 +730,7 @@ function SourceCampaignPanel({ report }: { report: Report }) {
           </table>
         </div>
       )}
-      <p className="admin-muted small">تفصيل المصدر مع الحملة بيتسجل من أول التحديث ده. الزيارات الأقدم موجودة في جداول المصادر والحملات فوق، والطلبات الأقدم ظاهرة هنا عادي.</p>
+      <p className="admin-muted small">تفصيل المصدر مع الحملة بيتسجل من أول التحديث ده. الزيارات الأقدم موجودة في &quot;أداء كل مصدر&quot; و&quot;أفضل الحملات&quot;، والطلبات الأقدم ظاهرة هنا عادي.</p>
     </Panel>
   );
 }
@@ -713,7 +772,7 @@ function CampaignPanel({ report }: { report: Report }) {
 
 // ── 2. Customer journey & products ─────────────────────────────────────────
 
-function JourneyTab({ report }: { report: Report }) {
+function JourneyTab({ report, part }: { report: Report; part: JourneyPart }) {
   const { funnel } = report;
   const steps = [
     { label: "دخلت الموقع", count: funnel.sessions },
@@ -731,7 +790,7 @@ function JourneyTab({ report }: { report: Report }) {
 
   return (
     <>
-      <Panel title="رحلة العميلة: من الدخول لحد إرسال الطلب">
+      {part === "journey-funnel" && <Panel title="رحلة العميلة: من الدخول لحد إرسال الطلب">
         <div className="admin-funnel">
           {steps.map((step, index) => {
             const share = ratio(step.count, funnel.sessions);
@@ -751,9 +810,9 @@ function JourneyTab({ report }: { report: Report }) {
           })}
         </div>
         <p className="admin-muted small">كل خطوة بتتحسب مرة واحدة لكل جلسة. &quot;فتحت منتج&quot; يعني فتحت صورة المنتج بالكامل. الرحلة بتتسجل من أول التحديث ده، فالأرقام الأقدم ممكن تبان أقل. رحلة كل عميلة بالتفصيل موجودة جوه تفاصيل الأوردر.</p>
-      </Panel>
+      </Panel>}
 
-      <Panel
+      {part === "journey-top" && <Panel
         title="المنتجات الأكثر مشاهدة وإضافة للسلة"
         action={(
           <div className="admin-presets small" role="group">
@@ -776,9 +835,9 @@ function JourneyTab({ report }: { report: Report }) {
             </BarChart>
           </ChartBox>
         )}
-      </Panel>
+      </Panel>}
 
-      <ProductsTable report={report} />
+      {part === "journey-products" && <ProductsTable report={report} />}
     </>
   );
 }
