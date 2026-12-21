@@ -9,6 +9,9 @@
 //   catalog:soldout:auto   SET   product IDs whose inventory reached 0 (written by lib/stock-sync.ts)
 //   catalog:edits          HASH  productId → JSON ProductEdit: a built-in product's name / description / size / hidden
 //   catalog:order          HASH  category → JSON [productId…]: the order of the products in that store section
+//   catalog:shipping       HASH  governorate → shipping price changed from the admin ("none" = confirmed with the customer)
+import { parseShippingFees, shippingFeeWrites } from "./shipping-fees.ts";
+import { setShippingFees, type ShippingFees } from "./shipping-rates.ts";
 import { parseCustomProduct, parseProductEdit } from "./custom-products.ts";
 import { parseProductOrder } from "./product-order.ts";
 import { redisPipeline } from "./redis.ts";
@@ -31,6 +34,8 @@ const BIG_SIZE = (storeId: StoreId) => key(storeId, "catalog:bigsize");
 const EDITS = (storeId: StoreId) => key(storeId, "catalog:edits");
 /** HASH category → JSON list of product IDs: the order of the products in each store section. */
 const ORDER = (storeId: StoreId) => key(storeId, "catalog:order");
+/** HASH governorate → shipping price set from the admin. */
+const SHIPPING = (storeId: StoreId) => key(storeId, "catalog:shipping");
 /** Factory prices (finance-store); read here only to find the offer's "one per offer" pajamas. */
 const COSTS = (storeId: StoreId) => key(storeId, "finance:costs");
 
@@ -89,6 +94,23 @@ export async function saveProductOrder(storeId: StoreId, category: CatalogCatego
   cached = null;
   if (ids.length === 0) return stored === null || stored === undefined;
   return typeof stored === "string" && stored === value;
+}
+
+export async function loadShippingFees(storeId: StoreId): Promise<ShippingFees> {
+  const [flat] = await redisPipeline([["HGETALL", SHIPPING(storeId)]], "read", 5000);
+  return parseShippingFees(flat);
+}
+
+/** Saves the changed shipping prices (the others stay as they are) and returns all of them, read back. */
+export async function saveShippingFees(storeId: StoreId, fees: ShippingFees): Promise<ShippingFees> {
+  const { set, remove } = shippingFeeWrites(fees);
+  const results = await redisPipeline([
+    ...(set.length ? [["HSET", SHIPPING(storeId), ...set]] : []),
+    ...(remove.length ? [["HDEL", SHIPPING(storeId), ...remove]] : []),
+    ["HGETALL", SHIPPING(storeId)],
+  ], "write");
+  cached = null;
+  return parseShippingFees(results.at(-1));
 }
 
 /** STR JSON { productId: { sold, left, best? } } shown on the store (written by lib/stock-sync.ts). */
@@ -208,7 +230,7 @@ export async function ensureCustomProducts(storeId: StoreId, force = false) {
   if (!isBm(storeId)) return [];
   if (!force && cached && Date.now() - cached.at < CACHE_MS) return cached.products;
   try {
-    const [products, soldOut, autoSoldOut, prices, wasPrices, bigSize, edits, costs, bundles, order] = await Promise.all([loadCustomProducts(storeId), loadSoldOut(storeId), loadAutoSoldOut(storeId), loadPrices(storeId), loadWasPrices(storeId), loadBigSize(storeId), loadProductEdits(storeId), loadProductCosts(storeId), loadBundles(storeId), loadProductOrder(storeId)]);
+    const [products, soldOut, autoSoldOut, prices, wasPrices, bigSize, edits, costs, bundles, order, shippingFees] = await Promise.all([loadCustomProducts(storeId), loadSoldOut(storeId), loadAutoSoldOut(storeId), loadPrices(storeId), loadWasPrices(storeId), loadBigSize(storeId), loadProductEdits(storeId), loadProductCosts(storeId), loadBundles(storeId), loadProductOrder(storeId), loadShippingFees(storeId)]);
     cached = { at: Date.now(), products };
     setProductEdits(edits);
     setOfferLimited(offerLimitedFromCosts(Object.values(costs)));
@@ -222,6 +244,7 @@ export async function ensureCustomProducts(storeId: StoreId, force = false) {
     setPriceOverrides(prices);
     setWasPrices(wasPrices);
     setProductOrder(order);
+    setShippingFees(shippingFees);
     return products;
   } catch {
     return cached?.products ?? [];
@@ -242,10 +265,10 @@ function parseStats(raw: unknown): Record<string, ProductStat> {
   }
 }
 
-export async function loadCustomProductsForPage(storeId: StoreId): Promise<{ products: CatalogProduct[]; soldOut: string[]; prices: Record<string, number>; wasPrices: Record<string, number>; stats: Record<string, ProductStat>; bigSize: string[]; edits: Record<string, ProductEdit>; offerLimited: string[]; christmasLimited: string[]; offerExcluded: string[]; bundles: Bundle[]; order: ProductOrder }> {
+export async function loadCustomProductsForPage(storeId: StoreId): Promise<{ products: CatalogProduct[]; soldOut: string[]; prices: Record<string, number>; wasPrices: Record<string, number>; stats: Record<string, ProductStat>; bigSize: string[]; edits: Record<string, ProductEdit>; offerLimited: string[]; christmasLimited: string[]; offerExcluded: string[]; bundles: Bundle[]; order: ProductOrder; shippingFees: ShippingFees }> {
   const url = process.env.KV_REST_API_URL?.trim().replace(/\/+$/, "");
   const token = (process.env.KV_REST_API_READ_ONLY_TOKEN ?? process.env.KV_REST_API_TOKEN)?.trim();
-  if (!url || !token) return { products: [], soldOut: [], prices: {}, wasPrices: {}, stats: {}, bigSize: [], edits: {}, offerLimited: [], christmasLimited: [], offerExcluded: [], bundles: [], order: {} };
+  if (!url || !token) return { products: [], soldOut: [], prices: {}, wasPrices: {}, stats: {}, bigSize: [], edits: {}, offerLimited: [], christmasLimited: [], offerExcluded: [], bundles: [], order: {}, shippingFees: {} };
   const read = async (command: string) => {
     try {
       const response = await fetch(`${url}/${command}`, {
@@ -259,7 +282,7 @@ export async function loadCustomProductsForPage(storeId: StoreId): Promise<{ pro
       return null;
     }
   };
-  const [products, soldOut, autoSoldOut, prices, wasPrices, stats, bigSize, edits, costs, bundles, order] = await Promise.all([
+  const [products, soldOut, autoSoldOut, prices, wasPrices, stats, bigSize, edits, costs, bundles, order, shippingFees] = await Promise.all([
     read(`hgetall/${encodeURIComponent(PRODUCTS(storeId))}`),
     read(`smembers/${encodeURIComponent(SOLD_OUT(storeId))}`),
     read(`smembers/${encodeURIComponent(AUTO_SOLD_OUT(storeId))}`),
@@ -271,13 +294,14 @@ export async function loadCustomProductsForPage(storeId: StoreId): Promise<{ pro
     read(`hgetall/${encodeURIComponent(COSTS(storeId))}`),
     read(`hgetall/${encodeURIComponent(BUNDLES(storeId))}`),
     read(`hgetall/${encodeURIComponent(ORDER(storeId))}`),
+    read(`hgetall/${encodeURIComponent(SHIPPING(storeId))}`),
   ]);
   // The store does not need to know why a product is out: the admin's switch and the inventory both count.
   const out = [...new Set([...(Array.isArray(soldOut) ? soldOut : []), ...(Array.isArray(autoSoldOut) ? autoSoldOut : [])].map(String))];
   const list = parseList(products);
   const addedCategory = new Map(list.map((product) => [product.id, product.category]));
   const categoryOf = (id: string) => addedCategory.get(id) ?? findProduct(id)?.category;
-  return { products: list, soldOut: out, prices: parsePrices(prices), wasPrices: parseWasPrices(wasPrices), stats: parseStats(stats), bigSize: Array.isArray(bigSize) ? bigSize.map(String) : [], edits: parseEdits(edits), offerLimited: offerLimitedFromCosts(parseCosts(costs)), christmasLimited: christmasLimitedFromCosts(parseCosts(costs)), offerExcluded: offerExcludedFromCosts(parseCosts(costs), categoryOf), bundles: parseBundles(bundles).filter((bundle) => bundle.status === "live"), order: parseProductOrder(order) };
+  return { products: list, soldOut: out, prices: parsePrices(prices), wasPrices: parseWasPrices(wasPrices), stats: parseStats(stats), bigSize: Array.isArray(bigSize) ? bigSize.map(String) : [], edits: parseEdits(edits), offerLimited: offerLimitedFromCosts(parseCosts(costs)), christmasLimited: christmasLimitedFromCosts(parseCosts(costs)), offerExcluded: offerExcludedFromCosts(parseCosts(costs), categoryOf), bundles: parseBundles(bundles).filter((bundle) => bundle.status === "live"), order: parseProductOrder(order), shippingFees: parseShippingFees(shippingFees) };
 }
 
 /** Saves a product (and its photo when given), then reads it back before reporting success. */

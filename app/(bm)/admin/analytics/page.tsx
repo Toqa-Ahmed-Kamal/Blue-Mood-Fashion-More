@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { AnalyticsDashboard } from "@/components/admin/analytics-dashboard";
 import { CatalogSync } from "@/components/catalog-sync";
-import { loadAutoSoldOut, loadBigSize, loadCustomProducts, loadPrices, loadProductEdits, loadSoldOut, loadWasPrices } from "@/lib/custom-products-store";
+import { loadAutoSoldOut, loadBigSize, loadCustomProducts, loadPrices, loadProductEdits, loadShippingFees, loadSoldOut, loadWasPrices } from "@/lib/custom-products-store";
 import { ADMIN_COOKIE } from "@/lib/admin-auth";
 import { USER_COOKIE, accessFromTokens } from "@/lib/admin-users";
 import { STORE_SESSION_COOKIE } from "@/lib/platform/sessions";
@@ -26,7 +26,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const access = await accessFromTokens(storeId, { admin: jar.get(ADMIN_COOKIE)?.value, user: jar.get(USER_COOKIE)?.value, session: jar.get(STORE_SESSION_COOKIE)?.value }).catch(() => null);
   if (!access) redirect("/admin/login");
   // Fresh read: the admin must see a product right after adding it.
-  const [products, manualOut, autoOut, bigSize, prices, wasPrices, edits] = await Promise.all([
+  const [products, manualOut, autoOut, bigSize, prices, wasPrices, edits, shippingFees] = await Promise.all([
     loadCustomProducts(storeId).catch(() => []),
     loadSoldOut(storeId).catch(() => []),
     loadAutoSoldOut(storeId).catch(() => []),
@@ -34,6 +34,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
     loadPrices(storeId).catch(() => ({})),
     loadWasPrices(storeId).catch(() => ({})),
     loadProductEdits(storeId).catch(() => ({})),
+    loadShippingFees(storeId).catch(() => ({})),
   ]);
   const soldOut = [...new Set([...manualOut, ...autoOut])];
   // Which page of the dashboard to open (?page=…, set when a sidebar item is chosen); checked against
@@ -41,7 +42,7 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   const page = (await searchParams).page;
   const initialPage = typeof page === "string" ? page : undefined;
   return (
-    <CatalogSync products={products} soldOut={soldOut} prices={prices} wasPrices={wasPrices} bigSize={bigSize} edits={edits}>
+    <CatalogSync products={products} soldOut={soldOut} prices={prices} wasPrices={wasPrices} bigSize={bigSize} edits={edits} shippingFees={shippingFees}>
       <AnalyticsDashboard access={{ owner: access.owner, name: access.name, permissions: access.permissions }} initialPage={initialPage} />
     </CatalogSync>
   );

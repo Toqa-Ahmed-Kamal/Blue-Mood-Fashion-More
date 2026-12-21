@@ -115,7 +115,10 @@ export function unservedAreaFor(governorate: string, area: string) {
   for (const entry of unservedAreas) {
     const inGovernorate = entry.governorates.length === 0 || entry.governorates.some((name) => foldArabic(name) === governorateKey);
     if (!inGovernorate) continue;
-    if (entry.keywords.includes("*")) return entry.name;
+    if (entry.keywords.includes("*")) {
+      if (servedByAdmin(governorateKey)) continue;
+      return entry.name;
+    }
     if (areaKey && entry.keywords.some((keyword) => areaKey.includes(foldArabic(keyword)))) return entry.name;
   }
   return null;
@@ -125,7 +128,32 @@ export function unservedAreaFor(governorate: string, area: string) {
 export function unservedAreasIn(governorate: string) {
   const key = foldArabic(governorate);
   return unservedAreas
+    .filter((entry) => !(entry.keywords.includes("*") && servedByAdmin(key)))
     .filter((entry) => [...entry.governorates, ...(entry.home ?? [])].some((name) => foldArabic(name) === key))
+    .map((entry) => entry.name);
+}
+
+/** Prices set from the admin ("أسعار الشحن"): governorate → fee, or null = "confirmed with the customer". */
+export type ShippingFees = Record<string, number | null>;
+let adminFees: ShippingFees = {};
+
+/** Governorates missing here keep the price in the table above. */
+export function setShippingFees(fees: ShippingFees) {
+  adminFees = fees;
+}
+
+/** The price in the table above, before any change from the admin. */
+export function originalShippingFee(governorate: string) {
+  return shippingRates.find((rate) => rate.governorate === governorate && rate.area === "*")?.fee ?? null;
+}
+
+/** A whole governorate the regular shipping does not serve, unless the admin gave it a price. */
+const servedByAdmin = (governorateKey: string) => Object.entries(adminFees).some(([name, fee]) => fee !== null && foldArabic(name) === governorateKey);
+
+/** Names of every unserved area still without a price (the note under the checkout total). */
+export function unpricedAreaNames() {
+  return unservedAreas
+    .filter((entry) => !(entry.keywords.includes("*") && entry.governorates.every((name) => servedByAdmin(foldArabic(name)))))
     .map((entry) => entry.name);
 }
 
@@ -174,8 +202,10 @@ export function findShippingRate(governorate: string, area: string): (ShippingRa
     (rate) => normalizeRateLabel(rate.governorate) === governorateKey,
   );
 
-  const matchedRate = matchingGovernorate.find((rate) => normalizeRateLabel(rate.area) === areaKey)
-    ?? matchingGovernorate.find((rate) => rate.area.trim() === "*");
+  const wholeGovernorate = matchingGovernorate.find((rate) => rate.area.trim() === "*");
+  const adminFee = wholeGovernorate ? adminFees[wholeGovernorate.governorate] : undefined;
+  const matchedRate = matchingGovernorate.find((rate) => rate.area.trim() !== "*" && normalizeRateLabel(rate.area) === areaKey)
+    ?? (wholeGovernorate && adminFee !== undefined ? { ...wholeGovernorate, fee: adminFee } : wholeGovernorate);
 
   if (!matchedRate || matchedRate.fee === null) return matchedRate;
   return Number.isFinite(matchedRate.fee) && matchedRate.fee >= 0

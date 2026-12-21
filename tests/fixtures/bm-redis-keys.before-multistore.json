@@ -565,6 +565,10 @@
   [
    "HGETALL",
    "bm:dev:v1:catalog:order"
+  ],
+  [
+   "HGETALL",
+   "bm:dev:v1:catalog:shipping"
   ]
  ],
  "products.loadCustomProductsForPage": [
@@ -611,6 +615,10 @@
   [
    "REST",
    "hgetall/bm:dev:v1:catalog:order"
+  ],
+  [
+   "REST",
+   "hgetall/bm:dev:v1:catalog:shipping"
   ]
  ],
  "products.saveCustomProduct": [
@@ -941,6 +949,10 @@
    "bm:dev:v1:catalog:order"
   ],
   [
+   "HGETALL",
+   "bm:dev:v1:catalog:shipping"
+  ],
+  [
    "ZRANGE",
    "bm:dev:v1:orders"
   ],
@@ -1021,6 +1033,10 @@
   [
    "HGETALL",
    "bm:dev:v1:catalog:order"
+  ],
+  [
+   "HGETALL",
+   "bm:dev:v1:catalog:shipping"
   ]
  ],
  "team.loadTeamPasswordHash": [

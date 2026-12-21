@@ -2945,3 +2945,14 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .platform-plan { border-top: 1px solid var(--line); padding-top: 0.8rem; }
 .platform-over { color: var(--danger); font-weight: 700; }
 .platform-plan-notice { margin: 0 0 1rem; padding: 0.7rem 0.9rem; border-radius: 10px; border: 1px solid var(--gold, var(--line)); background: var(--paper); font-weight: 600; }
+
+/* "أسعار الشحن": one price per governorate */
+.shipping-fees-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 12px 0; }
+.shipping-fee { display: grid; gap: 4px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-weight: 700; }
+.shipping-fee.changed { border-color: var(--brand); background: #fff; }
+.shipping-fee.bad { border-color: var(--danger); }
+.shipping-fee-input { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+.shipping-fee-input input { width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; color: var(--navy); }
+.shipping-fee small { min-height: 1.4em; color: var(--muted); font-weight: 400; }
+.shipping-fee.bad small { color: var(--danger); }
+.shipping-fees-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }

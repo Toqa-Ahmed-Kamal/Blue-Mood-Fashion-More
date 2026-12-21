@@ -35,6 +35,7 @@ import { QuantitySummaryTab } from "@/components/admin/quantity-summary";
 import { TeamAdminTab, TEAM_PARTS, type TeamPart, type TeamPending } from "@/components/admin/team-admin";
 import { UsersAdminTab } from "@/components/admin/users-admin";
 import { ReviewsAdminTab } from "@/components/admin/reviews-admin";
+import { ShippingFeesTab } from "@/components/admin/shipping-fees";
 import { ProductOrderTab } from "@/components/admin/product-order";
 import { TrackedLinksTab } from "@/components/admin/tracked-links";
 import type { Touch } from "@/lib/attribution";
@@ -88,6 +89,7 @@ const TABS = [
   { id: "finance", label: "الإدارة المالية", icon: Wallet },
   { id: "team", label: "الفريق والعروض", icon: UsersRound },
   { id: "order", label: "ترتيب المنتجات", icon: ListOrdered },
+  { id: "shipping", label: "أسعار الشحن", icon: Truck },
   { id: "users", label: "المستخدمين والصلاحيات", icon: ShieldCheck },
   { id: "reviews", label: "ريفيوهات العملاء", icon: MessageSquareHeart },
 ] as const;
@@ -137,6 +139,7 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "store", title: "المنتجات والعروض", icon: Store, items: [
     { tab: "finance", label: "المنتجات والأسعار", icon: Tags, anchor: "fin-products" },
+    { tab: "shipping", label: "أسعار الشحن", icon: Truck },
     { tab: "order", label: "ترتيب المنتجات", icon: ListOrdered },
     { tab: "finance", label: "حاسبة التسعير", icon: Calculator, anchor: "fin-calculator" },
     { tab: "team", label: "العروض", icon: Gift, anchor: "team-bundles" },
@@ -170,7 +173,7 @@ function itemNeeds(item: NavItem): string[] | "owner" {
   if (item.tab === "charts") return ["money"];
   if (item.tab === "all" || item.tab === "orders" || item.tab === "old" || item.tab === "couriers" || item.tab === "contacts") return ["orders"];
   if (item.tab === "inventory" || item.tab === "quantities" || item.tab === "pieces") return ["stock"];
-  if (item.tab === "team" || item.tab === "reviews" || item.tab === "order") return ["products"];
+  if (item.tab === "team" || item.tab === "reviews" || item.tab === "order" || item.tab === "shipping") return ["products"];
   if (item.tab === "traffic" || item.tab === "journey" || item.tab === "links") return ["marketing"];
   if (item.anchor === "fin-products") return ["products"];
   if (item.anchor === "fin-calculator") return ["products", "money"];
@@ -515,6 +518,7 @@ export function AnalyticsDashboard({ access = OWNER, initialPage }: { access?: D
             {tab === "users" && access.owner && <UsersAdminTab />}
             {tab === "reviews" && has("products") && <ReviewsAdminTab />}
             {tab === "order" && has("products") && <ProductOrderTab />}
+            {tab === "shipping" && has("products") && <ShippingFeesTab />}
           </div>
         </>
       )}

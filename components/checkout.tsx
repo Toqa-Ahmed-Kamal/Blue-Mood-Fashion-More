@@ -21,7 +21,7 @@ import {
   normalizePhoneDigits,
   productLink,
 } from "@/lib/order-flow";
-import { UNSERVED_AREA_NOTE, findShippingRate, governorateShippingFee, isValidShippingArea, shippingAreasFor, shippingGovernorates, unservedAreasIn } from "@/lib/shipping-rates";
+import { UNSERVED_AREA_NOTE, findShippingRate, governorateShippingFee, isValidShippingArea, shippingAreasFor, shippingGovernorates, unpricedAreaNames, unservedAreasIn } from "@/lib/shipping-rates";
 import { findProduct, isSoldOut, offerPrice, optionName, priceOf } from "@/lib/site-data";
 import { SiteHeader } from "@/components/store-chrome";
 import { MANUAL_CHANNELS, type ManualChannel } from "@/lib/manual-order";
@@ -383,7 +383,7 @@ export function Checkout() {
                   <dd>{formatEGP(totals.total ?? totals.subtotal)}{totals.total === null && <small> + الشحن</small>}</dd>
                 </div>
               </dl>
-              <p className="fine-print">سعر الشحن حسب المحافظة وبيظهر جنب اسمها. المناطق غير المخدومة بالشحن العادي (سيناء، الوادي الجديد، العين السخنة، المتايف العالي، حلايب وشلاتين، السلوم، صحراء القاهرة، هليوبوليس الجديدة، مرسى علم، العاصمة الإدارية، الواحات) سعر شحنها غير محدد وبيتأكد من خدمة العملاء. الدفع عند الاستلام.</p>
+              <p className="fine-print">سعر الشحن حسب المحافظة وبيظهر جنب اسمها. المناطق غير المخدومة بالشحن العادي ({unpricedAreaNames().join("، ")}) سعر شحنها غير محدد وبيتأكد من خدمة العملاء. الدفع عند الاستلام.</p>
               {submitError && <p className="form-error" role="alert">{submitError}</p>}
               {fallbackUrl && (
                 <a href={fallbackUrl} target="_blank" rel="noreferrer" className="btn btn-whatsapp btn-lg btn-block fallback-whatsapp">
