@@ -36,6 +36,7 @@ import { TeamAdminTab, TEAM_PARTS, type TeamPart, type TeamPending } from "@/com
 import { UsersAdminTab } from "@/components/admin/users-admin";
 import { ReviewsAdminTab } from "@/components/admin/reviews-admin";
 import { ShippingFeesTab } from "@/components/admin/shipping-fees";
+import { MetaPixelTab } from "@/components/admin/meta-pixel-settings";
 import { ProductOrderTab } from "@/components/admin/product-order";
 import { TrackedLinksTab } from "@/components/admin/tracked-links";
 import type { Touch } from "@/lib/attribution";
@@ -91,6 +92,7 @@ const TABS = [
   { id: "order", label: "ترتيب المنتجات", icon: ListOrdered },
   { id: "shipping", label: "أسعار الشحن", icon: Truck },
   { id: "users", label: "المستخدمين والصلاحيات", icon: ShieldCheck },
+  { id: "pixel", label: "بكسل فيسبوك", icon: Megaphone },
   { id: "reviews", label: "ريفيوهات العملاء", icon: MessageSquareHeart },
 ] as const;
 
@@ -161,6 +163,7 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "settings", title: "الإعدادات", icon: Settings, items: [
     { tab: "users", label: "المستخدمين والصلاحيات", icon: ShieldCheck },
+    { tab: "pixel", label: "بكسل فيسبوك", icon: Megaphone },
   ] },
 ];
 
@@ -169,7 +172,7 @@ export type DashboardAccess = { owner: boolean; name: string; permissions: strin
 const OWNER: DashboardAccess = { owner: true, name: "", permissions: ["orders", "stock", "products", "money", "marketing"] };
 /** The sections a sidebar item needs (all of them). Kept in step with the checks in the admin APIs. */
 function itemNeeds(item: NavItem): string[] | "owner" {
-  if (item.tab === "users" || item.anchor === "team-account") return "owner";
+  if (item.tab === "users" || item.tab === "pixel" || item.anchor === "team-account") return "owner";
   if (item.tab === "charts") return ["money"];
   if (item.tab === "all" || item.tab === "orders" || item.tab === "old" || item.tab === "couriers" || item.tab === "contacts") return ["orders"];
   if (item.tab === "inventory" || item.tab === "quantities" || item.tab === "pieces") return ["stock"];
@@ -516,6 +519,7 @@ export function AnalyticsDashboard({ access = OWNER, initialPage }: { access?: D
             {tab === "finance" && (has("money") || has("products")) && <FinanceTab showMoney={has("money")} showProducts={has("products")} part={financePart} />}
             {tab === "team" && has("products") && <TeamAdminTab onPendingChange={setTeamPending} owner={access.owner} part={partOf("team", TEAM_PARTS)} />}
             {tab === "users" && access.owner && <UsersAdminTab />}
+            {tab === "pixel" && access.owner && <MetaPixelTab />}
             {tab === "reviews" && has("products") && <ReviewsAdminTab />}
             {tab === "order" && has("products") && <ProductOrderTab />}
             {tab === "shipping" && has("products") && <ShippingFeesTab />}

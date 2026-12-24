@@ -28,6 +28,7 @@ const SOURCE = [...walk(join(ROOT, "app")), ...walk(join(ROOT, "lib")), ...walk(
 const BM_STORE_ID_ALLOWED = new Map([
   ["lib/store-keys.ts", "definition"],
   ["lib/platform/store-directory.ts", "host → store resolution (BM_HOSTS) and Blue Mood's fixed state"],
+  ["app/(bm)/layout.tsx", "Blue Mood root layout (its own Meta Pixel; other hosts use the neutral layout)"],
   ["app/(bm)/page.tsx", "Blue Mood storefront (static; other hosts are rewritten by the proxy)"],
   ["app/(bm)/checkout/page.tsx", "Blue Mood storefront"],
   ["app/(bm)/offer/[offerId]/page.tsx", "Blue Mood storefront"],

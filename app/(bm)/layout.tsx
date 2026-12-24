@@ -4,7 +4,10 @@ import Script from "next/script";
 
 import { AttributionCapture } from "@/components/attribution-capture";
 import { MetaPixelPageView } from "@/components/meta-pixel-page-view";
+import { activePixelId } from "@/lib/meta-pixel-setting";
+import { loadSavedPixelIdForPage } from "@/lib/meta-pixel-store";
 import { offerPrice } from "@/lib/site-data";
+import { BM_STORE_ID } from "@/lib/store-keys";
 import "../globals.css";
 
 const cairo = Cairo({
@@ -42,13 +45,9 @@ export const viewport: Viewport = {
   themeColor: "#fbf6f1",
 };
 
-// Pixel IDs are numeric; anything else is ignored so the value can't break the inline script.
-const rawPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? "";
-const metaPixelId = /^\d{5,20}$/.test(rawPixelId) ? rawPixelId : null;
-
 // Meta Pixel base code. The __bmPixelInit flag makes init + the first PageView run once per page load.
-// The private /admin pages never load the Pixel.
-const metaPixelBaseCode = metaPixelId && `
+// The private /admin pages never load the Pixel. The ID is digits only (checked), so it can't break the script.
+const metaPixelBaseCode = (metaPixelId: string) => `
 if (!window.location.pathname.startsWith('/admin')) {
 !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
 n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
@@ -63,15 +62,17 @@ if (!window.__bmPixelInit) {
 }
 }`;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // The pixel set from the dashboard ("بكسل فيسبوك"), else the original one from the site's settings.
+  const metaPixelId = activePixelId(await loadSavedPixelIdForPage(BM_STORE_ID), process.env.NEXT_PUBLIC_META_PIXEL_ID);
   return (
     <html lang="ar" dir="rtl" className={`${cairo.variable} ${messiri.variable} ${playfair.variable} ${greatVibes.variable}`}>
       <body>
         {children}
         <AttributionCapture />
-        {metaPixelBaseCode && (
+        {metaPixelId && (
           <>
-            <Script id="meta-pixel-base" strategy="afterInteractive">{metaPixelBaseCode}</Script>
+            <Script id="meta-pixel-base" strategy="afterInteractive">{metaPixelBaseCode(metaPixelId)}</Script>
             <noscript>
               {/* eslint-disable-next-line @next/next/no-img-element -- Meta's no-JS tracking pixel must be a plain img */}
               <img height="1" width="1" style={{ display: "none" }} alt="" src={`https://www.facebook.com/tr?id=${metaPixelId}&ev=PageView&noscript=1`} />

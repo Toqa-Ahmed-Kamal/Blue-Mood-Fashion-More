@@ -2956,3 +2956,11 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .shipping-fee small { min-height: 1.4em; color: var(--muted); font-weight: 400; }
 .shipping-fee.bad small { color: var(--danger); }
 .shipping-fees-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+
+/* "بكسل فيسبوك": the pixel the store loads */
+.pixel-current { display: grid; gap: 4px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-weight: 700; max-width: 520px; }
+.pixel-current strong { font-size: 1.1rem; color: var(--navy); text-align: right; }
+.pixel-current small, .pixel-input small { color: var(--muted); font-weight: 400; min-height: 1.4em; }
+.pixel-input { display: grid; gap: 6px; margin: 0 0 12px; font-weight: 700; max-width: 520px; }
+.pixel-input textarea { width: 100%; min-height: 90px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; font-size: .85rem; font-weight: 400; color: var(--navy); resize: vertical; }
+.pixel-input small.bad { color: var(--danger); }
