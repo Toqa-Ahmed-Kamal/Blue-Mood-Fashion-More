@@ -5,7 +5,7 @@ import { trackCheckoutStep, trackProductAdd } from "@/lib/journey-tracker";
 
 type PixelWindow = Window & { fbq?: (...args: unknown[]) => void };
 
-type PixelEvent = "AddToCart" | "InitiateCheckout" | "Lead" | "Contact";
+type PixelEvent = "AddToCart" | "InitiateCheckout" | "Lead" | "Purchase" | "Contact";
 
 const CURRENCY = "EGP";
 
@@ -86,18 +86,14 @@ export function trackInitiateCheckout(cart: ResolvedCart, cartKey: string) {
 }
 
 /**
- * Call only after the server confirmed the order was saved. A submitted order is a Lead, not a sale:
- * the customer still has to confirm on WhatsApp, so Purchase is not sent from the site.
- * The order ID doubles as Meta's dedup eventID.
+ * Call only after the server confirmed the order was saved. Sends Lead and Purchase with the order's value:
+ * the owner's ad campaigns optimise for Purchase (Dec 24, 2026), though the customer still confirms on WhatsApp,
+ * so Meta also counts orders that are cancelled later. The order ID doubles as Meta's dedup eventID.
  */
 export function trackLead(cart: ResolvedCart, order: { orderId: string; subtotal: number; total: number | null }) {
-  once(`lead:${order.orderId}`, () => {
-    track(
-      "Lead",
-      { ...cartContents(cart), content_type: "product", value: order.total ?? order.subtotal, currency: CURRENCY, order_id: order.orderId },
-      order.orderId,
-    );
-  });
+  const params = { ...cartContents(cart), content_type: "product", value: order.total ?? order.subtotal, currency: CURRENCY, order_id: order.orderId };
+  once(`lead:${order.orderId}`, () => track("Lead", params, order.orderId));
+  once(`purchase:${order.orderId}`, () => track("Purchase", params, order.orderId));
 }
 
 /** A shopper opened WhatsApp from the store (the floating button, or "ask about this piece"). */

@@ -67,3 +67,10 @@ test("manual order: the channel is required, it is its own source, and only the 
   const checkout = readFileSync(new URL("../components/checkout.tsx", import.meta.url), "utf8");
   assert.ok(checkout.includes("if (!isManual) trackLead("), "no Meta Lead for a manual order");
 });
+
+test("a saved order sends Purchase to Meta too, once per order, with its value", () => {
+  const pixel = readFileSync(new URL("../lib/meta-pixel.ts", import.meta.url), "utf8");
+  assert.match(pixel, /once\(`purchase:\$\{order\.orderId\}`, \(\) => track\("Purchase", params, order\.orderId\)\)/);
+  assert.match(pixel, /once\(`lead:\$\{order\.orderId\}`, \(\) => track\("Lead", params, order\.orderId\)\)/);
+  assert.match(pixel, /value: order\.total \?\? order\.subtotal, currency: CURRENCY/);
+});

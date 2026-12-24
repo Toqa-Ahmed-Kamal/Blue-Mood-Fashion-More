@@ -230,7 +230,7 @@ export function Checkout() {
         total: order.total,
       });
 
-      // A saved order is a Lead (not yet a sale): Purchase is reserved for orders confirmed with the customer.
+      // A saved order sends Lead and Purchase (her ad campaigns optimise for Purchase).
       // A manual order is not one: the ads did not bring it.
       if (!isManual) trackLead(cartSnapshot, order);
       attemptRef.current = null;
