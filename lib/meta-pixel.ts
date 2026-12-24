@@ -86,12 +86,13 @@ export function trackInitiateCheckout(cart: ResolvedCart, cartKey: string) {
 }
 
 /**
- * Call only after the server confirmed the order was saved. Sends Lead and Purchase with the order's value:
- * the owner's ad campaigns optimise for Purchase (Dec 24, 2026), though the customer still confirms on WhatsApp,
- * so Meta also counts orders that are cancelled later. The order ID doubles as Meta's dedup eventID.
+ * Call only after the server confirmed the order was saved. Sends Lead and Purchase: the owner's ad campaigns
+ * optimise for Purchase (Dec 24, 2026), though the customer still confirms on WhatsApp, so Meta also counts orders
+ * that are cancelled later. No order value is sent (the owner doesn't want it shown in the ads account), only the
+ * pieces. The order ID doubles as Meta's dedup eventID.
  */
-export function trackLead(cart: ResolvedCart, order: { orderId: string; subtotal: number; total: number | null }) {
-  const params = { ...cartContents(cart), content_type: "product", value: order.total ?? order.subtotal, currency: CURRENCY, order_id: order.orderId };
+export function trackLead(cart: ResolvedCart, order: { orderId: string }) {
+  const params = { ...cartContents(cart), content_type: "product", currency: CURRENCY, order_id: order.orderId };
   once(`lead:${order.orderId}`, () => track("Lead", params, order.orderId));
   once(`purchase:${order.orderId}`, () => track("Purchase", params, order.orderId));
 }
