@@ -1,6 +1,6 @@
 // Where Blue Mood's dashboard pixel is kept (server only).
 //
-//   settings:meta-pixel   STR   the pixel ID set from the dashboard; missing = the original (NEXT_PUBLIC_META_PIXEL_ID)
+//   settings:meta-pixel   STR   the pixel ID set from the dashboard; missing = BM_DEFAULT_PIXEL_ID (lib/meta-pixel-setting)
 //
 // Blue Mood only: other stores keep their pixel in their own settings (lib/shop.ts, metaPixelId).
 import { parseStoredPixelId } from "./meta-pixel-setting.ts";

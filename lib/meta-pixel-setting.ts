@@ -4,6 +4,12 @@
 // Only the numeric ID is kept: the site always loads its own copy of Meta's base code, so nothing pasted here
 // can ever run on the store.
 
+/**
+ * Blue Mood's pixel when nothing is saved from the dashboard (set by the owner on Dec 24, 2026; it replaced
+ * the one in NEXT_PUBLIC_META_PIXEL_ID). The dashboard's "رجوع للبكسل الأساسي" comes back to this one.
+ */
+export const BM_DEFAULT_PIXEL_ID = "1111037631995062";
+
 /** Pixel IDs are digits only. */
 export const PIXEL_ID_PATTERN = /^\d{5,20}$/;
 

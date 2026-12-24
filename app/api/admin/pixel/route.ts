@@ -2,7 +2,7 @@ import { revalidateTag } from "next/cache";
 
 import { isSameOrigin } from "@/lib/admin-auth";
 import { dashboardDenied } from "@/lib/admin-users";
-import { activePixelId, isPixelId, pixelIdFromInput } from "@/lib/meta-pixel-setting";
+import { BM_DEFAULT_PIXEL_ID, activePixelId, isPixelId, pixelIdFromInput } from "@/lib/meta-pixel-setting";
 import { META_PIXEL_TAG, loadSavedPixelId, savePixelId } from "@/lib/meta-pixel-store";
 import { storeOf } from "@/lib/platform/store-header";
 import { RedisUnavailableError } from "@/lib/redis";
@@ -15,11 +15,8 @@ const failed = (scope: string, error: unknown) => {
   console.error(`[admin] meta pixel ${scope} failed`, { reason: error instanceof RedisUnavailableError ? error.message : "UNEXPECTED" });
   return json(502, { success: false, error: { code: "STORAGE_UNAVAILABLE", message: "مقدرناش نوصل للبيانات دلوقتي. جربي تاني." } });
 };
-/** The pixel the site had before the dashboard setting (Vercel's NEXT_PUBLIC_META_PIXEL_ID). */
-const originalPixelId = () => {
-  const value = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? "";
-  return isPixelId(value) ? value : "";
-};
+/** The pixel the site uses when nothing is saved from the dashboard. */
+const originalPixelId = () => (isPixelId(BM_DEFAULT_PIXEL_ID) ? BM_DEFAULT_PIXEL_ID : "");
 const state = (saved: string) => ({ success: true, saved, original: originalPixelId(), active: activePixelId(saved, originalPixelId()) ?? "" });
 
 // Blue Mood's own pixel: owner only (it decides where the ads' data goes). Other stores set theirs in their shop settings.

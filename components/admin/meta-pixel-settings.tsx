@@ -63,10 +63,10 @@ export function MetaPixelTab() {
 
   async function reset() {
     if (!state?.saved) return;
-    const back = state.original ? `هيرجع للبكسل الأصلي ${state.original}.` : "مفيش بكسل أصلي، فالموقع هيشتغل من غير بكسل.";
+    const back = state.original ? `هيرجع للبكسل الأساسي ${state.original}.` : "مفيش بكسل أساسي، فالموقع هيشتغل من غير بكسل.";
     if (!window.confirm(`تشيلي البكسل اللي اتحط من الداشبورد؟\n\n${back}`)) return;
     const saved = await call({ method: "PUT", body: JSON.stringify({ pixel: "" }) });
-    if (saved) setNote("رجع للبكسل الأصلي. الموقع هيتحدث خلال دقيقة.");
+    if (saved) setNote("رجع للبكسل الأساسي. الموقع هيتحدث خلال دقيقة.");
   }
 
   return (
@@ -87,7 +87,7 @@ export function MetaPixelTab() {
           <div className="pixel-current">
             <span>البكسل الشغال دلوقتي</span>
             <strong dir="ltr">{state.active || "مفيش بكسل"}</strong>
-            <small>{state.saved ? "متحط من الداشبورد" : state.active ? "الأصلي من إعدادات الموقع" : "الموقع شغال من غير بكسل"}</small>
+            <small>{state.saved ? "متحط من الداشبورد" : state.active ? "الأساسي بتاع الموقع" : "الموقع شغال من غير بكسل"}</small>
           </div>
           <label className="pixel-input">
             <span>البكسل الجديد (الـ ID أو الكود كله)</span>
@@ -98,7 +98,7 @@ export function MetaPixelTab() {
           </label>
           <div className="shipping-fees-actions">
             <button type="button" className="admin-primary" disabled={busy || !canSave} onClick={() => void save()}><Save size={15} /> حفظ البكسل</button>
-            {state.saved && <button type="button" className="admin-chip" disabled={busy} onClick={() => void reset()}><RotateCcw size={14} /> رجوع للبكسل الأصلي</button>}
+            {state.saved && <button type="button" className="admin-chip" disabled={busy} onClick={() => void reset()}><RotateCcw size={14} /> رجوع للبكسل الأساسي</button>}
           </div>
         </>
       )}

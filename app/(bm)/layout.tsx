@@ -4,7 +4,7 @@ import Script from "next/script";
 
 import { AttributionCapture } from "@/components/attribution-capture";
 import { MetaPixelPageView } from "@/components/meta-pixel-page-view";
-import { activePixelId } from "@/lib/meta-pixel-setting";
+import { BM_DEFAULT_PIXEL_ID, activePixelId } from "@/lib/meta-pixel-setting";
 import { loadSavedPixelIdForPage } from "@/lib/meta-pixel-store";
 import { offerPrice } from "@/lib/site-data";
 import { BM_STORE_ID } from "@/lib/store-keys";
@@ -63,8 +63,8 @@ if (!window.__bmPixelInit) {
 }`;
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  // The pixel set from the dashboard ("بكسل فيسبوك"), else the original one from the site's settings.
-  const metaPixelId = activePixelId(await loadSavedPixelIdForPage(BM_STORE_ID), process.env.NEXT_PUBLIC_META_PIXEL_ID);
+  // The pixel set from the dashboard ("بكسل فيسبوك"), else Blue Mood's default one (lib/meta-pixel-setting).
+  const metaPixelId = activePixelId(await loadSavedPixelIdForPage(BM_STORE_ID), BM_DEFAULT_PIXEL_ID);
   return (
     <html lang="ar" dir="rtl" className={`${cairo.variable} ${messiri.variable} ${playfair.variable} ${greatVibes.variable}`}>
       <body>

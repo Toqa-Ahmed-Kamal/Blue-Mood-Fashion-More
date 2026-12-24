@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { activePixelId, parseStoredPixelId, pixelIdFromInput } from "../lib/meta-pixel-setting.ts";
+import { BM_DEFAULT_PIXEL_ID, activePixelId, parseStoredPixelId, pixelIdFromInput } from "../lib/meta-pixel-setting.ts";
 
 const META_CODE = `<!-- Meta Pixel Code -->
 <script>
@@ -44,7 +44,8 @@ test("the saved pixel wins; else the original; a bad value is never used", () =>
 
 test("the store loads only its own base code with the checked ID; the setting is Blue Mood's and owner only", () => {
   const layout = readFileSync(new URL("../app/(bm)/layout.tsx", import.meta.url), "utf8");
-  assert.match(layout, /activePixelId\(await loadSavedPixelIdForPage\(BM_STORE_ID\), process\.env\.NEXT_PUBLIC_META_PIXEL_ID\)/);
+  assert.match(layout, /activePixelId\(await loadSavedPixelIdForPage\(BM_STORE_ID\), BM_DEFAULT_PIXEL_ID\)/);
+  assert.equal(BM_DEFAULT_PIXEL_ID, "1111037631995062", "the pixel the owner chose on Dec 24");
   const route = readFileSync(new URL("../app/api/admin/pixel/route.ts", import.meta.url), "utf8");
   assert.match(route, /dashboardDenied\(request, "owner"\)/);
   assert.match(route, /if \(!isBm\(storeOf\(request\)\)\) return json\(404/);
