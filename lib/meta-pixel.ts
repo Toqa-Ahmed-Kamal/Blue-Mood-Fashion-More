@@ -1,5 +1,5 @@
 // Browser-only helpers for Meta Pixel events; imported by client components.
-import { landingPromotion, offerPrice, optionPrice, priceOf, type CatalogProduct } from "@/lib/site-data";
+import { landingPromotion, type CatalogProduct } from "@/lib/site-data";
 import type { ResolvedCart } from "@/lib/cart";
 import { trackCheckoutStep, trackProductAdd } from "@/lib/journey-tracker";
 
@@ -35,17 +35,16 @@ function once(key: string, send: () => void) {
 }
 
 // The store-event helpers below also feed the dashboard's customer journey (lib/journey-tracker).
+// No prices or values are sent to Meta (the owner's choice, Dec 24, 2026: the ads account doesn't see them).
 
 export function trackAddToCart(product: CatalogProduct) {
   trackProductAdd(product.id);
-  const price = priceOf(product);
   track("AddToCart", {
     content_ids: [product.id],
     content_name: product.name,
     content_category: product.category,
     content_type: "product",
-    contents: [{ id: product.id, quantity: 1, item_price: price ?? undefined }],
-    value: price ?? 0,
+    contents: [{ id: product.id, quantity: 1 }],
     currency: CURRENCY,
   });
 }
@@ -59,14 +58,13 @@ export function trackAddOfferToCart(offerId: string, productIds: string[]) {
     content_category: "offer",
     content_type: "product",
     contents: productIds.map((id) => ({ id, quantity: 1 })),
-    value: offer ? optionPrice(offer) : offerPrice(),
     currency: CURRENCY,
   });
 }
 
 function cartContents(cart: ResolvedCart) {
   const offerIds = cart.offers.flatMap((offer) => offer.products.map((product) => product.id));
-  const items = cart.items.map((line) => ({ id: line.product.id, quantity: line.quantity, item_price: line.unitPrice }));
+  const items = cart.items.map((line) => ({ id: line.product.id, quantity: line.quantity }));
   // The same piece can be in two offers: one entry with its quantity.
   const offerCounts = new Map<string, number>();
   for (const id of offerIds) offerCounts.set(id, (offerCounts.get(id) ?? 0) + 1);
@@ -81,7 +79,7 @@ function cartContents(cart: ResolvedCart) {
 export function trackInitiateCheckout(cart: ResolvedCart, cartKey: string) {
   trackCheckoutStep();
   once(`checkout:${cartKey}`, () => {
-    track("InitiateCheckout", { ...cartContents(cart), content_type: "product", value: cart.subtotal, currency: CURRENCY });
+    track("InitiateCheckout", { ...cartContents(cart), content_type: "product", currency: CURRENCY });
   });
 }
 

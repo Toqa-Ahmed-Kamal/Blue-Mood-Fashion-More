@@ -75,3 +75,8 @@ test("a saved order sends Purchase to Meta too, once per order, without its valu
   const lead = pixel.slice(pixel.indexOf("export function trackLead"));
   assert.doesNotMatch(lead.slice(0, lead.indexOf("\n}\n")), /value/, "the owner doesn't want the order value in the ads account");
 });
+
+test("no price or value goes to Meta from Blue Mood's store events", () => {
+  const pixel = readFileSync(new URL("../lib/meta-pixel.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(pixel, /\bvalue:|item_price/, "the owner doesn't want prices in the ads account");
+});
