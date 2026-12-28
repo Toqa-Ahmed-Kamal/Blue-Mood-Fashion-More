@@ -1924,6 +1924,7 @@ select.admin-inline-input { width: 160px; }
 .admin-order-money dl { display: grid; gap: 5px; margin: 0; }
 .admin-order-money div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: .86rem; }
 .admin-order-money dt { color: var(--muted); }
+.admin-order-money-pct { margin-inline-start: 4px; font-size: .74rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .admin-order-money dt small { font-size: .74rem; }
 .admin-order-money dd { margin: 0; font-weight: 600; white-space: nowrap; }
 .admin-order-money .sub { border-top: 1px dashed var(--line); padding-top: 5px; }

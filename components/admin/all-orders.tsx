@@ -16,6 +16,7 @@ import { isCancelReason, type CancelReason, type CourierStep, type OrderStatus }
 import { CancelReasonsDialog } from "@/components/admin/cancel-reasons-dialog";
 import { useCancelReasons } from "@/components/admin/use-cancel-reasons";
 import { confirmationMessage, orderMessage, unavailableMessage, weightMessage, whatsappChatUrl } from "@/lib/customer-whatsapp";
+import { formatPercent, profitMarginPercent } from "@/lib/profit-margin";
 import { formatEGP } from "@/lib/format";
 import { bmInvoice } from "@/lib/order-invoice-data";
 import { refusalReasonLabel } from "@/lib/order-refusal";
@@ -915,11 +916,11 @@ function OrderMoneyBox({ order, onCosts }: { order: UnifiedOrder; onCosts?: () =
       <dl>
         <div><dt>البيع (من غير الشحن)</dt><dd>{formatEGP(money.sales)}</dd></div>
         <div><dt>تكلفة المنتجات {cost}</dt><dd>− {formatEGP(money.productsCost)}</dd></div>
-        <div className="sub"><dt>هامش الربح</dt><dd className={money.margin < 0 ? "admin-negative" : undefined}>{formatEGP(money.margin)}</dd></div>
+        <div className="sub"><dt>هامش الربح <small className="admin-order-money-pct"><bdi dir="ltr">{formatPercent(profitMarginPercent(money.margin, money.sales))}</bdi> من سعر المنتجات</small></dt><dd className={money.margin < 0 ? "admin-negative" : undefined}>{formatEGP(money.margin)}</dd></div>
         <div><dt>نصيبه من المصروفات <small>({formatEGP(money.perPiece)} للقطعة)</small>{money.perPiece === 0 && <span className="admin-flag warn">{money.spreads === 0 ? "مفيش مصروفات متوزعة على يوم الأوردر" : "المصروفات المتوزعة على يومه لسه ملهاش قطع مباعة"}</span>}</dt><dd>− {formatEGP(money.expenseShare)}</dd></div>
         {money.courierCharges > 0 && <div><dt>خصومات شركة الشحن</dt><dd>− {formatEGP(money.courierCharges)}</dd></div>}
         {money.shippingGain > 0 && <div><dt>مكسب من فرق الشحن</dt><dd className="admin-positive">+ {formatEGP(money.shippingGain)}</dd></div>}
-        <div className="grand"><dt>{money.netProfit < 0 ? "خسارة الأوردر" : "مكسبك الصافي"}</dt><dd className={money.netProfit < 0 ? "admin-negative" : "admin-positive"}>{money.netProfit < 0 ? `− ${formatEGP(-money.netProfit)}` : formatEGP(money.netProfit)}</dd></div>
+        <div className="grand"><dt>{money.netProfit < 0 ? "خسارة الأوردر" : "مكسبك الصافي"} <small className="admin-order-money-pct"><bdi dir="ltr">{formatPercent(profitMarginPercent(money.netProfit, money.sales))}</bdi> من سعر المنتجات</small></dt><dd className={money.netProfit < 0 ? "admin-negative" : "admin-positive"}>{money.netProfit < 0 ? `− ${formatEGP(-money.netProfit)}` : formatEGP(money.netProfit)}</dd></div>
       </dl>
     </section>
   );

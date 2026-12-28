@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Calculator, CircleSlash, ImageOff, ImagePlus, PackageCheck, Pencil, Plus, RefreshCw, RotateCcw, Save, Trash2, X } from "lucide-react";
 
 import { directSaleMoney, isPersonalTake, type DirectSale } from "@/lib/direct-sales";
+import { formatPercent, profitMarginPercent } from "@/lib/profit-margin";
 import { EXPENSE_CATEGORIES, NOT_DEDUCTED_CATEGORIES, expenseSpreadOf, monthBounds, offerPiecePrice, pricingRows, type Expense, type ExpenseCategory, type FinanceReport } from "@/lib/finance";
 import { formatEGP } from "@/lib/format";
 import { photoToBase64 } from "@/lib/photo-resize";
@@ -161,6 +162,11 @@ export function FinanceTab({ showMoney = true, showProducts = true, part = "fin-
                 return <div className={`admin-card${net >= 0 ? " good" : " bad"}`}><span>Net shipping · صافي الشحن</span><strong>{net < 0 ? `− ${money(-net)}` : money(net)}</strong><small>مكسب فرق الشحن − خصومات الشحن ({net < 0 ? "خسارة" : "مكسب"}، محسوب في صافي المكسب)</small></div>;
               })()}
               <div className={`admin-card${report.totals.netProfit >= 0 ? " good" : " bad"}`}><span>Net Profit · صافي المكسب</span><strong>{money(report.totals.netProfit)}</strong><small>المبيعات − التكلفة − المصروفات{report.totals.courierCharges > 0 ? " − خصومات الشحن" : ""}{report.totals.shippingGain > 0 ? " + فرق الشحن" : ""}</small></div>
+              {(() => {
+                // Net profit as a share of the same sales (products only, without the customer's shipping).
+                const percent = profitMarginPercent(report.totals.netProfit, report.totals.sales);
+                return <div className={`admin-card${percent === null ? "" : percent >= 0 ? " good" : " bad"}`}><span>Profit margin · هامش الربح %</span><strong><bdi dir="ltr">{formatPercent(percent)}</bdi></strong><small>{percent === null ? "مفيش مبيعات في الفترة دي" : "صافي المكسب ÷ المبيعات (من غير الشحن)"}</small></div>;
+              })()}
             </section>
             <PieceCards report={report} />
             <section className="admin-fin-stages" aria-label="المكسب حسب حالة الأوردر">
