@@ -162,6 +162,19 @@ export function governorateShippingFee(governorate: string) {
   return findShippingRate(governorate, "*")?.fee ?? null;
 }
 
+/**
+ * The shipping of an address, worked out like the checkout page (area price, unserved areas, admin prices).
+ * "fee" = a price; "confirm" = no price yet (an unserved area or a governorate still to be confirmed);
+ * null = not a governorate in the list (half-typed, misspelled), so nothing should change.
+ */
+export function shippingForAddress(governorate: string, area: string): { kind: "fee"; fee: number } | { kind: "confirm"; unserved: string | null } | null {
+  const name = governorate.trim();
+  if (!isShippingGovernorate(name)) return null;
+  const rate = findShippingRate(name, area.trim() || "*");
+  if (rate && rate.fee !== null) return { kind: "fee", fee: rate.fee };
+  return { kind: "confirm", unserved: rate?.unserved ?? null };
+}
+
 export function isShippingGovernorate(value: string) {
   return (shippingGovernorates as readonly string[]).includes(value);
 }

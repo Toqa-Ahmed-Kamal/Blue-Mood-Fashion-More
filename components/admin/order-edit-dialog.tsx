@@ -7,7 +7,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import { formatEGP } from "@/lib/format";
 import { editTotals, type OrderEdit } from "@/lib/order-edit";
 import { productImage } from "@/lib/quantity-summary";
-import { governorateShippingFee, shippingGovernorates } from "@/lib/shipping-rates";
+import { shippingForAddress, shippingGovernorates } from "@/lib/shipping-rates";
 import { catalog, categoryInfo, categoryOrder, findProduct, isSoldOut, offerCategories, offerPieceCount, priceOf } from "@/lib/site-data";
 
 /** What the edit window needs from any order (site order or imported Telegram order). */
@@ -32,6 +32,9 @@ type DraftLine = { key: number; modelId: string; quantity: string; price: string
 
 const cairoTime = (iso: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Cairo", dateStyle: "short", timeStyle: "short" }) : "—");
 const toNumber = (value: string) => (value.trim() === "" ? null : Number(value));
+type AddressShipping = ReturnType<typeof shippingForAddress>;
+const sameShipping = (a: AddressShipping, b: AddressShipping) =>
+  a !== null && b !== null && a.kind === b.kind && (a.kind === "fee" ? a.fee === (b as { fee: number }).fee : true);
 
 /**
  * "تعديل الأوردر": swap, add or remove pieces (picked from the store's products), change quantities,
@@ -60,6 +63,9 @@ export function OrderEditDialog({ order, onClose, onSaved }: { order: EditableOr
   })));
   const [offerPrice, setOfferPrice] = useState(String(order.offerPrice || ""));
   const [shipping, setShipping] = useState(order.shippingCost === null ? "" : String(order.shippingCost));
+  // Set when the shipping was just recalculated from a new governorate / area (shown under the field).
+  const [shippingNote, setShippingNote] = useState("");
+  const lastAddress = useRef(shippingForAddress(order.governorate, order.area));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -68,7 +74,33 @@ export function OrderEditDialog({ order, onClose, onSaved }: { order: EditableOr
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
-  const setField = (field: keyof typeof customer, value: string) => setCustomer((current) => ({ ...current, [field]: value }));
+  const setField = (field: keyof typeof customer, value: string) => {
+    setCustomer((current) => ({ ...current, [field]: value }));
+    if (field !== "governorate" && field !== "area") return;
+    const governorate = field === "governorate" ? value : customer.governorate;
+    const area = field === "area" ? value : customer.area;
+    const next = shippingForAddress(governorate, area);
+    if (next === null) return; // half-typed: wait for a governorate in the list
+    // Only when the address now costs something else than the last real address: fixing the spelling of an
+    // area (or a governorate at the same price) keeps a price she typed by hand.
+    const changed = !sameShipping(lastAddress.current, next);
+    lastAddress.current = next;
+    if (changed) followAddress(governorate, area);
+  };
+
+  // A new governorate or area brings its shipping, like the checkout page. Typing that is not (yet) a
+  // governorate in the list leaves the shipping as it is. She can still type another price after.
+  function followAddress(governorate: string, area: string) {
+    const result = shippingForAddress(governorate, area);
+    if (!result) return;
+    if (result.kind === "fee") {
+      setShipping(String(result.fee));
+      setShippingNote(`اتحسب من أسعار الشحن: ${governorate.trim()} ${formatEGP(result.fee)}.`);
+    } else {
+      setShipping("");
+      setShippingNote(result.unserved ? `${result.unserved}: الشحن مش محدد وبيتأكد مع العميلة.` : `${governorate.trim()}: الشحن لسه هيتأكد.`);
+    }
+  }
   const setLine = (key: number, change: Partial<DraftLine>) => setLines((current) => current.map((line) => (line.key === key ? { ...line, ...change } : line)));
 
   const hasOffer = Number(offerPrice) > 0;
@@ -99,7 +131,8 @@ export function OrderEditDialog({ order, onClose, onSaved }: { order: EditableOr
   const totals = numbersOk
     ? editTotals({ offerPrice: Number(offerPrice) || 0, shippingCost: toNumber(shipping), lines: parsedLines.map((line) => ({ ...line, quantity: Number.isFinite(line.quantity) ? line.quantity : 0 })) })
     : null;
-  const governorateFee = governorateShippingFee(customer.governorate);
+  const addressShipping = shippingForAddress(customer.governorate, customer.area);
+  const addressFee = addressShipping?.kind === "fee" ? addressShipping.fee : null;
 
   async function save() {
     if (lines.length === 0) return setError("الأوردر لازم يبقى فيه منتج واحد على الأقل.");
@@ -199,9 +232,10 @@ export function OrderEditDialog({ order, onClose, onSaved }: { order: EditableOr
               </label>
               <label className="admin-field">
                 <span>الشحن</span>
-                <input type="number" min={0} inputMode="decimal" value={shipping} placeholder="لسه هيتأكد" onChange={(event) => setShipping(event.target.value)} />
-                {governorateFee !== null && String(governorateFee) !== shipping && (
-                  <button type="button" className="admin-link small" onClick={() => setShipping(String(governorateFee))}>شحن {customer.governorate}: {formatEGP(governorateFee)} — استخدميه</button>
+                <input type="number" min={0} inputMode="decimal" value={shipping} placeholder="لسه هيتأكد" onChange={(event) => { setShipping(event.target.value); setShippingNote(""); }} />
+                {shippingNote && <small className="admin-muted" role="status">{shippingNote}</small>}
+                {!shippingNote && addressFee !== null && String(addressFee) !== shipping && (
+                  <button type="button" className="admin-link small" onClick={() => followAddress(customer.governorate, customer.area)}>شحن {customer.governorate}: {formatEGP(addressFee)} — استخدميه</button>
                 )}
               </label>
             </div>

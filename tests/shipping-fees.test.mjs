@@ -3,7 +3,7 @@ import test, { afterEach } from "node:test";
 
 import { courierCollection } from "../lib/all-orders.ts";
 import { parseShippingFees, sanitizeShippingFees, shippingFeeWrites } from "../lib/shipping-fees.ts";
-import { findShippingRate, governorateShippingFee, originalShippingFee, setShippingFees, unpricedAreaNames, unservedAreasIn } from "../lib/shipping-rates.ts";
+import { findShippingRate, governorateShippingFee, originalShippingFee, setShippingFees, shippingForAddress, unpricedAreaNames, unservedAreasIn } from "../lib/shipping-rates.ts";
 
 afterEach(() => setShippingFees({}));
 
@@ -50,4 +50,22 @@ test("the admin's request is checked", () => {
   for (const fees of [{}, [], null, { Paris: 10 }, { "القاهرة": -1 }, { "القاهرة": 1001 }, { "القاهرة": 10.5 }, { "القاهرة": "65" }]) {
     assert.ok("error" in sanitizeShippingFees({ fees }), JSON.stringify(fees));
   }
+});
+
+test("editing an order's address: the new governorate / area brings the same shipping as the checkout page", () => {
+  assert.deepEqual(shippingForAddress("الإسكندرية", "سموحة"), { kind: "fee", fee: 90 });
+  assert.deepEqual(shippingForAddress("الشرقية", ""), { kind: "fee", fee: 100 }, "no area yet: the governorate price");
+  assert.deepEqual(shippingForAddress(" القاهرة ", "مدينة نصر"), { kind: "fee", fee: 80 }, "spaces around the name");
+  // An unserved area / governorate: no price, like the checkout page.
+  assert.deepEqual(shippingForAddress("السويس", "العين السخنة"), { kind: "confirm", unserved: "العين السخنة" });
+  assert.deepEqual(shippingForAddress("شمال سيناء", "العريش"), { kind: "confirm", unserved: "محافظة سيناء" });
+  // Half-typed or misspelled: nothing should change.
+  assert.equal(shippingForAddress("الاسكن", ""), null);
+  assert.equal(shippingForAddress("", "سموحة"), null);
+  // Prices from "أسعار الشحن" count: changed, free (0), and removed.
+  setShippingFees({ "الإسكندرية": 95, "الجيزة": 0, "أسوان": null, "شمال سيناء": 150 });
+  assert.deepEqual(shippingForAddress("الإسكندرية", "سموحة"), { kind: "fee", fee: 95 });
+  assert.deepEqual(shippingForAddress("الجيزة", "الدقي"), { kind: "fee", fee: 0 });
+  assert.deepEqual(shippingForAddress("أسوان", ""), { kind: "confirm", unserved: null });
+  assert.deepEqual(shippingForAddress("شمال سيناء", "العريش"), { kind: "fee", fee: 150 });
 });
