@@ -1698,13 +1698,13 @@ h1, h2, h3 { font-family: var(--font-display); }
 .admin.admin-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 20px; max-width: none; }
 .admin-shell.sidebar-open { grid-template-columns: 230px minmax(0, 1fr); }
 .admin-main { min-width: 0; max-width: 1240px; width: 100%; margin-inline: auto; }
-.admin-sidebar { position: sticky; top: 12px; align-self: start; max-height: calc(100dvh - 24px); overflow-y: auto; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px; box-shadow: var(--shadow-sm); }
+.admin-sidebar { position: sticky; top: 12px; align-self: start; max-height: calc(100dvh - 24px); overflow-y: auto; overflow-x: hidden; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px; box-shadow: var(--shadow-sm); }
 .admin-sidebar[hidden] { display: none; }
 .admin-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding-inline: 4px; font-size: .9rem; }
 .admin-sidebar nav { display: grid; gap: 4px; }
 /* Full height on wide screens: the groups scroll inside, "خروج" stays at the bottom. */
 .admin-sidebar:not([hidden]) { display: flex; flex-direction: column; height: calc(100dvh - 24px); }
-.admin-sidebar nav { flex: 1; min-height: 0; overflow-y: auto; align-content: start; gap: 14px; padding-block: 4px; scrollbar-width: thin; }
+.admin-sidebar nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; align-content: start; gap: 14px; padding-block: 4px; scrollbar-width: thin; }
 .admin-nav-group { display: grid; gap: 2px; }
 .admin-nav-title { margin: 0 0 2px; padding-inline: 12px; font-size: .72rem; font-weight: 800; letter-spacing: .02em; color: var(--muted); opacity: .8; }
 .admin-sidebar nav button { padding-block: 8px; }
@@ -1716,7 +1716,11 @@ h1, h2, h3 { font-family: var(--font-display); }
 /* The store header is not on the admin pages, so no room is kept for it. */
 html:has(.admin-shell) { scroll-padding-top: 0; }
 .admin-sidebar nav button { display: flex; align-items: center; gap: 10px; width: 100%; font: inherit; font-size: .9rem; font-weight: 700; color: var(--muted); background: transparent; border: 0; border-radius: 10px; padding: 10px 12px; cursor: pointer; text-align: start; }
-.admin-sidebar nav button span:not(.admin-badge) { flex: 1; }
+.admin-sidebar nav button span:not(.admin-badge) { flex: 1; min-width: 0; }
+.admin-sidebar nav button > svg, .admin-sidebar nav button .admin-badge { flex: none; }
+/* The lists are grids: let their rows be as narrow as the sidebar (a long name gets "…") instead of pushing it wider. */
+.admin-sidebar nav, .admin-nav-group, .admin-nav-items { grid-template-columns: minmax(0, 1fr); }
+.admin-sidebar nav button { min-width: 0; }
 .admin-sidebar nav button:hover { background: var(--bg); color: var(--navy); }
 .admin-sidebar nav button.active { background: var(--brand-soft); color: var(--navy); box-shadow: inset 3px 0 0 var(--pink); }
 .admin-sidebar nav button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
