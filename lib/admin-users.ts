@@ -32,6 +32,7 @@ export const ADMIN_PERMISSIONS = [
   { id: "products", label: "المنتجات والعروض", note: "المنتجات والأسعار وسعر المصنع، وإضافة وتعديل المنتجات، وموافقات الفريق." },
   { id: "money", label: "الفلوس والرسوم البيانية", note: "المكسب والمصروفات والبيع المباشر وخدتها لنفسي، ومكسب كل أوردر، والرسوم البيانية." },
   { id: "marketing", label: "التسويق", note: "الزيارات ورحلة العميلة والمنتجات." },
+  { id: "count", label: "الجرد", note: "صفحة الجرد بس: صور كل المنتجات، يكتب كام قطعة موجودة من كل منتج ويأكد، فالمخزون يتظبط على العدد ده. مش بيشوف أرقام المخزون ولا الأوردرات ولا الفلوس." },
 ] as const;
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number]["id"];
 export const isAdminPermission = (value: unknown): value is AdminPermission => ADMIN_PERMISSIONS.some((item) => item.id === value);

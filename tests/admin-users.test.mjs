@@ -69,7 +69,7 @@ test("the owner's session is everything; no session is nothing; sections are che
   assert.equal(owner.owner, true);
   assert.equal(owner.storeId, "bm");
   assert.equal(owner.via, "legacy");
-  assert.deepEqual(owner.permissions, ["orders", "stock", "products", "money", "marketing"]);
+  assert.deepEqual(owner.permissions, ["orders", "stock", "products", "money", "marketing", "count"]);
   assert.equal(await accessFromTokens("bm", { admin: "v1.1.bad" }), null);
   assert.equal(await accessFromTokens("bm", { user: "u1.bad" }), null);
   assert.equal(await accessFromTokens("teststore00001", { admin: createAdminSessionToken() }), null, "Blue Mood's shared password is not a login anywhere else");

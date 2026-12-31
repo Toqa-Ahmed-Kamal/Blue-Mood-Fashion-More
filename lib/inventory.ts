@@ -56,7 +56,7 @@ export type StockRow = {
   state: "untracked" | "out" | "low" | "ok";
 };
 
-const MAX_QUANTITY = 100_000;
+export const MAX_QUANTITY = 100_000;
 const text = (value: unknown, limit: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, limit) : "");
 
 /** Checks a stock move from the admin. Returns the move or an Arabic message. */

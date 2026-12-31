@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, BadgeCheck, CalendarDays, Funnel, History, KeyRound, Layers, ListChecks, MapPin, Percent, Share2, Target, Trophy, Upload, MessageSquareHeart, Settings, ShieldCheck, ChartLine, ChevronDown, LayoutDashboard, ListOrdered, Megaphone, ShoppingCart, Store, UsersRound, Boxes, Calculator, ChartColumn, ChartPie, ClipboardList, Contact, Gift, HandCoins, Link2, Receipt, Tags, TrendingUp, Users, CheckCircle2, PackageCheck, ExternalLink, Eye, LogOut, Menu, Package, PanelRightClose, Pencil, RefreshCw, RotateCcw, Route, ShoppingBag, Truck, Undo2, Wallet, X, XCircle } from "lucide-react";
+import { Archive, BadgeCheck, ClipboardCheck, CalendarDays, Funnel, History, KeyRound, Layers, ListChecks, MapPin, Percent, Share2, Target, Trophy, Upload, MessageSquareHeart, Settings, ShieldCheck, ChartLine, ChevronDown, LayoutDashboard, ListOrdered, Megaphone, ShoppingCart, Store, UsersRound, Boxes, Calculator, ChartColumn, ChartPie, ClipboardList, Contact, Gift, HandCoins, Link2, Receipt, Tags, TrendingUp, Users, CheckCircle2, PackageCheck, ExternalLink, Eye, LogOut, Menu, Package, PanelRightClose, Pencil, RefreshCw, RotateCcw, Route, ShoppingBag, Truck, Undo2, Wallet, X, XCircle } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -30,6 +30,7 @@ import { OldOrdersTab, OLD_PARTS, type OldPart } from "@/components/admin/old-or
 import { WhatsAppLink, WhatsAppMenu, WhatsAppTargetPicker } from "@/components/admin/whatsapp-link";
 import { FinanceTab, FINANCE_PARTS, type FinancePart } from "@/components/admin/finance";
 import { InventoryTab, INVENTORY_PARTS, type InventoryPart } from "@/components/admin/inventory";
+import { StockCountTab } from "@/components/admin/stock-count";
 import { PiecesTab, PIECES_PARTS, type PiecesPart } from "@/components/admin/pieces";
 import { QuantitySummaryTab } from "@/components/admin/quantity-summary";
 import { TeamAdminTab, TEAM_PARTS, type TeamPart, type TeamPending } from "@/components/admin/team-admin";
@@ -86,6 +87,7 @@ const TABS = [
   { id: "old", label: "الأوردرات القديمة", icon: Archive },
   { id: "quantities", label: "حصر كميات المصنع", icon: Package },
   { id: "inventory", label: "المخزون", icon: Boxes },
+  { id: "count", label: "الجرد", icon: ClipboardCheck },
   { id: "pieces", label: "تحليل القطع", icon: ChartPie },
   { id: "finance", label: "الإدارة المالية", icon: Wallet },
   { id: "team", label: "الفريق والعروض", icon: UsersRound },
@@ -126,6 +128,7 @@ const NAV_GROUPS: NavGroup[] = [
   { id: "stock", title: "البضاعة", icon: Boxes, items: [
     { tab: "inventory", label: "المخزون", icon: Boxes, anchor: "inv-stock" },
     { tab: "inventory", label: "سجل حركة المخزون", icon: History, anchor: "inv-moves" },
+    { tab: "count", label: "الجرد", icon: ClipboardCheck },
     { tab: "quantities", label: "حصر كميات المصنع", icon: Package },
     { tab: "pieces", label: "ملخص القطع", icon: ChartPie, anchor: "pieces-summary" },
     { tab: "pieces", label: "أكتر المنتجات مبيعًا", icon: Trophy, anchor: "pieces-top" },
@@ -169,13 +172,15 @@ const NAV_GROUPS: NavGroup[] = [
 
 /** Who is signed in: the owner sees everything; a user only the sections ticked for them. */
 export type DashboardAccess = { owner: boolean; name: string; permissions: string[] };
-const OWNER: DashboardAccess = { owner: true, name: "", permissions: ["orders", "stock", "products", "money", "marketing"] };
+const OWNER: DashboardAccess = { owner: true, name: "", permissions: ["orders", "stock", "products", "money", "marketing", "count"] };
 /** The sections a sidebar item needs (all of them). Kept in step with the checks in the admin APIs. */
 function itemNeeds(item: NavItem): string[] | "owner" {
   if (item.tab === "users" || item.tab === "pixel" || item.anchor === "team-account") return "owner";
   if (item.tab === "charts") return ["money"];
   if (item.tab === "all" || item.tab === "orders" || item.tab === "old" || item.tab === "couriers" || item.tab === "contacts") return ["orders"];
   if (item.tab === "inventory" || item.tab === "quantities" || item.tab === "pieces") return ["stock"];
+  // "الجرد" alone opens the counting page only; "البضاعة" opens it too (canOpen).
+  if (item.tab === "count") return ["count"];
   if (item.tab === "team" || item.tab === "reviews" || item.tab === "order" || item.tab === "shipping") return ["products"];
   if (item.tab === "traffic" || item.tab === "journey" || item.tab === "links") return ["marketing"];
   if (item.anchor === "fin-products") return ["products"];
@@ -185,6 +190,7 @@ function itemNeeds(item: NavItem): string[] | "owner" {
 const canOpen = (access: DashboardAccess, item: NavItem) => {
   const needs = itemNeeds(item);
   if (access.owner) return true;
+  if (item.tab === "count") return access.permissions.includes("count") || access.permissions.includes("stock");
   return needs !== "owner" && needs.every((need) => access.permissions.includes(need));
 };
 /** Sections that show the date range and the visits / orders overview (the others have their own). */
@@ -515,6 +521,7 @@ export function AnalyticsDashboard({ access = OWNER, initialPage }: { access?: D
             {oldOpened && <div hidden={tab !== "old"}><OldOrdersTab active={tab === "old"} part={partOf("old", OLD_PARTS)} /></div>}
             {tab === "quantities" && <QuantitySummaryTab />}
             {tab === "inventory" && <InventoryTab part={partOf("inventory", INVENTORY_PARTS)} />}
+            {tab === "count" && (has("count") || has("stock")) && <StockCountTab />}
             {tab === "pieces" && <PiecesTab part={partOf("pieces", PIECES_PARTS)} />}
             {tab === "finance" && (has("money") || has("products")) && <FinanceTab showMoney={has("money")} showProducts={has("products")} part={financePart} />}
             {tab === "team" && has("products") && <TeamAdminTab onPendingChange={setTeamPending} owner={access.owner} part={partOf("team", TEAM_PARTS)} />}

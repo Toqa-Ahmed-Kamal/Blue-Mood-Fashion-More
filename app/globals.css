@@ -2969,3 +2969,27 @@ table.shop-table.platform-card { display: table; padding: 0; overflow: hidden; }
 .pixel-input { display: grid; gap: 6px; margin: 0 0 12px; font-weight: 700; max-width: 520px; }
 .pixel-input textarea { width: 100%; min-height: 90px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; font-size: .85rem; font-weight: 400; color: var(--navy); resize: vertical; }
 .pixel-input small.bad { color: var(--danger); }
+
+/* "الجرد": product cards, 3 per row (2 on a phone), big photo, count box and confirm. */
+.stock-count-search { display: flex; align-items: center; gap: 8px; max-width: 360px; margin: 4px 0 14px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--muted); }
+.stock-count-search input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; padding: 10px 0; outline: none; }
+.stock-count-section { margin-top: 18px; }
+.stock-count-section h3 { margin: 0 0 10px; font-size: 1rem; }
+.stock-count-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.stock-count-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); box-shadow: var(--shadow-sm); }
+.stock-count-card.counted { border-color: #cfe3d4; }
+.stock-count-photo { position: relative; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 10px; background: var(--bg); }
+.stock-count-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.stock-count-photo .missing { display: grid; place-items: center; height: 100%; font-size: 2rem; color: var(--muted); }
+.stock-count-tag { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .92); font-size: .72rem; font-weight: 700; color: var(--muted); }
+.stock-count-name { font-weight: 700; font-size: .92rem; line-height: 1.35; overflow-wrap: anywhere; }
+.stock-count-last { font-size: .78rem; }
+.stock-count-row { display: flex; gap: 8px; margin-top: auto; }
+.stock-count-row input { flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; text-align: center; }
+.stock-count-row button { flex: none; padding-inline: 16px; }
+.stock-count-ok { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .84rem; font-weight: 700; color: #2f7a45; }
+@media (max-width: 640px) {
+  .stock-count-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stock-count-row { flex-direction: column; }
+  .stock-count-row button { width: 100%; }
+}
